@@ -7008,7 +7008,12 @@ line and switches nothing.
   `npx -y` for a package that does not exist ("npm error 404 Not Found - GET …") — each
   case skipped where its program is not installed; all four green.
   `stored_env_secret_reaches_the_child_process_live` (Node) green after the change to
-  `spawn`. **Control red**, both, on the parser before the change: the model wrote
+  `spawn`. With the owner's go-ahead for the two packages: the reference
+  `server-everything` 2.4.0 (TypeScript SDK v2) took our 2025-11-25 handshake, and the
+  real client read its resource references (text and binary), links, structured content
+  and image as stage 1 renders them — it offers no elicitation tool to a client that
+  declares none; `mcp_filesystem_e2e_live`, `gemma_reads_file_via_mcp_filesystem_server`
+  (Gemma 4 31B) and `mcp_reconnect_live` on `server-filesystem` 2.4.1 green. **Control red**, both, on the parser before the change: the model wrote
   "Today's code word: [resource content omitted]" and an empty widget count; the status
   had only "connection closed by the server".
 - **Docs.** The research (new); spec §9.6; architecture §3 and §8; CHANGELOG; the
