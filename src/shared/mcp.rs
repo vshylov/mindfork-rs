@@ -29,14 +29,14 @@
 //! The module's error texts are plain English (a technical layer, not localized;
 //! UI statuses are localized by stage 3b).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 // Only the Windows command resolver needs it — an unconditional import is an
 // unused-import error on other targets under `-D warnings`.
 #[cfg(windows)]
 use std::path::Path;
 use std::process::Stdio;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
@@ -88,6 +88,136 @@ pub struct McpImage {
 /// How many image blocks one tool result may contribute: the one cap every producer of
 /// tool images reads, so it lives with the image limits.
 use crate::shared::config::MAX_TOOL_RESULT_IMAGES;
+
+/// How many of a server's last stderr lines are kept (docs/research/mcp-2026.md F5).
+const TAIL_LINES: usize = 40;
+/// A kept line's length cap, in characters.
+const TAIL_LINE_CHARS: usize = 300;
+
+/// The last lines a server printed on stderr — what explains a failed start or a crash
+/// (docs/research/mcp-2026.md F5). Measured before it existed: a server that died
+/// saying `PROBE_TOKEN is not set` left the status `connection closed by the server`,
+/// and the line itself was drained at `debug`, below the log's default filter, so it
+/// was in neither place. Created by the caller and handed to [`McpClient::spawn`], so
+/// the reason is readable even when the spawn or the handshake fails and no client
+/// exists. Bounded: [`TAIL_LINES`] lines of at most [`TAIL_LINE_CHARS`] characters.
+#[derive(Debug, Clone, Default)]
+pub struct StderrTail(Arc<TailInner>);
+
+#[derive(Debug, Default)]
+struct TailInner {
+    lines: std::sync::Mutex<VecDeque<String>>,
+    /// Armed once stderr has been read to its end — or there was no stderr to read.
+    drained: CancellationToken,
+}
+
+impl StderrTail {
+    fn push(&self, line: &str) {
+        let line: String = line.chars().take(TAIL_LINE_CHARS).collect();
+        let mut lines = self.0.lines.lock().unwrap_or_else(PoisonError::into_inner);
+        lines.push_back(line);
+        while lines.len() > TAIL_LINES {
+            lines.pop_front();
+        }
+    }
+
+    fn close(&self) {
+        self.0.drained.cancel();
+    }
+
+    /// Waits, at most `within`, for the drain to reach the end of stderr. Needed after
+    /// a failure: the stdout EOF that ends a handshake can arrive before the stderr
+    /// line that explains it has been read. A server that is still alive (a timed-out
+    /// handshake) simply costs the wait.
+    pub async fn settled(&self, within: Duration) {
+        let _ = tokio::time::timeout(within, self.0.drained.cancelled()).await;
+    }
+
+    /// The kept lines, oldest first.
+    pub fn lines(&self) -> Vec<String> {
+        let lines = self.0.lines.lock().unwrap_or_else(PoisonError::into_inner);
+        lines.iter().cloned().collect()
+    }
+
+    /// The line that explains a failure, if one does ([`stderr_cause`]).
+    pub fn cause(&self) -> Option<String> {
+        stderr_cause(&self.lines())
+    }
+}
+
+/// Picks the line of a server's stderr tail that says why it failed. Servers are Node,
+/// Python, Go, Rust programs and npm itself, and none of them ends on its reason, so the
+/// last line is the wrong answer more often than not: Node closes with `Node.js v24…`
+/// after the stack and the error object, Python's traceback ends on the exception but
+/// npm closes with the path of its debug log. In order:
+///
+/// 1. **npm's own failure** (the package does not exist, the registry is unreachable):
+///    the block opens with `npm error code <CODE>`, and the reason is the first of the
+///    lines after it that is not one of its `syscall`/`errno`/`path`/`dest` fields.
+/// 2. **the last exception header** — `Error: …`, `TypeError: …`,
+///    `Error [ERR_MODULE_NOT_FOUND]: …`, `RuntimeError: …`, `pkg.mod.SomeError: …`,
+///    `panic: …`, `ERROR: …`.
+/// 3. **the last line that is not noise** — blank, a stack frame, a caret line, Node's
+///    version line, npm's log pointer, a traceback header, a lone brace.
+pub fn stderr_cause(lines: &[String]) -> Option<String> {
+    npm_cause(lines)
+        .or_else(|| lines.iter().rev().find(|l| is_error_header(l)))
+        .or_else(|| lines.iter().rev().find(|l| !is_stderr_noise(l)))
+        .map(|l| l.trim().to_string())
+}
+
+/// What follows npm's `npm error ` / `npm ERR! ` prefix, if the line has one.
+fn npm_rest(line: &str) -> Option<&str> {
+    let l = line.trim_start();
+    l.strip_prefix("npm error ")
+        .or_else(|| l.strip_prefix("npm ERR! "))
+        .map(str::trim)
+}
+
+fn npm_cause(lines: &[String]) -> Option<&String> {
+    let start = lines
+        .iter()
+        .rposition(|l| npm_rest(l).is_some_and(|r| r.starts_with("code ")))?;
+    lines[start + 1..].iter().find(|l| {
+        npm_rest(l).is_some_and(|r| {
+            let field = r.split_whitespace().next().unwrap_or_default();
+            !matches!(field, "syscall" | "errno" | "path" | "dest" | "code")
+                && r.chars().any(char::is_alphabetic)
+        })
+    })
+}
+
+fn is_error_header(line: &str) -> bool {
+    let Some((head, rest)) = line.trim_end().split_once(": ") else {
+        return false;
+    };
+    if rest.trim().is_empty() {
+        return false;
+    }
+    // Node names a code after the class: `Error [ERR_MODULE_NOT_FOUND]: …`.
+    let class = head.split_once(" [").map_or(head, |(class, _)| class);
+    if class.is_empty() || class.contains(char::is_whitespace) {
+        return false;
+    }
+    let last = class.rsplit('.').next().unwrap_or(class);
+    last.ends_with("Error")
+        || last.ends_with("Exception")
+        || last.eq_ignore_ascii_case("error")
+        || matches!(class, "panic" | "fatal" | "FATAL")
+}
+
+fn is_stderr_noise(line: &str) -> bool {
+    let t = line.trim();
+    let indented = line.starts_with([' ', '\t']);
+    t.is_empty()
+        || (indented && t.starts_with("at "))
+        || (indented && t.starts_with("File \""))
+        || t.chars().all(|c| matches!(c, '^' | '~' | ' '))
+        || t.starts_with("Node.js v")
+        || t.contains("A complete log of this run can be found in")
+        || t.starts_with("Traceback (most recent call last)")
+        || matches!(t, "{" | "}" | "[" | "]")
+}
 
 /// The connection's shared writer: written to both by our own requests and by
 /// the reader task (replies to `ping`/`-32601`).
@@ -237,8 +367,7 @@ impl McpConnection {
         }
     }
 
-    /// Calls a tool. Text content blocks are concatenated; non-text ones
-    /// (image/audio/resource) collapse to a placeholder marker. `cancel` — a
+    /// Calls a tool; the result is rendered by [`parse_call_result`]. `cancel` — a
     /// user cancelling the turn (the server gets `notifications/cancelled`).
     pub async fn call_tool(
         &self,
@@ -255,79 +384,7 @@ impl McpConnection {
                 cancel,
             )
             .await?;
-        let mut text = String::new();
-        let mut images: Vec<McpImage> = Vec::new();
-        let mut dropped = 0usize;
-        let push_line = |text: &mut String, line: &str| {
-            if !text.is_empty() {
-                text.push('\n');
-            }
-            text.push_str(line);
-        };
-        for block in result
-            .get("content")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-        {
-            match block.get("type").and_then(Value::as_str) {
-                Some("text") => push_line(
-                    &mut text,
-                    block
-                        .get("text")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default(),
-                ),
-                // An image the model can actually be shown (spec §9.10). A block missing
-                // its payload or MIME type is not an image we can send anywhere, so it
-                // keeps the placeholder rather than becoming a broken attachment.
-                Some("image") => match (
-                    block.get("data").and_then(Value::as_str),
-                    block.get("mimeType").and_then(Value::as_str),
-                ) {
-                    (Some(data), Some(mime)) if !data.is_empty() => {
-                        if images.len() < MAX_TOOL_RESULT_IMAGES {
-                            images.push(McpImage {
-                                mime: mime.to_string(),
-                                data: data.to_string(),
-                            });
-                        } else {
-                            dropped += 1;
-                        }
-                    }
-                    _ => push_line(&mut text, "[image content omitted]"),
-                },
-                // Audio and resource blocks stay placeholders: nothing downstream can
-                // carry them, and saying so is better than dropping them silently.
-                Some(other) => push_line(&mut text, &format!("[{other} content omitted]")),
-                None => {}
-            }
-        }
-        if dropped > 0 {
-            // The cap is stated, never silent — otherwise the model reads the result as
-            // complete and answers about images it was never shown. Stating it is not
-            // enough on its own: measured (docs/journal/tools.md), naming a withholding
-            // without telling the model what to do about it leaves it describing the
-            // picture anyway, so this carries the same directive clause as the localized
-            // members of the family. English here because the protocol layer has no
-            // `Locale` — the rest of this parser's markers are in the same position.
-            push_line(
-                &mut text,
-                &format!(
-                    "[{dropped} more image(s) were returned but not included: at most \
-                     {MAX_TOOL_RESULT_IMAGES} images per tool result. You have not seen \
-                     them — do not describe what they show; say that you cannot see them.]"
-                ),
-            );
-        }
-        Ok(McpCallResult {
-            text,
-            images,
-            is_error: result
-                .get("isError")
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
-        })
+        Ok(parse_call_result(&result))
     }
 
     /// Sends a notification (no id, no waiting for a reply).
@@ -344,6 +401,178 @@ impl McpConnection {
         w.flush().await?;
         Ok(())
     }
+}
+
+/// Renders a `tools/call` result for the model: text blocks joined by newlines,
+/// image blocks kept (up to [`MAX_TOOL_RESULT_IMAGES`], the rest stated), an embedded
+/// resource as its text under its URI, a resource link as a line naming it, and
+/// `structuredContent` as compact JSON **when no text block carries it** — the spec
+/// asks a server to put the serialization in a text block too, and most do, so
+/// appending it always would send the same data twice (docs/research/mcp-2026.md
+/// F1–F3). Every other block type keeps a placeholder: dropping it silently would let
+/// the model read the result as complete.
+///
+/// The markers are English: the protocol layer has no `Locale`, the same position as
+/// the image cap's line below.
+pub fn parse_call_result(result: &Value) -> McpCallResult {
+    let mut text = String::new();
+    let mut images: Vec<McpImage> = Vec::new();
+    let mut dropped = 0usize;
+    let mut saw_text = false;
+    let push_line = |text: &mut String, line: &str| {
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str(line);
+    };
+    for block in result
+        .get("content")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        match block.get("type").and_then(Value::as_str) {
+            Some("text") => {
+                saw_text = true;
+                push_line(
+                    &mut text,
+                    block
+                        .get("text")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default(),
+                )
+            }
+            Some("resource") => push_line(&mut text, &render_resource(block)),
+            Some("resource_link") => push_line(&mut text, &render_resource_link(block)),
+            // An image the model can actually be shown (spec §9.10). A block missing
+            // its payload or MIME type is not an image we can send anywhere, so it
+            // keeps the placeholder rather than becoming a broken attachment.
+            Some("image") => match (
+                block.get("data").and_then(Value::as_str),
+                block.get("mimeType").and_then(Value::as_str),
+            ) {
+                (Some(data), Some(mime)) if !data.is_empty() => {
+                    if images.len() < MAX_TOOL_RESULT_IMAGES {
+                        images.push(McpImage {
+                            mime: mime.to_string(),
+                            data: data.to_string(),
+                        });
+                    } else {
+                        dropped += 1;
+                    }
+                }
+                _ => push_line(&mut text, "[image content omitted]"),
+            },
+            // Audio stays a placeholder: nothing downstream can carry it, and
+            // saying so is better than dropping it silently.
+            Some(other) => push_line(&mut text, &format!("[{other} content omitted]")),
+            None => {}
+        }
+    }
+    if !saw_text && let Some(structured) = result.get("structuredContent").filter(|v| !v.is_null())
+    {
+        // A result that is structured only — measured: the model received an empty
+        // string, and the tool's whole answer with it (docs/research/mcp-2026.md §3.3).
+        push_line(&mut text, &structured.to_string());
+    }
+    if dropped > 0 {
+        // The cap is stated, never silent — otherwise the model reads the result as
+        // complete and answers about images it was never shown. Stating it is not
+        // enough on its own: measured (docs/journal/tools.md), naming a withholding
+        // without telling the model what to do about it leaves it describing the
+        // picture anyway, so this carries the same directive clause as the localized
+        // members of the family. English here because the protocol layer has no
+        // `Locale` — the rest of this parser's markers are in the same position.
+        push_line(
+            &mut text,
+            &format!(
+                "[{dropped} more image(s) were returned but not included: at most \
+                 {MAX_TOOL_RESULT_IMAGES} images per tool result. You have not seen \
+                 them — do not describe what they show; say that you cannot see them.]"
+            ),
+        );
+    }
+    McpCallResult {
+        text,
+        images,
+        is_error: result
+            .get("isError")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+    }
+}
+
+/// An embedded resource (`{"type":"resource","resource":{uri, mimeType, text|blob}}`):
+/// a text resource is its text under a `[resource <uri>]` line — the URI is what lets
+/// the model say where a fact came from, and what keeps several resources in one
+/// result apart; a binary one is a line naming it and saying its content is not
+/// included (docs/research/mcp-2026.md F1). A binary image is deliberately not turned
+/// into an image: the image path has its own cap and switch (spec §9.10).
+fn render_resource(block: &Value) -> String {
+    let res = block.get("resource").unwrap_or(&Value::Null);
+    let field = |k: &str| res.get(k).and_then(Value::as_str);
+    let label = match field("uri") {
+        Some(uri) => format!("resource {uri}"),
+        None => "resource".to_string(),
+    };
+    if let Some(body) = field("text") {
+        return format!("[{label}]\n{body}");
+    }
+    match field("blob") {
+        Some(blob) => {
+            let mut what = Vec::new();
+            if let Some(mime) = field("mimeType") {
+                what.push(mime.to_string());
+            }
+            what.push(format!("{} bytes", base64_decoded_len(blob)));
+            format!(
+                "[{label} ({}): binary content, not included]",
+                what.join(", ")
+            )
+        }
+        None => "[resource content omitted]".to_string(),
+    }
+}
+
+/// A resource link (`{"type":"resource_link", uri, name, mimeType, description}`): a
+/// sentence that says what it is **and that its content is not here**, so the model
+/// neither takes the link for the content nor keeps calling for content that will not
+/// come — this client is tools-only and cannot read it (docs/research/mcp-2026.md F2).
+///
+/// A plain sentence, not a bracketed marker: measured (§5 F2 there), Gemini 3.5 Flash
+/// could not repeat the address out of `[… report.md <file:///…> …]` — 0 of 8, cut at
+/// `file:` or answered with the name — and repeated it from this form 8 of 8, as
+/// Gemma 4 31B did from both.
+fn render_resource_link(block: &Value) -> String {
+    let field = |k: &str| {
+        block
+            .get(k)
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+    };
+    let Some(uri) = field("uri") else {
+        return "[resource_link content omitted]".to_string();
+    };
+    let mut line = match field("name") {
+        Some(name) => format!("A link to the resource {name} at {uri}"),
+        None => format!("A link to a resource at {uri}"),
+    };
+    if let Some(mime) = field("mimeType") {
+        line.push_str(&format!(" ({mime})"));
+    }
+    if let Some(description) = field("description") {
+        line.push_str(" — ");
+        line.push_str(description.trim_end_matches('.'));
+    }
+    line.push_str(". Its content is not included.");
+    line
+}
+
+/// The decoded size of a base64 payload, without decoding it.
+fn base64_decoded_len(b64: &str) -> usize {
+    let s = b64.trim_end();
+    let padding = s.bytes().rev().take_while(|&b| b == b'=').count().min(2);
+    (s.len() / 4 * 3).saturating_sub(padding)
 }
 
 /// The reader loop: line → JSON → routing (a reply / a server request / a notification).
@@ -402,14 +631,14 @@ async fn deliver_reply(id_v: &Value, msg: &Value, pending: &PendingMap) {
 }
 
 /// Answers a server→client request: an empty result for `ping`, `-32601`
-/// (method not found) for anything else.
+/// (method not found) for anything else, with [`unsupported_request_message`].
 async fn answer_server_request(id_v: &Value, msg: &Value, writer: &SharedWriter) {
     let method = msg["method"].as_str().unwrap_or_default();
     let reply = if method == "ping" {
         json!({ "jsonrpc": "2.0", "id": id_v, "result": {} })
     } else {
         json!({ "jsonrpc": "2.0", "id": id_v,
-                "error": { "code": -32601, "message": "method not found" } })
+                "error": { "code": -32601, "message": unsupported_request_message(method) } })
     };
     let mut line = reply.to_string();
     line.push('\n');
@@ -418,8 +647,30 @@ async fn answer_server_request(id_v: &Value, msg: &Value, writer: &SharedWriter)
     let _ = w.flush().await;
 }
 
+/// The `-32601` message for a server request this client does not serve. **The model
+/// reads it**: measured, a server whose tool asked for input (`elicitation/create`)
+/// propagated our reply verbatim as the `tools/call` error, and the old
+/// `method not found` read as "there is no such tool" (docs/research/mcp-2026.md §3.4,
+/// F4). So it names the method, says why, and closes the door on a retry (lessons §4).
+/// A server can send these whatever capabilities we declare — the probe's did.
+fn unsupported_request_message(method: &str) -> String {
+    let why = if method.starts_with("elicitation/") {
+        "this client cannot ask the user for input"
+    } else if method.starts_with("sampling/") {
+        "this client does not run a model on a server's behalf"
+    } else {
+        "this client implements only tools"
+    };
+    format!(
+        "mindfork does not support {method}: {why}, and calling the tool again will not change that"
+    )
+}
+
+/// The first 200 bytes of a line, for the log — cut at a character boundary: a byte
+/// index inside a multi-byte character panics, and a server's stderr in Cyrillic would
+/// have killed the drain task, after which the unread pipe fills and blocks the server.
 fn clip_line(s: &str) -> &str {
-    &s[..s.len().min(200)]
+    &s[..s.floor_char_boundary(200)]
 }
 
 /// Whether a server id is a valid slug (`[a-z0-9-]`, 1..=32): it is part of the
@@ -562,8 +813,14 @@ impl McpClient {
     /// — see pitfall §4.6; `.bat`/`.cmd` themselves are forbidden — BatBadBut).
     /// `envs` — already **resolved** child environment-variable pairs (the
     /// caller — `McpManager` — expands source names into values). The server's
-    /// stderr is drained into the file log.
-    pub async fn spawn(program: &str, args: &[String], envs: &[(String, String)]) -> Result<Self> {
+    /// stderr is drained into the file log (`debug`) and into `stderr`, which the
+    /// caller reads when something fails ([`StderrTail`]).
+    pub async fn spawn(
+        program: &str,
+        args: &[String],
+        envs: &[(String, String)],
+        stderr: &StderrTail,
+    ) -> Result<Self> {
         // Resolve the way a shell would, so the same config works on every
         // platform (see `resolve_command`). Unresolved — spawn as written and
         // let the OS produce the error.
@@ -584,7 +841,9 @@ impl McpClient {
             // inherit the TUI's Ctrl+C group.
             cmd.creation_flags(0x0800_0000);
         }
-        let mut child = cmd.spawn().with_context(|| match &resolved {
+        // Nothing was launched, so there is no stderr to wait for.
+        let spawned = cmd.spawn().inspect_err(|_| stderr.close());
+        let mut child = spawned.with_context(|| match &resolved {
             // Name what was actually launched: with `npx` resolving to
             // `npx.cmd`, "launching npx" would hide which file failed.
             Some(p) if p.as_os_str() != program => {
@@ -602,14 +861,32 @@ impl McpClient {
         let stdout = child.stdout.take().expect("stdout piped");
         let stdin = child.stdin.take().expect("stdin piped");
         // stderr — free-form server logs (spec transports); drain continuously,
-        // otherwise a filled pipe would block the server mid-write.
-        if let Some(stderr) = child.stderr.take() {
-            tokio::spawn(async move {
-                let mut lines = BufReader::new(stderr).lines();
-                while let Ok(Some(line)) = lines.next_line().await {
-                    tracing::debug!(line = %clip_line(&line), "MCP stderr");
-                }
-            });
+        // otherwise a filled pipe would block the server mid-write. Read as bytes and
+        // decoded lossily: `lines()` ends at the first invalid UTF-8, and a Windows
+        // program printing in its console code page would have stopped the drain —
+        // and then the server, once the pipe filled.
+        match child.stderr.take() {
+            Some(pipe) => {
+                let tail = stderr.clone();
+                tokio::spawn(async move {
+                    let mut reader = BufReader::new(pipe);
+                    let mut buf = Vec::new();
+                    loop {
+                        buf.clear();
+                        match reader.read_until(b'\n', &mut buf).await {
+                            Ok(0) | Err(_) => break,
+                            Ok(_) => {
+                                let line = String::from_utf8_lossy(&buf);
+                                let line = line.trim_end_matches(['\n', '\r']);
+                                tracing::debug!(line = %clip_line(line), "MCP stderr");
+                                tail.push(line);
+                            }
+                        }
+                    }
+                    tail.close();
+                });
+            }
+            None => stderr.close(),
         }
 
         // The monitor task owns Child (and the Job handle) — the managed.rs pattern.
@@ -914,6 +1191,9 @@ mod tests {
         let mnf: Value = serde_json::from_str(&lines.next_line().await.unwrap().unwrap()).unwrap();
         assert_eq!(mnf["id"], 101);
         assert_eq!(mnf["error"]["code"], -32601);
+        // The message is what the model reads when a server propagates it (F4).
+        let text = mnf["error"]["message"].as_str().unwrap();
+        assert!(text.contains("sampling/createMessage"), "{text}");
     }
 
     #[tokio::test]
@@ -1094,7 +1374,14 @@ mod tests {
         // missing program fails at the OS, and the message has to name it —
         // with `npx` resolving to `npx.cmd`, "launching npx" would hide which
         // file was actually tried.
-        let err = match McpClient::spawn("definitely-not-a-real-program-xyz", &[], &[]).await {
+        let err = match McpClient::spawn(
+            "definitely-not-a-real-program-xyz",
+            &[],
+            &[],
+            &StderrTail::default(),
+        )
+        .await
+        {
             Ok(_) => panic!("a nonexistent program should not spawn"),
             Err(e) => format!("{e:#}"),
         };
@@ -1173,6 +1460,227 @@ mod tests {
             .to_string();
         assert!(err.contains("Unknown tool"), "{err}");
     }
+
+    // ── Result shapes the client used to lose (docs/research/mcp-2026.md §3.3) ──
+    // The JSON is the probe's, recorded from the reference Python SDK 2.3.0.
+
+    #[test]
+    fn an_embedded_text_resource_is_its_text_under_its_uri() {
+        let res = parse_call_result(&json!({ "content": [{
+            "resource": { "mimeType": "text/plain",
+                          "text": "The probe phrase is: violet-otter-17",
+                          "uri": "file:///probe/note.txt" },
+            "type": "resource" }], "isError": false }));
+        assert_eq!(
+            res.text,
+            "[resource file:///probe/note.txt]\nThe probe phrase is: violet-otter-17"
+        );
+        assert!(!res.is_error);
+    }
+
+    #[test]
+    fn a_binary_resource_is_named_and_said_to_be_left_out() {
+        // 8 base64 characters with one `=` of padding: 5 bytes.
+        let res = parse_call_result(&json!({ "content": [{ "type": "resource",
+            "resource": { "uri": "file:///a.bin", "mimeType": "application/zip",
+                          "blob": "AAECAwQ=" } }] }));
+        assert_eq!(
+            res.text,
+            "[resource file:///a.bin (application/zip, 5 bytes): binary content, not included]"
+        );
+        // A resource with neither text nor blob is not one we can describe.
+        let res = parse_call_result(&json!({ "content": [{ "type": "resource",
+            "resource": { "uri": "file:///x" } }] }));
+        assert_eq!(res.text, "[resource content omitted]");
+    }
+
+    #[test]
+    fn a_resource_link_says_what_it_is_and_that_its_content_is_not_here() {
+        let res = parse_call_result(&json!({ "content": [{
+            "description": "The quarterly report", "mimeType": "text/markdown",
+            "name": "report.md", "type": "resource_link",
+            "uri": "file:///probe/report.md" }], "isError": false }));
+        assert_eq!(
+            res.text,
+            "A link to the resource report.md at file:///probe/report.md (text/markdown) \
+             — The quarterly report. Its content is not included."
+        );
+        // Only the URI is required by the schema; a link without one is no link.
+        let bare = parse_call_result(&json!({ "content": [{
+            "type": "resource_link", "uri": "https://x.example/r" }] }));
+        assert_eq!(
+            bare.text,
+            "A link to a resource at https://x.example/r. Its content is not included."
+        );
+        let broken = parse_call_result(&json!({ "content": [{ "type": "resource_link" }] }));
+        assert_eq!(broken.text, "[resource_link content omitted]");
+    }
+
+    #[test]
+    fn structured_content_is_the_text_only_when_no_text_block_carries_it() {
+        // Structured only: measured, the model received "" — the whole answer lost.
+        let only = parse_call_result(&json!({ "content": [], "isError": false,
+            "structuredContent": { "answer": 42, "unit": "widgets" } }));
+        assert_eq!(only.text, r#"{"answer":42,"unit":"widgets"}"#);
+        // Both: the SDK's text block is already the serialization — not sent twice.
+        let both = parse_call_result(&json!({
+            "content": [{ "text": "{\n  \"city\": \"Riga\"\n}", "type": "text" }],
+            "structuredContent": { "city": "Riga" } }));
+        assert_eq!(both.text, "{\n  \"city\": \"Riga\"\n}");
+        // A null is no content.
+        let null = parse_call_result(&json!({ "content": [], "structuredContent": null }));
+        assert_eq!(null.text, "");
+    }
+
+    #[test]
+    fn an_unserved_server_request_names_the_method_and_closes_the_door() {
+        let msg = unsupported_request_message("elicitation/create");
+        assert!(msg.contains("elicitation/create"), "{msg}");
+        assert!(msg.contains("cannot ask the user for input"), "{msg}");
+        assert!(msg.contains("will not change that"), "{msg}");
+        assert!(
+            unsupported_request_message("sampling/createMessage").contains("does not run a model")
+        );
+        assert!(unsupported_request_message("roots/list").contains("only tools"));
+    }
+
+    #[test]
+    fn clip_line_cuts_at_a_character_boundary() {
+        // 199 ASCII bytes and then a two-byte letter straddling byte 200 used to panic.
+        let line = format!("{}{}", "a".repeat(199), "ж".repeat(10));
+        assert_eq!(clip_line(&line), "a".repeat(199));
+    }
+
+    // ── The stderr reason (F5) ──
+
+    fn lines(text: &str) -> Vec<String> {
+        text.lines().map(str::to_string).collect()
+    }
+
+    #[test]
+    fn the_cause_of_a_python_traceback_is_the_exception() {
+        let tail = lines(
+            "probe: starting\n\
+             Traceback (most recent call last):\n  \
+               File \"/srv/server.py\", line 9, in <module>\n    \
+                 raise RuntimeError(\"x\")\n\
+             RuntimeError: GITHUB_TOKEN is not set\n",
+        );
+        assert_eq!(
+            stderr_cause(&tail).as_deref(),
+            Some("RuntimeError: GITHUB_TOKEN is not set")
+        );
+        let dotted = lines("mcp.server.exceptions.UnexpectedToolError: Error executing tool x\n");
+        assert_eq!(
+            stderr_cause(&dotted).as_deref(),
+            Some("mcp.server.exceptions.UnexpectedToolError: Error executing tool x")
+        );
+    }
+
+    #[test]
+    fn the_cause_of_a_node_crash_is_its_error_not_the_version_line() {
+        // An uncaught error: the stack, the error object's fields, then Node's version.
+        let cjs = lines(
+            "/srv/index.js:12\n    throw new Error('GITHUB_PERSONAL_ACCESS_TOKEN not set');\n    \
+             ^\n\nError: GITHUB_PERSONAL_ACCESS_TOKEN not set\n    \
+             at Object.<anonymous> (/srv/index.js:12:11)\n    \
+             at Module._compile (node:internal/modules/cjs/loader:1554:14)\n  \
+             code: 'ERR_CONFIG',\n}\n\nNode.js v24.11.0\n",
+        );
+        assert_eq!(
+            stderr_cause(&cjs).as_deref(),
+            Some("Error: GITHUB_PERSONAL_ACCESS_TOKEN not set")
+        );
+        let esm = lines(
+            "node:internal/modules/esm/resolve:873\n  throw new ERR_MODULE_NOT_FOUND(...);\n        \
+             ^\n\nError [ERR_MODULE_NOT_FOUND]: Cannot find package 'zod' imported from \
+             /srv/index.js\n    at packageResolve (node:internal/modules/esm/resolve:873:9) {\n  \
+             code: 'ERR_MODULE_NOT_FOUND'\n}\n\nNode.js v24.11.0\n",
+        );
+        assert_eq!(
+            stderr_cause(&esm).as_deref(),
+            Some(
+                "Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'zod' imported from \
+                 /srv/index.js"
+            )
+        );
+    }
+
+    #[test]
+    fn the_cause_of_an_npm_failure_is_the_line_after_its_code() {
+        // `npx -y` for a package that does not exist.
+        let not_found = lines(
+            "npm error code E404\n\
+             npm error 404 Not Found - GET https://registry.npmjs.org/@acme%2fnope - Not found\n\
+             npm error 404\n\
+             npm error 404  '@acme/nope@*' is not in this registry.\n\
+             npm error 404\n\
+             npm error 404 Note that you can also install from a\n\
+             npm error 404 tarball, folder, http url, or git url.\n\
+             npm error A complete log of this run can be found in: /home/u/.npm/_logs/x.log\n",
+        );
+        assert_eq!(
+            stderr_cause(&not_found).as_deref(),
+            Some(
+                "npm error 404 Not Found - GET https://registry.npmjs.org/@acme%2fnope - Not found"
+            )
+        );
+        // No network: the reason comes after the syscall and errno fields.
+        let offline = lines(
+            "npm error code ENOTFOUND\n\
+             npm error syscall getaddrinfo\n\
+             npm error errno ENOTFOUND\n\
+             npm error network request to https://registry.npmjs.org/x failed, reason: \
+             getaddrinfo ENOTFOUND registry.npmjs.org\n\
+             npm error A complete log of this run can be found in: /home/u/.npm/_logs/y.log\n",
+        );
+        assert_eq!(
+            stderr_cause(&offline).as_deref(),
+            Some(
+                "npm error network request to https://registry.npmjs.org/x failed, reason: \
+                 getaddrinfo ENOTFOUND registry.npmjs.org"
+            )
+        );
+    }
+
+    #[test]
+    fn without_an_error_header_the_cause_is_the_last_meaningful_line() {
+        let usage = lines("Usage: mcp-server-filesystem <allowed-directory> [...]\n\n");
+        assert_eq!(
+            stderr_cause(&usage).as_deref(),
+            Some("Usage: mcp-server-filesystem <allowed-directory> [...]")
+        );
+        assert_eq!(stderr_cause(&[]), None);
+        assert_eq!(stderr_cause(&lines("\n   \nNode.js v24.11.0\n}\n")), None);
+    }
+
+    #[test]
+    fn the_tail_keeps_the_last_lines_and_clips_long_ones() {
+        let tail = StderrTail::default();
+        for i in 0..(TAIL_LINES + 5) {
+            tail.push(&format!("line {i}"));
+        }
+        tail.push(&"ы".repeat(TAIL_LINE_CHARS + 50));
+        let kept = tail.lines();
+        assert_eq!(kept.len(), TAIL_LINES);
+        assert_eq!(kept[0], "line 6", "the oldest lines go first");
+        assert_eq!(kept.last().unwrap().chars().count(), TAIL_LINE_CHARS);
+    }
+
+    #[tokio::test]
+    async fn a_failed_launch_settles_at_once() {
+        // Nothing was launched, so there is no stderr to wait for: `settled` must not
+        // spend its whole budget on every typo in a command.
+        let tail = StderrTail::default();
+        assert!(
+            McpClient::spawn("definitely-not-a-real-program-xyz", &[], &[], &tail)
+                .await
+                .is_err()
+        );
+        let started = std::time::Instant::now();
+        tail.settled(Duration::from_secs(5)).await;
+        assert!(started.elapsed() < Duration::from_secs(1));
+    }
 }
 
 /// The probe's live smoke (go/no-go, docs/research/plugin-system.md §7 stage 2):
@@ -1213,7 +1721,7 @@ mod ignored_smoke {
                     .to_vec(),
             )
         };
-        McpClient::spawn(program, &args, &[]).await
+        McpClient::spawn(program, &args, &[], &StderrTail::default()).await
     }
 
     /// GO criterion: the model calls the file-reading MCP tool on its own and

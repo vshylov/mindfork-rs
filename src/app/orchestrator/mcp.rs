@@ -27,7 +27,7 @@ use crate::features::tools::mcp::{McpServerSnapshot, McpSnapshot, McpTool, catal
 use crate::features::tools::meta::ToolInfo;
 use crate::shared::config::{McpServerConfig, McpSettings};
 use crate::shared::i18n::Locale;
-use crate::shared::mcp::{McpClient, McpConnection, McpToolInfo, valid_server_id};
+use crate::shared::mcp::{McpClient, McpConnection, McpToolInfo, StderrTail, valid_server_id};
 use crate::shared::secrets::{ApiKeyEntry, SecretKey};
 
 /// Max server restarts within the [`RESTART_WINDOW`] window; beyond that —
@@ -35,6 +35,9 @@ use crate::shared::secrets::{ApiKeyEntry, SecretKey};
 const RESTART_BUDGET: usize = 3;
 /// The restart budget's window.
 const RESTART_WINDOW: Duration = Duration::from_secs(300);
+/// How long a failure waits for the server's stderr to be read to its end before
+/// the reason is taken from it ([`StderrTail::settled`]).
+const STDERR_SETTLE: Duration = Duration::from_secs(1);
 
 /// Every enabled server's resolved child environment, by server id.
 type ResolvedEnvs = BTreeMap<String, Vec<(String, String)>>;
@@ -56,7 +59,13 @@ pub(super) enum McpEvent {
         reason: String,
     },
     /// The server process exited after being ready (a crash) — restart per the budget.
-    Exited { epoch: u64, server: String },
+    /// `said` — the line of its stderr that explains the exit, if one does
+    /// ([`StderrTail::cause`]; docs/research/mcp-2026.md F5).
+    Exited {
+        epoch: u64,
+        server: String,
+        said: Option<String>,
+    },
 }
 
 /// One server's slot: a config snapshot, status, tools, restart budget.
@@ -330,7 +339,11 @@ impl McpManager {
                 // There were no tools yet (Failed comes before Ready) — the catalog didn't change.
                 McpEventOutcome::default()
             }
-            McpEvent::Exited { epoch, server } => {
+            McpEvent::Exited {
+                epoch,
+                server,
+                said,
+            } => {
                 let Some(slot) = self.slots.get_mut(&server) else {
                     return McpEventOutcome::default();
                 };
@@ -344,7 +357,7 @@ impl McpManager {
                 slot.infos.clear();
                 slot.pending = None;
                 if allow_restart(&mut slot.restarts, Instant::now()) {
-                    tracing::warn!(%server, "MCP: server exited — restarting");
+                    tracing::warn!(%server, said = said.as_deref().unwrap_or("-"), "MCP: server exited — restarting");
                     // The previous task has already ended (it's what sent
                     // Exited); a new token is for the new task.
                     let cancel = CancellationToken::new();
@@ -360,13 +373,14 @@ impl McpManager {
                     );
                 } else {
                     tracing::warn!(%server, "MCP: restart budget exhausted — disconnected");
-                    slot.status = ServerStatus::Disconnected(loc.tf(
+                    let budget = loc.tf(
                         "ui.err.mcp.restart_budget",
                         &[
                             ("n", &RESTART_BUDGET.to_string()),
                             ("min", &(RESTART_WINDOW.as_secs() / 60).to_string()),
                         ],
-                    ));
+                    );
+                    slot.status = ServerStatus::Disconnected(with_said(budget, said, loc));
                 }
                 McpEventOutcome {
                     catalog_changed: had_tools,
@@ -579,11 +593,12 @@ fn spawn_server_task(
 ) {
     tokio::spawn(async move {
         let server = cfg.id.clone();
+        let tail = StderrTail::default();
         let started = tokio::select! {
             // Settings were reapplied during the spawn — quietly exit
             // (dropping the client inside start_server kills the half-built process).
             _ = cancel.cancelled() => return,
-            res = start_server(&cfg, &envs, loc) => res,
+            res = start_server(&cfg, &envs, &tail, loc) => res,
         };
         match started {
             Ok((client, tools)) => {
@@ -600,19 +615,49 @@ fn spawn_server_task(
                     _ = cancel.cancelled() => client.shutdown().await,
                     // The process died on its own — a crash; the manager decides on a restart.
                     _ = exited.cancelled() => {
-                        let _ = evt_tx.send(McpEvent::Exited { epoch, server });
+                        tail.settled(STDERR_SETTLE).await;
+                        log_tail(&server, &tail);
+                        let said = tail.cause();
+                        let _ = evt_tx.send(McpEvent::Exited { epoch, server, said });
                     }
                 }
             }
             Err(e) => {
+                // The handshake's error first ("connection closed by the server"), then
+                // what the server said about it — the line that tells the person what
+                // to fix (docs/research/mcp-2026.md F5).
+                tail.settled(STDERR_SETTLE).await;
+                log_tail(&server, &tail);
                 let _ = evt_tx.send(McpEvent::Failed {
                     epoch,
                     server,
-                    reason: format!("{e:#}"),
+                    reason: with_said(format!("{e:#}"), tail.cause(), loc),
                 });
             }
         }
     });
+}
+
+/// A status reason with the server's own explanation appended, when its stderr had one
+/// ([`StderrTail::cause`]).
+fn with_said(reason: String, said: Option<String>, loc: &Locale) -> String {
+    match said {
+        Some(said) => loc.tf(
+            "ui.err.mcp.server_said",
+            &[("reason", &reason), ("said", &said)],
+        ),
+        None => reason,
+    }
+}
+
+/// A failed or exited server's stderr tail into the log at `warn` — where the
+/// restart-budget status sends the person, and where a healthy server's stderr, at
+/// `debug`, does not reach under the default filter.
+fn log_tail(server: &str, tail: &StderrTail) {
+    let lines = tail.lines();
+    if !lines.is_empty() {
+        tracing::warn!(%server, stderr = %lines.join("\n"), "MCP: the server's last stderr lines");
+    }
 }
 
 /// Spawns the process + handshake + the tool catalog. Error contexts are
@@ -621,9 +666,10 @@ fn spawn_server_task(
 async fn start_server(
     cfg: &McpServerConfig,
     envs: &[(String, String)],
+    stderr: &StderrTail,
     loc: &'static Locale,
 ) -> Result<(McpClient, Vec<McpToolInfo>)> {
-    let client = McpClient::spawn(&cfg.command, &cfg.args, envs)
+    let client = McpClient::spawn(&cfg.command, &cfg.args, envs, stderr)
         .await
         .with_context(|| loc.tf("ui.err.mcp.server_ctx", &[("id", &cfg.id)]))?;
     tracing::debug!(
@@ -1011,6 +1057,7 @@ mod tests {
         let stale = McpEvent::Exited {
             epoch: m.epoch - 1,
             server: "fs".into(),
+            said: None,
         };
         m.handle_event(stale, ru());
         assert_eq!(
@@ -1044,6 +1091,7 @@ mod tests {
                 McpEvent::Exited {
                     epoch,
                     server: "fs".into(),
+                    said: None,
                 },
                 ru(),
             );
@@ -1195,6 +1243,7 @@ mod tests {
             McpEvent::Exited {
                 epoch: m.epoch,
                 server: "fs".into(),
+                said: None,
             },
             ru(),
         );
@@ -1207,6 +1256,7 @@ mod tests {
                 McpEvent::Exited {
                     epoch: m.epoch,
                     server: "fs".into(),
+                    said: None,
                 },
                 ru(),
             );
@@ -1215,6 +1265,49 @@ mod tests {
             m.snapshot().servers[0].status,
             ServerStatus::Disconnected(ref r) if r.contains("слишком часто")
         ));
+    }
+
+    /// The exhausted budget used to say "check the command/logs" while the logs held
+    /// nothing of the server's; it now carries the line the server died with
+    /// (docs/research/mcp-2026.md F5).
+    #[tokio::test]
+    async fn the_exhausted_budget_carries_what_the_server_said() {
+        let (tx, _rx) = unbounded_channel();
+        let mut m = McpManager::new(tx);
+        let en = crate::shared::i18n::locale(crate::shared::i18n::Lang::En);
+        m.apply(
+            &McpSettings {
+                enabled: true,
+                servers: vec![server_cfg("fs")],
+            },
+            &[],
+            en,
+        );
+        m.handle_event(ready_evt(&m, vec![tool_info("read")]), en);
+        for _ in 0..=RESTART_BUDGET {
+            m.handle_event(
+                McpEvent::Exited {
+                    epoch: m.epoch,
+                    server: "fs".into(),
+                    said: Some("Error: GITHUB_TOKEN is not set".into()),
+                },
+                en,
+            );
+        }
+        let ServerStatus::Disconnected(reason) = m.snapshot().servers[0].status.clone() else {
+            panic!("the budget is exhausted");
+        };
+        assert!(reason.contains("kept exiting"), "{reason}");
+        assert!(
+            reason.ends_with("the server said: Error: GITHUB_TOKEN is not set"),
+            "{reason}"
+        );
+        // No reason, no clause: the status is the budget's alone.
+        assert_eq!(
+            with_said("x".into(), None, en),
+            "x",
+            "nothing is appended when stderr said nothing useful"
+        );
     }
 
     #[tokio::test]

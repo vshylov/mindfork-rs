@@ -1780,6 +1780,7 @@
   "ui.err.mcp.server_ctx": "MCP-сервер {id}",
   "ui.err.mcp.tools_list_ctx": "MCP-сервер {id}: tools/list",
   "ui.err.mcp.empty_catalog": "MCP-сервер {id}: пустой каталог инструментов",
+  "ui.err.mcp.server_said": "{reason} — сервер сообщил: {said}",
   "mcp.import.done": "Импортировано серверов: {n} · пропущено: {skipped} · сохранено секретов: {secrets}",
   "mcp.import.err.read": "не удалось прочитать файл {path}",
   "mcp.import.err.bad_json": "файл не является корректным JSON",
