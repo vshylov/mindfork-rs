@@ -1577,47 +1577,102 @@ mod tests {
         );
     }
 
+    // The Node and npm tails below are captured from Node v26.13.1 and npm 11.20.0
+    // (2026-11-29), the paths shortened; nothing else is edited.
+
     #[test]
     fn the_cause_of_a_node_crash_is_its_error_not_the_version_line() {
-        // An uncaught error: the stack, the error object's fields, then Node's version.
+        // An uncaught error: the source line, the stack ending in `{`, the error
+        // object's fields, then Node's version.
         let cjs = lines(
-            "/srv/index.js:12\n    throw new Error('GITHUB_PERSONAL_ACCESS_TOKEN not set');\n    \
-             ^\n\nError: GITHUB_PERSONAL_ACCESS_TOKEN not set\n    \
-             at Object.<anonymous> (/srv/index.js:12:11)\n    \
-             at Module._compile (node:internal/modules/cjs/loader:1554:14)\n  \
-             code: 'ERR_CONFIG',\n}\n\nNode.js v24.11.0\n",
+            r#"/srv/crash.cjs:3
+throw e;
+^
+
+Error: GITHUB_PERSONAL_ACCESS_TOKEN is not set
+    at Object.<anonymous> (/srv/crash.cjs:1:11)
+    at Module._compile (node:internal/modules/cjs/loader:1968:14)
+    at Object..js (node:internal/modules/cjs/loader:2108:10)
+    at Module.load (node:internal/modules/cjs/loader:1690:32)
+    at Module._load (node:internal/modules/cjs/loader:1480:12)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:171:5)
+    at node:internal/main/run_main_module:33:47 {
+  code: 'ERR_CONFIG'
+}
+
+Node.js v26.13.1
+"#,
         );
         assert_eq!(
             stderr_cause(&cjs).as_deref(),
-            Some("Error: GITHUB_PERSONAL_ACCESS_TOKEN not set")
+            Some("Error: GITHUB_PERSONAL_ACCESS_TOKEN is not set")
         );
+        // A package the server imports is not installed.
         let esm = lines(
-            "node:internal/modules/esm/resolve:873\n  throw new ERR_MODULE_NOT_FOUND(...);\n        \
-             ^\n\nError [ERR_MODULE_NOT_FOUND]: Cannot find package 'zod' imported from \
-             /srv/index.js\n    at packageResolve (node:internal/modules/esm/resolve:873:9) {\n  \
-             code: 'ERR_MODULE_NOT_FOUND'\n}\n\nNode.js v24.11.0\n",
+            r#"node:internal/modules/package_json_reader:343
+  throw new ERR_MODULE_NOT_FOUND(packageName, fileURLToPath(base), null);
+        ^
+
+Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'zod' imported from /srv/index.mjs
+    at Object.getPackageJSONURL (node:internal/modules/package_json_reader:343:9)
+    at packageResolve (node:internal/modules/esm/resolve:751:25)
+    at ModuleJob.syncLink (node:internal/modules/esm/module_job:277:33) {
+  code: 'ERR_MODULE_NOT_FOUND'
+}
+
+Node.js v26.13.1
+"#,
         );
         assert_eq!(
             stderr_cause(&esm).as_deref(),
             Some(
-                "Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'zod' imported from \
-                 /srv/index.js"
+                "Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'zod' imported from /srv/index.mjs"
             )
+        );
+        // An unhandled rejection whose message has colons of its own.
+        let rejected = lines(
+            r#"file:///srv/index.mjs:1
+await Promise.reject(new TypeError("fetch failed: connect ECONNREFUSED 127.0.0.1:443"));
+                     ^
+
+TypeError: fetch failed: connect ECONNREFUSED 127.0.0.1:443
+    at file:///srv/index.mjs:1:22
+    at ModuleJob.run (node:internal/modules/esm/module_job:569:25)
+
+Node.js v26.13.1
+"#,
+        );
+        assert_eq!(
+            stderr_cause(&rejected).as_deref(),
+            Some("TypeError: fetch failed: connect ECONNREFUSED 127.0.0.1:443")
+        );
+        // A server that checks its configuration and exits on its own.
+        let checked = lines("Error: BRAVE_API_KEY environment variable is required\n");
+        assert_eq!(
+            stderr_cause(&checked).as_deref(),
+            Some("Error: BRAVE_API_KEY environment variable is required")
         );
     }
 
     #[test]
     fn the_cause_of_an_npm_failure_is_the_line_after_its_code() {
-        // `npx -y` for a package that does not exist.
+        // `npx -y` for a package that does not exist — with npm's update notice inside.
         let not_found = lines(
-            "npm error code E404\n\
-             npm error 404 Not Found - GET https://registry.npmjs.org/@acme%2fnope - Not found\n\
-             npm error 404\n\
-             npm error 404  '@acme/nope@*' is not in this registry.\n\
-             npm error 404\n\
-             npm error 404 Note that you can also install from a\n\
-             npm error 404 tarball, folder, http url, or git url.\n\
-             npm error A complete log of this run can be found in: /home/u/.npm/_logs/x.log\n",
+            r#"npm error code E404
+npm error 404 Not Found - GET https://registry.npmjs.org/@acme%2fnope - Not found
+npm error 404
+npm error 404  The requested resource '@acme/nope@*' could not be found or you do not have permission to access it.
+npm error 404
+npm error 404 Note that you can also install from a
+npm error 404 tarball, folder, http url, or git url.
+npm notice
+npm notice New major version of npm available! 11.20.0 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice
+npm error A complete log of this run can be found in: /home/u/.npm/_logs/x-debug-0.log
+"#,
         );
         assert_eq!(
             stderr_cause(&not_found).as_deref(),
@@ -1625,20 +1680,31 @@ mod tests {
                 "npm error 404 Not Found - GET https://registry.npmjs.org/@acme%2fnope - Not found"
             )
         );
-        // No network: the reason comes after the syscall and errno fields.
+        // The registry unreachable: past the `syscall`/`errno` fields, before the stack.
         let offline = lines(
-            "npm error code ENOTFOUND\n\
-             npm error syscall getaddrinfo\n\
-             npm error errno ENOTFOUND\n\
-             npm error network request to https://registry.npmjs.org/x failed, reason: \
-             getaddrinfo ENOTFOUND registry.npmjs.org\n\
-             npm error A complete log of this run can be found in: /home/u/.npm/_logs/y.log\n",
+            r#"npm error code ECONNREFUSED
+npm error syscall connect
+npm error errno ECONNREFUSED
+npm error FetchError: request to http://127.0.0.1:9/acme-mcp failed, reason: connect ECONNREFUSED 127.0.0.1:9
+npm error     at ClientRequest.<anonymous> (/usr/lib/node_modules/npm/node_modules/minipass-fetch/lib/index.js:130:14)
+npm error     at process.processTicksAndRejections (node:internal/process/task_queues:91:21) {
+npm error   code: 'ECONNREFUSED',
+npm error   errno: 'ECONNREFUSED',
+npm error   syscall: 'connect',
+npm error   address: '127.0.0.1',
+npm error   port: 9,
+npm error   type: 'system'
+npm error }
+npm error
+npm error If you are behind a proxy, please make sure that the 'proxy' config is set properly.  See: 'npm help config'
+npm error A complete log of this run can be found in: /home/u/.npm/_logs/y-debug-0.log
+"#,
         );
         assert_eq!(
             stderr_cause(&offline).as_deref(),
             Some(
-                "npm error network request to https://registry.npmjs.org/x failed, reason: \
-                 getaddrinfo ENOTFOUND registry.npmjs.org"
+                "npm error FetchError: request to http://127.0.0.1:9/acme-mcp failed, reason: \
+                 connect ECONNREFUSED 127.0.0.1:9"
             )
         );
     }

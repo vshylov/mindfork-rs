@@ -6994,14 +6994,21 @@ line and switches nothing.
   a null), the `-32601` message, the clip on a two-byte letter at byte 200, the cause
   picker on a Python traceback, a dotted exception, Node's CommonJS and ESM crashes,
   npm's 404 and its offline failure, a usage line and noise only (the Node and npm
-  formats written from what those programs print, not measured here), the tail's bound,
+  tails captured from Node v26.13.1 and npm 11.20.0 once the owner had installed Node;
+  Node 26 ends the last stack line with `{`, npm 11 reports an unreachable registry as
+  `npm error FetchError: …` with a stack inside the block — the picker read all six
+  right as written), the tail's bound,
   a failed launch settling at once, and the exhausted budget carrying the reason.
 - **Live — GO** (2026-11-29), through the gateway. `mcp_result_shapes_e2e_live`: a
   Python standard-library fixture embedded in the test returns a phrase, a number and
   a link token, random per run; `google/gemma-4-31b-it` 3 of 3, `google/gemini-3.5-flash`
-  3 of 3 after the form change. `mcp_stderr_reason_reaches_the_status_live` (no model):
-  "… connection closed by the server — the server said: RuntimeError: FIXTURE_TOKEN is
-  not set; …". **Control red**, both, on the parser before the change: the model wrote
+  3 of 3 after the form change. `mcp_stderr_reason_reaches_the_status_live` (no model),
+  a table through the real manager: a Python traceback ("… the server said:
+  RuntimeError: FIXTURE_TOKEN is not set; …"), a Node crash in CommonJS and in ESM, and
+  `npx -y` for a package that does not exist ("npm error 404 Not Found - GET …") — each
+  case skipped where its program is not installed; all four green.
+  `stored_env_secret_reaches_the_child_process_live` (Node) green after the change to
+  `spawn`. **Control red**, both, on the parser before the change: the model wrote
   "Today's code word: [resource content omitted]" and an empty widget count; the status
   had only "connection closed by the server".
 - **Docs.** The research (new); spec §9.6; architecture §3 and §8; CHANGELOG; the
