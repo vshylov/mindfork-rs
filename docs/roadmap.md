@@ -245,15 +245,20 @@ effort tiers and Fabula — have all closed
 - **MCP host — groundwork.** The core is done (spec §9.6,
   [ADR 0007](decisions/0007-plugins-mcp-host-import-format.md): double opt-in,
   TOFU pinning, statuses in settings, the server editor); the client is stdio
-  and tools-only. **idea**, each: HTTP transport; resources and prompts;
-  `notifications/tools/list_changed` (live catalog re-listing); deferred
-  schemas ("tool search") for the context budget with many servers; a
-  per-server tool-count ceiling; the server's `instructions` into the system
-  prompt; audio and resource result blocks (images are done —
-  [mcp-tool-images.md](research/mcp-tool-images.md); the other two are
-  placeholders, and nothing downstream can carry them yet); a WASM sandbox for
-  untrusted tools; localization of the client's wire errors (a technical layer
-  today).
+  and tools-only. Checked against revision 2026-07-28 on 2026-11-29: over stdio
+  the reference SDKs still serve our handshake; embedded resources, resource links
+  and structured-only results now reach the model, and a server's stderr reason its
+  status ([mcp-2026.md](research/mcp-2026.md), stage 1). **idea**, each, ranked in
+  that document's §6: restart only the server whose settings changed; a catalog
+  reconfirmation that says what changed (a pin per tool); tools grouped by server
+  in the profile, with a switch per server and the schemas' token cost;
+  `notifications/tools/list_changed` (live re-listing through the pin); the
+  server's `instructions` into the system prompt; Streamable HTTP on 2026-07-28 (a
+  bearer token first, OAuth later); elicitation as a form; resources and prompts.
+  Beyond it: deferred schemas ("tool search") for the context budget with many
+  servers; a per-server tool-count ceiling; audio result blocks (images are done —
+  [mcp-tool-images.md](research/mcp-tool-images.md)); a WASM sandbox for untrusted
+  tools; localization of the client's wire errors (a technical layer today).
 - **Concurrent tools — what §8 left** ([concurrent-tools.md](research/concurrent-tools.md),
   [ADR 0012](decisions/0012-concurrent-tool-calls.md); the track is closed) —
   **deferred**: `web_search` in the marked set, after a measured probe of three

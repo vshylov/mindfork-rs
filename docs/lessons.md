@@ -2729,6 +2729,18 @@ a word only the new rows say.
 
 ## 9. Live runs and model behaviour
 
+**An address a model must repeat goes in a sentence, not inside `[… <address> …]`.**
+A tool result describing a link as `[a link to a resource; its content is not
+included: report.md <file:///…> …]` was read whole by Gemma 4 31B and never by Gemini
+3.5 Flash, which answered with the name or stopped right after `file:` — 0 of 8,
+`https:` and `s3:` alike, while the same address in a user message came back intact.
+The same facts as a plain sentence ("A link to the resource report.md at file:///… .
+Its content is not included.") or as the JSON block went 8 of 8 on both. Brackets
+around a marker that carries no address (`[image content omitted]`) are harmless, and
+a `[resource <uri>]` header over a body was repeated 6 of 6. Measure the form a model
+must quote from on more than one family before keeping it.
+— *MCP: the result shapes the client lost*.
+
 **A wait for "the task is not running" is met by the moment before the task
 started.** A smoke waited for the task list to say that no reflection was running,
 and quit. The list it read had been sent *before* the reflection was spawned; the quit
