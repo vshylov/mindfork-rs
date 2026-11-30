@@ -97,6 +97,10 @@ struct McpSlot {
     /// until the user confirms it ([`McpManager::confirm`]) — tools are not
     /// registered. See docs/research/plugin-system.md §4.5.
     pending: Option<PendingCatalog>,
+    /// The connection and the catalog the registered tools were built from — kept so
+    /// a change to the call timeout or the result limit wraps them again in place,
+    /// with no restart (docs/research/mcp-2026.md §8, F1). `None` until registered.
+    registered: Option<(Arc<McpConnection>, Vec<McpToolInfo>)>,
 }
 
 /// A received but not-yet-approved server catalog (a TOFU mismatch).
@@ -134,6 +138,32 @@ impl McpSlot {
             cancel: CancellationToken::new(),
             restarts: Vec::new(),
             pending: None,
+            registered: None,
+        }
+    }
+
+    /// Whether `cfg` and its resolved environment launch the same process this slot
+    /// runs: the command, the arguments, the `env` declarations and the values they
+    /// resolve to. The call timeout and the result limit are the wrappers', not the
+    /// process's, and the TOFU pin is not an edit (docs/research/mcp-2026.md §8.2).
+    fn same_launch(&self, cfg: &McpServerConfig, envs: &[(String, String)]) -> bool {
+        self.cfg.command == cfg.command
+            && self.cfg.args == cfg.args
+            && self.cfg.env == cfg.env
+            && self.envs == envs
+    }
+
+    /// Takes the wrappers' settings from `cfg` — the call timeout and the result limit
+    /// — and wraps the registered tools again when they changed (F1). The slot's own
+    /// pin is kept: it is at least as fresh as the one in `cfg`, which the
+    /// orchestrator writes from it.
+    fn retune(&mut self, server: &str, cfg: &McpServerConfig) {
+        let changed = self.cfg.tool_timeout_secs != cfg.tool_timeout_secs
+            || self.cfg.max_result_chars != cfg.max_result_chars;
+        self.cfg.tool_timeout_secs = cfg.tool_timeout_secs;
+        self.cfg.max_result_chars = cfg.max_result_chars;
+        if changed && let Some((conn, tools)) = self.registered.clone() {
+            self.register(server, conn, &tools);
         }
     }
 
@@ -170,6 +200,7 @@ impl McpSlot {
             })
             .collect();
         self.tools = wrapped;
+        self.registered = Some((conn, tools.to_vec()));
         self.status = ServerStatus::Ready;
     }
 }
@@ -195,8 +226,9 @@ pub(super) struct McpManager {
     /// debounce flag while leaving the config exactly as it was applied. The
     /// environment is part of the comparison because a stored secret changes no
     /// setting at all (§9.1); it is compared *resolved* rather than as the whole
-    /// key blob, so changing an unrelated provider key doesn't respawn `npx`.
-    /// `None` before the first apply.
+    /// key blob, so changing an unrelated provider key doesn't respawn `npx`. The
+    /// settings are kept without their TOFU pins ([`without_pins`]): a pin is not an
+    /// edit. `None` before the first apply.
     applied: Option<(McpSettings, ResolvedEnvs)>,
 }
 
@@ -216,14 +248,18 @@ impl McpManager {
     pub(super) fn is_current(&self, settings: &McpSettings, keys: &[ApiKeyEntry]) -> bool {
         self.applied
             .as_ref()
-            .is_some_and(|(s, e)| s == settings && *e == resolve_all(settings, keys))
+            .is_some_and(|(s, e)| *s == without_pins(settings) && *e == resolve_all(settings, keys))
     }
 
-    /// (Re)applies settings: shuts down the previous servers (dropping the
-    /// slot → cancel → the shutdown ladder) and spawns the enabled ones
-    /// again. Tools show up via `Ready` events; the caller immediately
-    /// rebuilds the registry (the previous wrappers leave it right away).
-    /// `loc` — the UI language (status-reason text).
+    /// (Re)applies settings **per server** (docs/research/mcp-2026.md §8): a server
+    /// whose launch is unchanged ([`McpSlot::same_launch`]) keeps its process,
+    /// connection, epoch, status and restart budget — a change to its call timeout or
+    /// result limit wraps its tools again in place (F1), and one that is down stays
+    /// down until its row's reconnect or an edit to it (F2). A server whose launch
+    /// changed is stopped and started in a fresh slot; one removed or switched off is
+    /// stopped (dropping the slot → cancel → the shutdown ladder); one added or
+    /// switched on is started. Tools show up via `Ready` events; the caller rebuilds
+    /// the registry right away. `loc` — the UI language (status-reason text).
     pub(super) fn apply(
         &mut self,
         settings: &McpSettings,
@@ -231,14 +267,27 @@ impl McpManager {
         loc: &'static Locale,
     ) {
         let mut envs = resolve_all(settings, keys);
-        self.applied = Some((settings.clone(), envs.clone()));
+        self.applied = Some((without_pins(settings), envs.clone()));
         self.epoch += 1;
-        self.slots.clear(); // Dropping the slots shuts down the tasks/processes
         if !settings.enabled {
+            self.slots.clear();
             return;
         }
-        for cfg in settings.servers.iter().filter(|s| s.enabled) {
+        let enabled: Vec<&McpServerConfig> =
+            settings.servers.iter().filter(|s| s.enabled).collect();
+        self.slots
+            .retain(|id, _| enabled.iter().any(|cfg| cfg.id == *id));
+        for cfg in enabled {
             let env = envs.remove(&cfg.id).unwrap_or_default();
+            if let Some(slot) = self.slots.get_mut(&cfg.id)
+                && slot.same_launch(cfg, &env)
+            {
+                slot.retune(&cfg.id, cfg);
+                continue;
+            }
+            // A changed launch: the old process goes before the new one starts, so
+            // the two never contend for whatever the server holds.
+            self.slots.remove(&cfg.id);
             if let Err(reason) = validate_server_config(cfg, loc) {
                 // An invalid id can't serve as a key/tool-name component — a
                 // status slot is only created for a valid id, otherwise just
@@ -493,6 +542,19 @@ impl McpManager {
     pub(super) fn epoch(&self) -> u64 {
         self.epoch
     }
+}
+
+/// `settings` with every TOFU pin cleared — what an apply is compared against. Pins
+/// are written by the orchestrator beside the settings (`persist_mcp_pin`), never by
+/// an edit, so a pin must not make a server look changed (docs/research/mcp-2026.md
+/// §8.2): before S2 a server's first pin turned the next MCP edit of any kind into a
+/// restart of every server.
+fn without_pins(settings: &McpSettings) -> McpSettings {
+    let mut s = settings.clone();
+    for server in &mut s.servers {
+        server.pinned_catalog = None;
+    }
+    s
 }
 
 /// Whether the restart budget allows one more restart: prunes marks older
@@ -1343,5 +1405,177 @@ mod tests {
             ru(),
         );
         assert!(m.snapshot().servers.is_empty());
+    }
+
+    // ── Stage 2: an apply restarts only what changed (docs/research/mcp-2026.md §8) ──
+
+    /// Two servers, `a` and `b`, both registered with one tool each.
+    fn two_ready(m: &mut McpManager) -> McpSettings {
+        let settings = McpSettings {
+            enabled: true,
+            servers: vec![server_cfg("a"), server_cfg("b")],
+        };
+        m.apply(&settings, &[], ru());
+        for id in ["a", "b"] {
+            let evt = McpEvent::Ready {
+                epoch: m.slots[id].epoch,
+                server: id.into(),
+                conn: dummy_conn(),
+                tools: vec![tool_info("read")],
+                server_info: "x".into(),
+            };
+            m.handle_event(evt, ru());
+        }
+        settings
+    }
+
+    #[tokio::test]
+    async fn an_edit_keeps_the_servers_it_did_not_change() {
+        let (tx, _rx) = unbounded_channel();
+        let mut m = McpManager::new(tx);
+        let mut settings = two_ready(&mut m);
+        let a_epoch = m.slots["a"].epoch;
+        let b_epoch = m.slots["b"].epoch;
+        settings.servers[1].args.push("--edited".into());
+        m.apply(&settings, &[], ru());
+        let a = &m.slots["a"];
+        assert_eq!(
+            a.epoch, a_epoch,
+            "the untouched server keeps its generation"
+        );
+        assert_eq!(a.status, ServerStatus::Ready);
+        assert_eq!(a.tools.len(), 1, "and its tools");
+        let b = &m.slots["b"];
+        assert_ne!(b.epoch, b_epoch, "the edited server is started again");
+        assert_eq!(b.status, ServerStatus::Connecting);
+        assert!(b.tools.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_removed_or_switched_off_server_is_stopped_and_only_it() {
+        let (tx, _rx) = unbounded_channel();
+        let mut m = McpManager::new(tx);
+        let mut settings = two_ready(&mut m);
+        let a_epoch = m.slots["a"].epoch;
+        settings.servers.pop();
+        m.apply(&settings, &[], ru());
+        assert!(!m.slots.contains_key("b"), "a removed server is stopped");
+        assert_eq!(m.slots["a"].epoch, a_epoch);
+        settings.servers[0].enabled = false;
+        m.apply(&settings, &[], ru());
+        assert!(m.slots.is_empty(), "a switched-off server is stopped");
+    }
+
+    /// F1: the call timeout and the result limit are the wrappers' — wrapped again in
+    /// place, no restart, so a call in flight on the server is not killed.
+    #[tokio::test]
+    async fn a_timeout_or_limit_change_wraps_the_tools_again_in_place() {
+        let (tx, _rx) = unbounded_channel();
+        let mut m = McpManager::new(tx);
+        let mut settings = two_ready(&mut m);
+        let a_epoch = m.slots["a"].epoch;
+        let before = m.slots["a"].tools[0].clone();
+        settings.servers[0].tool_timeout_secs += 30;
+        settings.servers[0].max_result_chars += 1000;
+        assert!(!m.is_current(&settings, &[]), "it is an edit");
+        m.apply(&settings, &[], ru());
+        let a = &m.slots["a"];
+        assert_eq!(a.epoch, a_epoch, "no restart");
+        assert_eq!(a.status, ServerStatus::Ready);
+        assert_eq!(a.tools.len(), 1);
+        assert!(
+            !Arc::ptr_eq(&before, &a.tools[0]),
+            "the wrapper is built again, with the new limits"
+        );
+        assert_eq!(
+            a.cfg.tool_timeout_secs,
+            settings.servers[0].tool_timeout_secs
+        );
+        assert_eq!(a.cfg.max_result_chars, settings.servers[0].max_result_chars);
+    }
+
+    /// F2: a server that is down and unchanged stays down when another is edited — its
+    /// row's reconnect, or an edit to it, brings it back.
+    #[tokio::test]
+    async fn an_unchanged_server_that_is_down_stays_down() {
+        let (tx, _rx) = unbounded_channel();
+        let mut m = McpManager::new(tx);
+        let mut settings = McpSettings {
+            enabled: true,
+            servers: vec![server_cfg("a"), server_cfg("b")],
+        };
+        m.apply(&settings, &[], ru());
+        let b_epoch = m.slots["b"].epoch;
+        m.handle_event(
+            McpEvent::Failed {
+                epoch: b_epoch,
+                server: "b".into(),
+                reason: "it fell over".into(),
+            },
+            ru(),
+        );
+        settings.servers[0].args.push("--edited".into());
+        m.apply(&settings, &[], ru());
+        let b = &m.slots["b"];
+        assert_eq!(b.epoch, b_epoch, "not retried");
+        assert_eq!(b.status, ServerStatus::Disconnected("it fell over".into()));
+        // An edit to it is the way back.
+        settings.servers[1].args.push("--fixed".into());
+        m.apply(&settings, &[], ru());
+        assert_eq!(m.slots["b"].status, ServerStatus::Connecting);
+    }
+
+    /// A pin is written by the orchestrator, never by an edit: before stage 2 the
+    /// first pin made the next MCP edit of any kind a restart of every server.
+    #[tokio::test]
+    async fn a_pin_alone_is_not_an_edit() {
+        let (tx, _rx) = unbounded_channel();
+        let mut m = McpManager::new(tx);
+        let mut settings = two_ready(&mut m);
+        let epochs = (m.slots["a"].epoch, m.slots["b"].epoch);
+        let pin = m.slots["a"].cfg.pinned_catalog.clone();
+        assert!(pin.is_some(), "Ready pinned the catalog");
+        settings.servers[0].pinned_catalog = pin;
+        assert!(
+            m.is_current(&settings, &[]),
+            "the persisted pin changes nothing"
+        );
+        m.apply(&settings, &[], ru());
+        assert_eq!((m.slots["a"].epoch, m.slots["b"].epoch), epochs);
+        assert_eq!(m.slots["a"].status, ServerStatus::Ready);
+    }
+
+    /// A secret stored for one server restarts that server alone (before: all of them).
+    #[tokio::test]
+    async fn a_secret_for_one_server_restarts_that_server_alone() {
+        if !crate::shared::secrets::scheme_available() {
+            return;
+        }
+        let (tx, _rx) = unbounded_channel();
+        let mut m = McpManager::new(tx);
+        let mut a = server_cfg("a");
+        a.env.insert("TOKEN".into(), String::new());
+        let settings = McpSettings {
+            enabled: true,
+            servers: vec![a, server_cfg("b")],
+        };
+        m.apply(&settings, &[], ru());
+        let epochs = (m.slots["a"].epoch, m.slots["b"].epoch);
+        let mut keys = Vec::new();
+        crate::shared::secrets::put_key(
+            &mut keys,
+            &SecretKey::McpEnv {
+                server: "a".into(),
+                var: "TOKEN".into(),
+            }
+            .storage_name(),
+            "s3cret",
+            || "test".to_string(),
+        )
+        .unwrap();
+        assert!(!m.is_current(&settings, &keys));
+        m.apply(&settings, &keys, ru());
+        assert_ne!(m.slots["a"].epoch, epochs.0, "the server the secret is for");
+        assert_eq!(m.slots["b"].epoch, epochs.1, "and no other");
     }
 }

@@ -10,7 +10,7 @@ why, what was measured and what was rejected — the reasoning behind the code, 
 its current shape. For the current shape read the reference documents named above;
 for the traps that recur across areas read [lessons.md](../lessons.md).
 
-## Entries (108)
+## Entries (109)
 
 - Post-M9: new tools — files, fetch_url, calculator, date/time (done)
 - Post-M9: conversation control tools (followup / rewrite) (done)
@@ -120,6 +120,7 @@ for the traps that recur across areas read [lessons.md](../lessons.md).
 - Post-M9: the branches told to the tools, and a reader (done)
 - Post-M9: a search of the parked branches — `branch_search` (done)
 - Post-M9: MCP — the result shapes the client lost, and why a server stopped (done)
+- Post-M9: MCP — an edit restarts only the server it changed (done)
 
 ### Post-M9: new tools — files, fetch_url, calculator, date/time (done)
 - **Four new tools** (`features/tools/`), all following the existing `Tool`/
@@ -7019,3 +7020,40 @@ line and switches nothing.
 - **Docs.** The research (new); spec §9.6; architecture §3 and §8; CHANGELOG; the
   roadmap's MCP item, now ranked by the research's §6; docs/lessons.md §9. Unit tests
   5190 green, 325 `#[ignore]` on Linux (two new smokes).
+
+### Post-M9: MCP — an edit restarts only the server it changed (done)
+- **Why.** Stage 2 of [docs/research/mcp-2026.md](../research/mcp-2026.md) (§8).
+  `McpManager::apply` cleared every slot, so any MCP edit — one server's command, a
+  variable, a stored secret, a timeout — restarted every server. `is_current` compared
+  the settings whole, pins included, and pins are written beside the settings by the
+  orchestrator, so after a server's first pin every later MCP edit was a full restart.
+  **Measured** before the change (two Python fixtures, only `a` edited): `b`'s process
+  replaced, and a 5-s call on `b` cut with "connection closed by the server".
+  **User's decision, 2026-11-30: F1-A and F2-A.**
+- **What changed** (`app/orchestrator/mcp.rs`). `apply` works per server: a slot whose
+  launch is unchanged (`McpSlot::same_launch` — command, arguments, `env`
+  declarations, resolved values) keeps its process, connection, epoch and restart
+  budget; `retune` takes the call timeout and result limit and, when they changed,
+  wraps the tools again from the connection and catalog the slot now keeps
+  (`registered`) — no restart (F1-A). A changed launch is stopped before the new one
+  starts, in a fresh slot (budget cleared). Removed or switched-off servers are
+  stopped, added ones started. An unchanged server that is down stays down (F2-A) —
+  its row's reconnect or an edit to it brings it back. `without_pins` takes the TOFU
+  pins out of the applied snapshot and of `is_current`. A secret stored for one server
+  restarts that one alone.
+- **Tests.** Two ready servers, one edited: the other keeps its epoch, status and tools,
+  the edited one is `Connecting` in a new generation; a removed and a switched-off
+  server stopped and only they; a timeout and limit change rebuilds the wrapper with
+  no new generation; a failed unchanged server not retried, then started by an edit to
+  it; a persisted pin is current and changes nothing; a secret for `a` restarts `a`
+  and not `b`.
+- **Live — GO** (2026-11-30, no model). `mcp_an_edit_restarts_only_the_server_it_changed_live`,
+  two Python standard-library fixtures that report their pid and hold a call open:
+  after an edit to `a`, `a` 1175569 → 1175571, `b` 1175570 → 1175570, and `b`'s 5-s
+  call answered "waited". **Control red** on the code before: `b`'s pid changed and its
+  call was cut. The smoke's first version held the call for 2 s and passed on the old
+  code — the 3-s shutdown grace let it finish (docs/lessons.md §2). As a regression,
+  all seven MCP smokes green in one run — `google/gemma-4-31b-it` through the gateway,
+  Node v26.13.1, `server-filesystem` included.
+- **Docs.** The research's §8 (new); spec §9.6; architecture §8; CHANGELOG; the roadmap;
+  docs/lessons.md §2. Unit tests 5196 green, 326 `#[ignore]` on Linux.
