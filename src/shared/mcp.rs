@@ -54,12 +54,16 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long to wait for the server to exit after closing stdin (shutdown ladder).
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(3);
 
-/// An MCP server tool (a snapshot from `tools/list`).
-#[derive(Debug, Clone)]
+/// An MCP server tool (a snapshot from `tools/list`). Serializable: an approved
+/// catalog is kept as a list of these in `mcp/<server>.json`
+/// (docs/research/mcp-2026.md §9, F1).
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct McpToolInfo {
     pub name: String,
+    #[serde(default)]
     pub description: String,
     /// JSON Schema of the arguments object (`inputSchema`).
+    #[serde(default)]
     pub input_schema: Value,
 }
 

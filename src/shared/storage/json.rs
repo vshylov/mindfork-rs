@@ -2,6 +2,7 @@
 //! chats (`chats/{id}.json`). Atomic write (write-temp + rename) with a backup.
 //! See spec §5.2.
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
@@ -11,6 +12,7 @@ use uuid::Uuid;
 use crate::entities::chat::Chat;
 use crate::entities::profile::Profile;
 use crate::shared::config::AppConfig;
+use crate::shared::mcp::McpToolInfo;
 use crate::shared::paths::Paths;
 
 /// A chat file as seen by a stat-only walk: its id and the cheap change signal
@@ -39,6 +41,13 @@ fn mtime_ms(meta: &fs::Metadata) -> i64 {
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0)
+}
+
+/// An approved MCP catalog on disk (`mcp/<server>.json`).
+#[derive(serde::Serialize, serde::Deserialize)]
+struct ApprovedCatalog {
+    #[serde(default)]
+    tools: Vec<McpToolInfo>,
 }
 
 /// File-based JSON storage of config, profiles, and chats.
@@ -87,6 +96,50 @@ impl JsonStore {
     /// The stories of chat `chat_id`: a database per story (`stories/<chat-id>/`).
     pub fn chat_stories_dir(&self, chat_id: &str) -> std::path::PathBuf {
         self.paths.stories_dir().join(chat_id)
+    }
+
+    // ---------- approved MCP catalogs ----------
+
+    /// Every server's approved tool catalog (`mcp/<server>.json`), by server id. A
+    /// file that does not parse is skipped with a warning: the server then falls back
+    /// to its whole-catalog pin, which is what it had before the record existed
+    /// (docs/research/mcp-2026.md §9, F1). A missing directory is no records.
+    pub fn load_mcp_catalogs(&self) -> HashMap<String, Vec<McpToolInfo>> {
+        let mut out = HashMap::new();
+        let Ok(entries) = fs::read_dir(self.paths.mcp_dir()) else {
+            return out;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("json") {
+                continue;
+            }
+            let Some(server) = path.file_stem().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            match read_json::<ApprovedCatalog>(&path) {
+                Ok(Some(record)) => {
+                    out.insert(server.to_string(), record.tools);
+                }
+                Ok(None) => {}
+                Err(err) => {
+                    tracing::warn!(path = %path.display(), error = %format!("{err:#}"), "MCP: an approved catalog was skipped");
+                }
+            }
+        }
+        out
+    }
+
+    /// Keeps `tools` as server `server`'s approved catalog (atomically, with a `.bak`
+    /// of the previous one).
+    pub fn save_mcp_catalog(&self, server: &str, tools: &[McpToolInfo]) -> Result<()> {
+        let record = ApprovedCatalog {
+            tools: tools.to_vec(),
+        };
+        write_json(
+            &self.paths.mcp_dir().join(format!("{server}.json")),
+            &record,
+        )
     }
 
     // ---------- config ----------
@@ -322,6 +375,23 @@ mod tests {
         changed.max_tool_rounds = 3;
         s.save_config(&changed).unwrap();
         assert_eq!(s.load_config().unwrap().max_tool_rounds, 3);
+    }
+
+    #[test]
+    fn an_approved_mcp_catalog_round_trips_and_a_broken_one_is_skipped() {
+        let (d, s) = store();
+        assert!(s.load_mcp_catalogs().is_empty(), "no directory, no records");
+        let tools = vec![McpToolInfo {
+            name: "read".into(),
+            description: "Read a file.".into(),
+            input_schema: serde_json::json!({ "type": "object" }),
+        }];
+        s.save_mcp_catalog("fs", &tools).unwrap();
+        fs::write(d.path().join("mcp").join("broken.json"), b"{ not json").unwrap();
+        fs::write(d.path().join("mcp").join("fs.bak"), b"ignored").unwrap();
+        let loaded = s.load_mcp_catalogs();
+        assert_eq!(loaded.len(), 1, "{loaded:?}");
+        assert_eq!(loaded["fs"], tools);
     }
 
     #[test]
