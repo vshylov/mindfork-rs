@@ -281,7 +281,7 @@ pub async fn run(deps: OrchestratorDeps) {
     let mut orch = Orchestrator {
         evt_tx,
         engines: EngineManager::new(supervisor, status_tx, imp_status_tx, embed_status_tx),
-        mcp: McpManager::new(mcp_evt_tx),
+        mcp: McpManager::new(mcp_evt_tx).with_approved(storage.json().load_mcp_catalogs()),
         imp_cancel: None,
         imp_gen: None,
         imp_done_tx,

@@ -865,6 +865,16 @@ row too: the second one lands on what the first one left.
 
 ## 3. Measure; do not assume
 
+**Before a check that fires on change, watch how the thing really changes.** The MCP
+catalog pin was one hash over every tool's text, and ten releases of one reference
+server showed it firing five times in four months — once for nothing but the JSON
+Schema dialect identifier an SDK upgrade rewrote in all 14 tools, once for two tools
+that were only added. A check that cries wolf on every release teaches the person to
+press Enter, which is the failure it exists to prevent. Take the real history of the
+data first (old releases, old files), count what each kind of change would trigger,
+and leave out what carries nothing the check protects.
+— *MCP: a changed catalog holds only what changed*.
+
 **A design's claim about when data arrives is a hypothesis until it is read in the
 code.** The one-block fold names a block by the stored messages' ids, and its design
 said the reply being written has none "until the turn ends and the chat is drawn from

@@ -3443,12 +3443,14 @@ fn mcp_server_rows_show_status_and_confirm_changed_catalog() {
                 status: ServerStatus::Ready,
                 tool_count: 14,
                 pending_catalog: false,
+                held: Vec::new(),
             },
             McpServerSnapshot {
                 id: "github".into(),
                 status: ServerStatus::Disconnected("каталог изменился".into()),
                 tool_count: 0,
                 pending_catalog: true,
+                held: Vec::new(),
             },
         ],
     });
@@ -5432,6 +5434,7 @@ fn mcp_status_says_how_many_tools_the_profile_enabled() {
             status: ServerStatus::Ready,
             tool_count: 2,
             pending_catalog: false,
+            held: Vec::new(),
         }],
     });
     let row = |s: &SettingsScreen| {
@@ -5458,6 +5461,79 @@ fn mcp_status_says_how_many_tools_the_profile_enabled() {
     // Another server's tools don't count towards this one.
     s.profiles[0].enabled_tools.push("mcp__other__x".into());
     assert!(matches!(&row(&s).kind, FieldKind::Text(v) if v.contains("1")));
+}
+
+/// A server whose catalog changed works on with the tools that did not; its row
+/// names the held ones and its panel says how each changed (docs/research/mcp-2026.md
+/// §9, S3a). One approved before records existed holds everything and gets a count.
+#[test]
+fn mcp_row_names_the_held_tools_and_says_how_they_changed() {
+    use crate::features::tools::mcp::{HeldTool, McpServerSnapshot, McpSnapshot, ToolChange};
+    let mut s = screen();
+    s.config.mcp.enabled = true;
+    let snapshot = |status: ServerStatus, held: Vec<HeldTool>| McpSnapshot {
+        tools: Vec::new(),
+        servers: vec![McpServerSnapshot {
+            id: "fs".into(),
+            status,
+            tool_count: 13,
+            pending_catalog: true,
+            held,
+        }],
+    };
+    let row = |s: &SettingsScreen| {
+        s.plugin_fields()
+            .into_iter()
+            .find(|r| r.id == FieldId::TMcpServer(0))
+            .unwrap()
+    };
+    s.set_mcp(snapshot(
+        ServerStatus::Ready,
+        vec![
+            HeldTool {
+                name: "read_media_file".into(),
+                change: ToolChange::Description,
+            },
+            HeldTool {
+                name: "write_file".into(),
+                change: ToolChange::Arguments,
+            },
+        ],
+    ));
+    let r = row(&s);
+    assert!(r.warn);
+    assert!(
+        matches!(&r.kind, FieldKind::Text(v) if v.contains("read_media_file, write_file")),
+        "the row names the held tools"
+    );
+    let panel = r.description.unwrap();
+    assert!(
+        panel.contains("read_media_file (изменилось описание)"),
+        "{panel}"
+    );
+    assert!(
+        panel.contains("write_file (изменились аргументы)"),
+        "{panel}"
+    );
+    assert!(panel.contains("Остальные инструменты"), "{panel}");
+
+    // Nothing to compare with: a count, not a wall of names.
+    s.set_mcp(snapshot(
+        ServerStatus::Disconnected("каталог изменился".into()),
+        vec![
+            HeldTool {
+                name: "a".into(),
+                change: ToolChange::NoRecord,
+            },
+            HeldTool {
+                name: "b".into(),
+                change: ToolChange::NoRecord,
+            },
+        ],
+    ));
+    let r = row(&s);
+    assert!(matches!(&r.kind, FieldKind::Text(v) if !v.contains("a, b")));
+    assert!(r.description.unwrap().contains("(2)"));
 }
 
 /// The field pane scrolls like every other list here: `↓` walks the selection

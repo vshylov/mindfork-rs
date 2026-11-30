@@ -16,6 +16,8 @@
 //!   (docs/history/fabula.md §6 T5), packed as they lie: every read and write of one goes
 //!   through its database actor and the default rollback journal, and a backup holds
 //!   the single-instance lock, so no story is mid-write while it is packed;
+//!   `mcp/` — the MCP servers' approved tool catalogs, the text a changed catalog is
+//!   compared with (docs/research/mcp-2026.md §9);
 //! - all `*.bak` at the root (`settings.bak`, `profiles.bak`);
 //! - the file-tools "sandbox" directory (`config.tools.fs_root`) — **only if**
 //!   it lies inside the data root.
@@ -343,6 +345,7 @@ const TOP_DIRS: &[&str] = &[
     "themes",
     "files",
     "workspace",
+    "mcp",
     "stories",
 ];
 
@@ -1319,6 +1322,8 @@ mod tests {
 
     /// Prepares a root with a typical set of user data.
     fn seed_data(root: &Path) {
+        fs::create_dir_all(root.join("mcp")).unwrap();
+        fs::write(root.join("mcp").join("fs.json"), br#"{"tools":[]}"#).unwrap();
         fs::write(root.join("settings.json"), b"{\"v\":1}").unwrap();
         fs::write(root.join("settings.bak"), b"{\"v\":0}").unwrap();
         fs::write(root.join("profiles.json"), b"[]").unwrap();
@@ -1436,6 +1441,8 @@ mod tests {
             "workspace/c1/journal.json",
             // A chat's story (docs/history/fabula.md §6, T5).
             "stories/c1/s1.db",
+            // An MCP server's approved catalog (docs/research/mcp-2026.md §9).
+            "mcp/fs.json",
         ] {
             assert!(
                 names.contains(&expected.to_string()),
