@@ -870,3 +870,171 @@ async fn mcp_stderr_reason_reaches_the_status_live() {
         );
     }
 }
+
+/// A fixture MCP server in Python (standard library only) that says which process it
+/// is (`pid`) and holds a call open for a while (`wait`) — what docs/research/mcp-2026.md
+/// §8 (S2) needs to tell a server left running from one restarted.
+fn pid_server_script() -> &'static str {
+    r#"
+import json, os, sys, time
+
+EMPTY = {"type": "object", "properties": {}}
+TOOLS = [
+    {"name": "pid", "description": "This server's process id.", "inputSchema": EMPTY},
+    {"name": "wait", "description": "Answers after a while.", "inputSchema": {"type": "object",
+        "properties": {"seconds": {"type": "number"}}}},
+]
+
+def send(msg):
+    sys.stdout.write(json.dumps(msg) + "\n")
+    sys.stdout.flush()
+
+for line in sys.stdin:
+    if not line.strip():
+        continue
+    msg = json.loads(line)
+    method, mid = msg.get("method"), msg.get("id")
+    if mid is None:
+        continue
+    if method == "initialize":
+        send({"jsonrpc": "2.0", "id": mid, "result": {"protocolVersion": "2025-11-25",
+              "capabilities": {"tools": {}}, "serverInfo": {"name": "pid", "version": "1"}}})
+    elif method == "tools/list":
+        send({"jsonrpc": "2.0", "id": mid, "result": {"tools": TOOLS}})
+    elif method == "tools/call":
+        params = msg["params"]
+        if params["name"] == "wait":
+            time.sleep(float(params.get("arguments", {}).get("seconds", 1)))
+            text = "waited"
+        else:
+            text = str(os.getpid())
+        send({"jsonrpc": "2.0", "id": mid, "result": {"content": [{"type": "text", "text": text}]}})
+    else:
+        send({"jsonrpc": "2.0", "id": mid, "result": {}})
+"#
+}
+
+/// Feeds the manager's events until every listed server is `Ready`.
+async fn until_ready(
+    mgr: &mut super::super::mcp::McpManager,
+    rx: &mut tokio::sync::mpsc::UnboundedReceiver<McpEvent>,
+    ids: &[&str],
+    loc: &'static crate::shared::i18n::Locale,
+) {
+    let all_ready = |mgr: &super::super::mcp::McpManager| {
+        let snap = mgr.snapshot();
+        ids.iter().all(|id| {
+            snap.servers
+                .iter()
+                .any(|s| s.id == *id && s.status == ServerStatus::Ready)
+        })
+    };
+    while !all_ready(mgr) {
+        let evt = tokio::time::timeout(std::time::Duration::from_secs(30), rx.recv())
+            .await
+            .expect("the servers should come up within 30s")
+            .unwrap();
+        mgr.handle_event(evt, loc);
+    }
+}
+
+/// Calls one of the manager's MCP tools by id and returns its text.
+async fn call(
+    mgr: &super::super::mcp::McpManager,
+    id: &str,
+    args: serde_json::Value,
+) -> Result<String, String> {
+    let tool = mgr
+        .tools()
+        .find(|t| t.id() == id)
+        .unwrap_or_else(|| panic!("no tool {id}"));
+    let (_dir, _storage, ctx) =
+        crate::features::tools::testkit::ctx_with_storage(uuid::Uuid::new_v4());
+    tool.invoke(&ctx, args)
+        .await
+        .map(|o| o.result)
+        .map_err(|e| format!("{e:#}"))
+}
+
+/// S2's go/no-go (docs/research/mcp-2026.md §8): an edit to one server leaves the
+/// others running — the same process, and a call already in flight on one of them
+/// answers. The call lasts 5 s on purpose: a server being stopped gets 3 s
+/// (`SHUTDOWN_GRACE`) to finish on its own, and a 2-s call measured green on the old
+/// code for that reason alone. **Control: the same smoke on `main`**, where every edit
+/// cleared every slot: `b`'s process was replaced and its open call ended with "MCP
+/// tools/call: connection closed by the server". Needs only `python3`, no model.
+#[tokio::test]
+#[ignore = "requires python3 (fixture MCP servers)"]
+async fn mcp_an_edit_restarts_only_the_server_it_changed_live() {
+    let Some(python) = python() else {
+        eprintln!("skip: no python3 on the PATH");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let script = dir
+        .path()
+        .join("pid_server.py")
+        .to_string_lossy()
+        .to_string();
+    std::fs::write(&script, pid_server_script()).unwrap();
+    let server = |id: &str, args: Vec<String>| McpServerConfig {
+        id: id.into(),
+        command: python.into(),
+        args,
+        ..Default::default()
+    };
+    let mut settings = McpSettings {
+        enabled: true,
+        servers: vec![
+            server("a", vec![script.clone()]),
+            server("b", vec![script.clone()]),
+        ],
+    };
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let mut mgr = super::super::mcp::McpManager::new(tx);
+    let loc = crate::shared::i18n::locale(crate::shared::i18n::Lang::En);
+    mgr.apply(&settings, &[], loc);
+    until_ready(&mut mgr, &mut rx, &["a", "b"], loc).await;
+    let a_before = call(&mgr, "mcp__a__pid", serde_json::json!({}))
+        .await
+        .unwrap();
+    let b_before = call(&mgr, "mcp__b__pid", serde_json::json!({}))
+        .await
+        .unwrap();
+
+    // A call on `b` is in flight when `a` is edited.
+    let b_wait = mgr.tools().find(|t| t.id() == "mcp__b__wait").unwrap();
+    let in_flight = tokio::spawn(async move {
+        let (_dir, _storage, ctx) =
+            crate::features::tools::testkit::ctx_with_storage(uuid::Uuid::new_v4());
+        b_wait
+            .invoke(&ctx, serde_json::json!({ "seconds": 5 }))
+            .await
+            .map(|o| o.result)
+            .map_err(|e| format!("{e:#}"))
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    settings.servers[0].args.push("--edited".into());
+    mgr.apply(&settings, &[], loc);
+    until_ready(&mut mgr, &mut rx, &["a", "b"], loc).await;
+
+    let waited = in_flight.await.unwrap();
+    let a_after = call(&mgr, "mcp__a__pid", serde_json::json!({}))
+        .await
+        .unwrap();
+    let b_after = call(&mgr, "mcp__b__pid", serde_json::json!({}))
+        .await
+        .unwrap();
+    eprintln!("a: {a_before} -> {a_after}; b: {b_before} -> {b_after}; b's open call: {waited:?}");
+    mgr.shutdown();
+    assert_ne!(a_before, a_after, "the edited server runs a new process");
+    assert_eq!(
+        b_before, b_after,
+        "the server nobody edited keeps its process"
+    );
+    assert_eq!(
+        waited.as_deref(),
+        Ok("waited"),
+        "a call in flight on the untouched server answers"
+    );
+}
