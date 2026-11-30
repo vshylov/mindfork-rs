@@ -10,7 +10,7 @@ They record what was done, why, what was measured and what was rejected — the 
 behind the code, not its current shape. For the current shape read the reference documents
 named above; for the traps that recur across areas read [lessons.md](../lessons.md).
 
-## Entries (100)
+## Entries (101)
 
 - Post-M9: release engineering — stage 1 (CI pipeline + toolchain pin + license) (done)
 - Post-M9: release engineering — stage 2 (version 0.9.0 + CHANGELOG + showing the version) (done)
@@ -112,6 +112,7 @@ named above; for the traps that recur across areas read [lessons.md](../lessons.
 - Release 0.28.1 (prepared)
 - Release 0.28.2 (prepared)
 - Post-M9: the web demo's ALSA pin moved to 0.5 — a superseded build loses its mirrors (done)
+- Release 0.29.0 (prepared)
 
 ### Post-M9: release engineering — stage 1 (CI pipeline + toolchain pin + license) (done)
 - **The first stage of the "release engineering" track** (design plan
@@ -7434,3 +7435,124 @@ Branch `fix/web-demo-alsa-pin`. The owner asked why 1019 was red: Dependabot's b
   from nothing).
 - No Rust changed, so the test count is the same and no live run is needed. No
   CHANGELOG entry: the application is the same.
+
+### Release 0.29.0 (prepared)
+
+- **A release PR** per [AGENTS.md §6](../../AGENTS.md), on branch `chore/release-0.29.0`.
+  The owner asked for the next version's release on 2026-11-30, after 1019 had merged.
+  It contains:
+  - `Cargo.toml` `0.28.2 → 0.29.0`, one line of `Cargo.lock`, and the site's
+    `app_version`;
+  - `CHANGELOG.md`: `[Unreleased]` → `[0.29.0] — 2026-11-30`, under a lead paragraph on
+    MCP servers, with the **Data** section rewritten from the release's measurement
+    (below) and moved after *Fixed*, a fresh `[Unreleased]` and the comparison links;
+  - CLAUDE.md's status heading;
+  - the privacy policy (below): `PRIVACY.md`, its Russian translation, the site's page
+    and both privacy RTFs;
+  - `mcp/` in the backup's contents in install.md §2.2 and architecture §7 — install.md's
+    list also lacked `files/`, `workspace/` and `stories/` — and a lesson in
+    [lessons.md](../lessons.md) §8;
+  - the release's post, and `/llms.txt` regenerated from it.
+
+  **What it ships.** Since `v0.28.2`:
+  - the MCP track ([tools.md](tools.md), [docs/research/mcp-2026.md](../research/mcp-2026.md)):
+    1016 the result shapes and the stderr reason; 1021 a restart of only the server an
+    edit changed; 1022 a changed catalog that holds only the changed tools, with
+    `mcp/<server>.json`; 1023 the window that shows the change;
+  - 1024: the web demo's ALSA pin (above);
+  - 1017, 1018, 1019 and 1020: pinned actions' bumps (`configure-aws-credentials` 6.3.1,
+    `cargo-deny-action` 2.1.4, `install-action` 2.90.11, `sonarqube-scan-action` 8.5.1);
+  - 1015: the 0.28.2 journal.
+- **A MINOR.** The changelog has *Added* and *Changed* items. No schema constant moved:
+  settings 7, profiles 1, chats 9, database 1, story 1, story calls 1, `cache.db` 3. No
+  crate changed: `Cargo.lock` differs from 0.28.2's by the version alone.
+- **The changelog reconciled.** The window's item said the old and new text stand
+  "side by side". The window, opened in a pty, shows one text with the changes marked in
+  it, and the item now says that. No other item is contradicted by a later stage.
+- **The privacy policy was behind the release again.** Three statements had gone stale
+  and one had never been made:
+  - §6 said an MCP server's error output is logged only at a raised level. Since 1016
+    `log_tail` writes its last lines (40 at most) at `warn` when a server fails to start
+    or exits on its own, and the default filter is `info`;
+  - §3.6 said a server that changes its tool set has to be approved again. Since 1022
+    only a tool whose text changed is held, and an added one is off in the profiles;
+  - §7's list of what a backup contains lacked `mcp/`;
+  - §2's table had no row for `mcp/<server>.json`, which is new.
+
+  The effective date is now 2026-11-30. The Russian translation carries the same, and
+  `site_legal_pages.py` and `wizard_rtf.py` regenerated the copies.
+- **The `Data` rubric, by measurement.**
+  - Over the storage paths (`src/shared/storage`, `src/shared/config.rs`,
+    `src/entities`, `data_migration.rs`), `git diff v0.28.2` holds only
+    `JsonStore::{load,save}_mcp_catalog`. No stored enum gains a value. `catalog_hash`,
+    which makes the pin, is the same function in both versions. What is new on disk is
+    `mcp/<server>.json` and its `.bak`, and `mcp` in the backup's `TOP_DIRS`.
+  - **Measured with the published 0.28.2**: the Linux archive kept from its draft check,
+    whose sha256 `83a59123…` matches the release's `sha256sums.txt`. It ran beside a
+    debug build of this branch, taken before the policy edit (that changes only text
+    the binary shows). Each was pointed at one root by a `defaults.json` of mode
+    `path`, with `MINDFORK_LLAMA_BIN`, `MINDFORK_MODEL`, `MINDFORK_ENGINE_URL` and
+    `MINDFORK_EMBED_URL` dropped. The TUIs ran in a pty read by pyte. The stored files
+    were hashed before and after every step, `logs/` and `backups/` left out.
+  - **The root**: 0.28.2's `mindfork import` of one profile and two chats (six
+    messages), and a Python standard-library MCP server, `srv`, whose catalog a file
+    beside it picks. 0.28.2 approved `read` and `write` (pin `7e54fd83`), with no
+    `mcp/`. 0.28.2's `stats` gave fingerprint `54360564425fb075` then; both versions'
+    gave the same after step 1 and after step 10. Every run below exited 0, and none
+    made a backup.
+
+    | Step | Version, catalog | Result | Written |
+    |---|---|---|---|
+    | 1 | 0.29.0, the same | ready, 2 tools; the pin kept | `mcp/srv.json` |
+    | 2 | 0.28.2, the same | ready, 2 tools | nothing |
+    | 3 | 0.29.0, `copy` added | ready, 3 tools; the pin moved to `a5253bc8` | the record, the settings |
+    | 4 | 0.28.2, the same | ready, 3 tools | nothing |
+    | 5 | 0.29.0, `read`'s description changed | `read` held, 2 tools ready; the pin kept | nothing |
+    | 6 | 0.28.2, the same | the whole server held | nothing |
+    | 7 | 0.28.2, confirmed | ready, 3 tools; the pin moved to `98f433b7` | the settings; the record is now stale |
+    | 8 | 0.29.0, the same | `read` held once more; the window showed the new text, and Enter confirmed it | the record; the settings saved again, unchanged |
+    | 9 | 0.29.0, again | ready, 3 tools | nothing |
+    | 10 | 0.28.2, the same | ready, 3 tools | nothing |
+
+  - Step 8 is the one thing a person going back and forth will notice. It errs on the
+    safe side, and the *Data* section says so.
+  - **An upgrade that meets a catalog already changed.** A root restored from 0.28.2's
+    backup, with pin `98f433b7` and no `mcp/`, opened by 0.29.0 with another catalog:
+    all three tools held, "nothing approved to compare with" and the current text in
+    the window, nothing recorded after `Esc`.
+  - **Backups, encrypted.** 0.29.0's holds `mcp/srv.json` and `mcp/srv.bak` (10
+    entries); 0.28.2's of the same root has neither (8). 0.29.0's manifest has the same
+    schemas as above, but story 0, since the root has no story. Both versions' `stats`
+    of 0.29.0's unencrypted archive give the same counts and fingerprint.
+    - 0.28.2 restores 0.29.0's archive into an empty root with no warning. Every file
+      is identical but `data.db`, which a backup compacts, and `cache.db`, which it
+      never packs; the fingerprint is the same, and its TUI shows three tools ready.
+    - Over a root with a stale `mcp/srv.json` and a foreign `mcp/other.json`, 0.28.2
+      brings `srv.json` back and leaves `other.json`: it does not clear a folder it does
+      not know.
+    - 0.29.0 restores 0.28.2's archive with no warning. Over a root with `mcp/` it
+      removes the folder, and its `pre-restore` copy holds it. The next start finds the
+      pin matching, holds nothing and records the catalog.
+    - A root with `read` held and unconfirmed, backed up by 0.29.0 and restored by
+      0.28.2, still holds `read` when 0.29.0 opens it.
+  - The roots, the archives and the scripts stay in the session's scratchpad; they hold
+    only the test's data.
+- **No rehearsal.** `git diff v0.28.2 -- packaging tools .github` holds this PR's two
+  RTFs, `build_i686.sh` (1024) and the actions' pins.
+  - The release's web-demo steps ran green on 1024, with the new ALSA pin, and on 1019,
+    with the new `install-action`. `packaging.yml` ran with that action on 1019 too.
+  - `site.yml` deployed `main` with the new `configure-aws-credentials` (run
+    46429947065).
+  - `release_guard.py --tag v0.29.0` accepts the tag, with the `[0.29.0]` section as
+    its notes (68 lines).
+  - Zola is not installed on the droplet, so the site's build is left to `site.yml` on
+    the pull request, and the installer with the new RTFs to `packaging.yml`.
+- **Tests:** 5219 unit tests green, 327 ignored on this Linux build. The release adds no code. The MCP smokes
+  ran live on their own pull requests and were not run again here.
+
+**Gates**: unit tests green; clippy `-D warnings`, fmt, rustdoc `-D warnings`,
+`cyrillic_scan` (and its self-test), `link_check`, `doc_index_check`, `layer_check`,
+`list_scroll_check`, `claude_md_chart --check`, `wizard_rtf --check`,
+`site_legal_pages --check`, `site_llms_txt --check`, `indexnow --check`,
+`actions_pin_check`, and the self-tests of the release guard, the site gate, the web
+demo's placement and the AUR renderer clean.

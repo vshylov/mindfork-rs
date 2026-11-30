@@ -435,7 +435,8 @@ files can be pulled out by hand without the application. Each file in it keeps i
 own date (to two seconds, in local time), and a restore gives the files their dates
 back; archives made by 0.24.0 and earlier show every file as 1980-01-01.
 
-The archive includes: `chats/`, `dictionaries/`, `locales/`, `themes/`, `data.db`,
+The archive includes: `chats/`, `dictionaries/`, `locales/`, `themes/`, `files/`,
+`workspace/`, `stories/`, `mcp/` (the MCP servers' approved tool catalogs), `data.db`,
 `personal_dictionary.txt`, `profiles.json`, `settings.json`, all `*.bak` files, and
 the file tools' "sandbox" directory (`tools.fs_root`) — **only if** it's inside the
 data directory. `backups/`, `logs/`, the disposable `cache.db` (rebuilt after a

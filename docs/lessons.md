@@ -2758,6 +2758,18 @@ that writes them stays one function. The test is then one assertion per old quer
 a word only the new rows say.
 — *the person's search finds what is in a parked branch*.
 
+**What the app writes, logs or sends is also a sentence of the privacy policy.**
+`PRIVACY.md` says where each kind of data is kept, what a log line can hold, what a
+backup packs and what leaves the machine, and no gate compares it with the code: the
+checks only compare its generated copies with it. A change that adds a stored folder, moves a
+log line to the default level or adds a request makes it false in silence, and the
+release PR finds that or nobody does. It was behind at 0.22.0, 0.24.0, 0.25.0 and
+0.29.0. In 0.29.0 the policy said an MCP server's error output was logged only at a
+raised level, after a pull request had put its last lines in the log at `warn`.
+Before opening such a pull request, search the policy for the folder, the log or
+the feature, and before a release read §2, §3, §6 and §7 against the changelog.
+— *Release 0.29.0* ([journal/release.md](journal/release.md)).
+
 ## 9. Live runs and model behaviour
 
 **An address a model must repeat goes in a sentence, not inside `[… <address> …]`.**
