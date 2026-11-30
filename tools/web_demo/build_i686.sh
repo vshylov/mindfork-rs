@@ -29,8 +29,8 @@ sysroot="$root/target/web-demo/sysroot"
 # name and checked against these hashes. The other packages come through
 # `apt-get download`, which verifies them against the archive's signed index.
 alsa_debs=(
-    "libasound2t64_1.2.11-1ubuntu0.3_i386.deb a10771c96026b43a9bbbef2db5429fb6e4799e44195a68a8d6138604537913a7"
-    "libasound2-dev_1.2.11-1ubuntu0.3_i386.deb 01f9c499ed37f9511f4794eef822d6a6a5edf6af90a3aea5b77adcb1ed60fbb8"
+    "libasound2t64_1.2.11-1ubuntu0.5_i386.deb 4b46d6138fe9b52bfead31d776ef0192ba7214a694b51326673e7a15dbace51f"
+    "libasound2-dev_1.2.11-1ubuntu0.5_i386.deb a37fb730b363d8e8aab7c05653d5e91f5786f39abd6a3980e76eafc2829471d0"
 )
 
 # Where they are looked for, in order. Launchpad first: it keeps every
@@ -41,6 +41,11 @@ alsa_debs=(
 # Launchpad answered neither by name nor by address, and the release went to
 # its draft without the demo. Whichever source answers, the file is the one
 # the hash names or it is not used.
+#
+# Once Ubuntu supersedes the pinned build, the mirrors answer 404 and Launchpad
+# is the only source left: move the pin to the build the archive publishes, its
+# hashes from the archive's signed index. That is how web-demo.yml failed on
+# 2026-11-30, four days after 0.5 replaced 0.3, when Launchpad failed too.
 alsa_sources=(
     "https://launchpad.net/ubuntu/+archive/primary/+files"
     "https://mirrors.edge.kernel.org/ubuntu/pool/main/a/alsa-lib"
@@ -52,19 +57,25 @@ alsa_sources=(
 # refuse, it hangs - on that release day curl sat on Launchpad for 13 minutes
 # 43 seconds before it gave up - and the next source is the retry. One that
 # answers with something else (a moved page, a newer build under the old name)
-# is passed over like one that is down.
+# is passed over like one that is down. Each one passed over says why: curl its
+# error, then the status, the host that gave it - Launchpad or the file store
+# it redirects to - and the time it took.
 fetch_pinned() { # file name, its sha256
-    local name="$1" sha256="$2" source
+    local name="$1" sha256="$2" source answer
     for source in "${alsa_sources[@]}"; do
         # HTTPS at every hop: Launchpad answers with a redirect to its file
         # store, and a mirror may answer with one to another.
-        if curl -sfL --proto '=https' --proto-redir '=https' --tlsv1.2 \
-            --connect-timeout 15 --max-time 60 -o "$name" "$source/$name" &&
-            echo "$sha256  $name" | sha256sum --check --quiet - >/dev/null 2>&1; then
+        if ! answer="$(curl -sSfL --proto '=https' --proto-redir '=https' --tlsv1.2 \
+            --connect-timeout 15 --max-time 60 -o "$name" \
+            -w 'HTTP %{http_code} from %{url_effective} in %{time_total} s' \
+            "$source/$name")"; then
+            echo "$name: not from ${source#https://}: $answer" >&2
+        elif ! echo "$sha256  $name" | sha256sum --check --quiet - >/dev/null 2>&1; then
+            echo "$name: not from ${source#https://}: not the pinned file, $answer" >&2
+        else
             echo "$name: from ${source#https://}"
             return 0
         fi
-        echo "$name: not from ${source#https://}" >&2
         rm -f -- "$name"
     done
     echo "error: $name is at none of the sources" >&2

@@ -3267,8 +3267,15 @@ archival one first, mirrors on other networks after, each answer checked against
 the pin — and a time limit on each, because a host that is down hangs rather than
 refuses. Two further things the day showed: **a tolerated failure needs someone
 to read the run before the draft is published** (the workflow was green), and a
-rehearsal proves the pipeline, not the internet on the day.
-— *release — release 0.26.0*.
+rehearsal proves the pipeline, not the internet on the day. **And the mirrors are a
+second place only while the pin is current**: a mirror of a live archive drops a
+build once it is superseded. Four days after Ubuntu replaced the pinned one, both
+mirrors answered 404, the archival source failed too, and a pull request that had
+not touched the script went red. Nothing warns of it while the first source
+answers, so when the distribution updates the package, move the pin. And have each
+source passed over say why: `curl -s` without `-S` left two identical failures with
+no cause in the log.
+— *release — release 0.26.0; the web demo's ALSA pin moved to 0.5*.
 
 **An Arch image is upgraded whole before anything is installed into it.** Two steps
 of `packaging.yml` ran `pacman -Sy --noconfirm <packages>` in `archlinux:latest`:
