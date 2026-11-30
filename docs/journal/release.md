@@ -7556,3 +7556,73 @@ Branch `fix/web-demo-alsa-pin`. The owner asked why 1019 was red: Dependabot's b
 `site_legal_pages --check`, `site_llms_txt --check`, `indexnow --check`,
 `actions_pin_check`, and the self-tests of the release guard, the site gate, the web
 demo's placement and the AUR renderer clean.
+
+**The draft, checked before anyone else could see it** (§6 step 5).
+- The owner merged 1025 (16:19:34Z) and set `v0.29.0` on the merge commit `8ae30f05`,
+  which was `origin/main`. `site.yml` held its deploy, as it should.
+- **The run.** `release.yml` (run 46460747170) was green in all nine jobs in **19 min
+  3 s** (16:20:28 → 16:39:31Z). Windows took the longest at 17 min 41 s, then macOS
+  14 min 57 s, the demo for the browser 13 min 30 s, Linux 7 min 36 s and the animation
+  5 min 52 s. **Both non-gate jobs succeeded.**
+- **The draft** was not a prerelease and held sixteen assets, 0.28.2's set. All fifteen
+  files in `sha256sums.txt` match. The notes are the `[0.29.0]` section with the
+  workflow's footer below.
+- **`install.sh` and the six animation files are 0.28.2's byte for byte** (`cmp` against
+  the files kept from 0.28.2's draft check, which match its published sums): the reel
+  does not show MCP. The English dark GIF was looked at.
+- **The archives** hold 0.28.2's file names: Windows 48 entries, Linux 49, macOS 49. In
+  each, `PRIVACY.md` is effective 2026-11-30, and it and its Russian translation have
+  the `mcp/<server>.json` row.
+- **Attestations** verify for the three archives, the installer, the `.deb`, `install.sh`
+  and `mindfork-webdemo.tar`, and fail on a scratch file (exit 1).
+- **The released Linux binary on a copy of the dev root**: 324 MB, 291 chats, 1 472
+  messages. It says 0.29.0.
+  - **The copy had to be made quiet first.** Its settings name the OpenAI engine and
+    hold three stored keys, which decrypt on this machine, and its profile has the
+    messenger bridge and follow-ups on. The TUI ran with `api_keys` emptied in the copy,
+    and with every `MINDFORK_*`, `*_API_KEY` and `*_TOKEN` variable dropped.
+  - The TUI exited 0, the log had no warning or error, and no backup was made. `stats`
+    gave `145c3acb61ea86fe` before and after, the fingerprint it had at 0.28.2's
+    check. Only `cache.db` changed.
+  - Its encrypted backup holds 628 entries. It restored it into an empty root with the
+    same fingerprint: only `data.db` (compacted) and `cache.db` (never packed) differ,
+    and 627 of 627 files are dated as their sources to the second. The copies were
+    deleted.
+- **The release's feature, on the released binary**: the rubric's held root, opened with
+  the changed catalog. The row read "ready · tools: 2 · in profile: 0 · held: read". In
+  the window the added sentence was green and underlined. `Esc` left `read` held;
+  `Enter`, `Enter` confirmed, three tools were ready, and the record had the new text.
+- **The demo for the browser.** Its manifest says format 2, application 0.29.0, commit
+  `8ae30f05`, and its 33 files match their hashes. It was served locally on port 8790,
+  free by `ss -ltn`, and `curl` read that manifest back before the browser opened it.
+  The browser toolchain was 0.28.2's, still in its session's scratchpad.
+  - **Start** gave a machine ready 0.8 s after the click. `F1` drew "About · mindfork
+    v0.29.0", read from the xterm buffer.
+  - 18 requests went out, none to another origin, and there was no console error. The
+    server was stopped after the check.
+- Not checked: the Windows and macOS binaries run (no such host here); this release's
+  packages installed. `packaging.yml` installed packages on 1025, built from that pull
+  request's commit.
+- **Published, and what followed** (the owner, 21:01:05Z; immutable).
+  - `crates-io.yml` (run 46512221371) published the crate in 3 min 13 s. `mindfork
+    0.29.0` was on the registry at 21:04:15Z (5 569 512 bytes), 3 min 10 s after the
+    publication; crates.io's newest version is 0.29.0.
+  - `aur.yml` (run 46512221690) built, installed and ran `mindfork-rs-bin` 0.29.0 on
+    Arch in 35 s (`installed: mindfork 0.29.0`). It stopped before the push, since
+    `AUR_SSH_PRIVATE_KEY` is not set — as with 0.28.2.
+  - The deploy (run 46512807979, `workflow_run`) started four seconds after crates.io
+    completed. Its gate found 0.29.0 published, and "Deploy to mindfork.io" succeeded
+    at 21:05:24Z, **4 min 19 s after the publication**.
+  - From outside:
+    - the post answers 200 at `/blog/mindfork-0-29-0/`, and the blog, the home page,
+      `/llms.txt` and the sitemap link it;
+    - the home and install pages say `"softwareVersion": "0.29.0"`;
+    - `/privacy/` is effective 2026-11-30 and has the `mcp/<server>.json` row;
+    - `releases/latest` resolves to `v0.29.0`;
+    - `mindfork.io/demo/mindfork-demo-dark-en.gif` is the release's, byte for byte.
+  - mindfork.io/try/ loads `webdemo/v0.29.0/`, whose manifest names commit `8ae30f05`.
+    In the headless Chromium it was ready 2.2 s after **Start**, `F1` said "About ·
+    mindfork v0.29.0", and 22 requests went out, all to mindfork.io, with no console
+    error.
+  - Scoop and the Homebrew tap pick a release up within four and six hours; not looked
+    at.
