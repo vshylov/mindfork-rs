@@ -3471,7 +3471,12 @@ Implementation notes:
   into the loop's internal channel `run`; a restart budget (3 crashes/5 min);
   each spawn gets a `StderrTail` from its task, so a failed start or an exit is
   reported with the line the server died with (`Failed.reason`, `Exited.said`)
-  and the tail goes to the log at `warn` (docs/research/mcp-2026.md F5);
+  and the tail goes to the log at `warn` (docs/research/mcp-2026.md F5); `apply`
+  works per server — a slot whose launch is unchanged (`McpSlot::same_launch`:
+  command, arguments, `env` declarations, resolved values) is kept with its process,
+  epoch and budget and only `retune`d (the wrappers rebuilt from the kept connection
+  and catalog when the timeout or limit changed), a changed one replaced, and the
+  TOFU pins are left out of every comparison (`without_pins`) (§8 there);
   TOFU catalog pinning (sha256 of names+descriptions+schemas; a change →
   tools are held back until confirmed in settings, the pin is
   `config.mcp.servers[].pinned_catalog`, written by the orchestrator). The

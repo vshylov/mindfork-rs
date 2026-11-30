@@ -302,6 +302,17 @@ Windows and macOS.
 
 ## 2. Testing discipline
 
+**A smoke that something "is not interrupted" must outlast every grace the old code
+had.** The smoke for MCP's per-server apply started a call on one server, edited
+another, and asserted the call answered. Held for 2 s it passed on the code it was
+written to catch — that code killed the untouched server too, but a stopping server
+gets 3 s (`SHUTDOWN_GRACE`) to finish on its own while the tool still holds its
+connection, so the call finished first. Held for 5 s, the old code cut it ("connection
+closed by the server"). Before trusting a green "survived", find the timeouts, grace
+periods and retries on the path, make the operation longer than all of them, and run
+the control.
+— *MCP: restart only the server that changed*.
+
 **Mutation-test every load-bearing line, and read a surviving mutation twice.** A
 surviving mutation indicts the *mutation* as often as the test: one "survived" only
 because it had been applied to a different section than the test measured. Conversely,

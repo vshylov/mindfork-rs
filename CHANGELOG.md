@@ -16,6 +16,13 @@ split by subsystem.
 
 ### Fixed
 
+- **Editing one MCP server leaves the others running.** Any change in the Plugins
+  settings — one server's command, a variable, a stored secret, a timeout — used to
+  restart every server, and a tool call running on another one for more than a few
+  seconds was cut off. Now only the server whose launch changed is restarted; a new
+  call timeout or result limit takes effect without a restart at all, and a server that
+  is down stays down until you reconnect or edit it.
+
 - **What an MCP tool returns reaches the model whole.** A file's contents returned as an
   embedded resource, a link to a resource, and a result given only as structured data
   used to arrive as `[resource content omitted]`, `[resource_link content omitted]` or

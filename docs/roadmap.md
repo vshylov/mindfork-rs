@@ -248,9 +248,9 @@ effort tiers and Fabula — have all closed
   and tools-only. Checked against revision 2026-07-28 on 2026-11-29: over stdio
   the reference SDKs still serve our handshake; embedded resources, resource links
   and structured-only results now reach the model, and a server's stderr reason its
-  status ([mcp-2026.md](research/mcp-2026.md), stage 1). **idea**, each, ranked in
-  that document's §6: restart only the server whose settings changed; a catalog
-  reconfirmation that says what changed (a pin per tool); tools grouped by server
+  status ([mcp-2026.md](research/mcp-2026.md), stage 1); an edit restarts only the
+  server it changed (stage 2, 2026-11-30). **idea**, each, ranked in that document's
+  §6: a catalog reconfirmation that says what changed (a pin per tool); tools grouped by server
   in the profile, with a switch per server and the schemas' token cost;
   `notifications/tools/list_changed` (live re-listing through the pin); the
   server's `instructions` into the system prompt; Streamable HTTP on 2026-07-28 (a

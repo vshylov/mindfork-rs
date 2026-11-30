@@ -1243,6 +1243,17 @@ A server's tools become full-fledged `Tool`s in the registry (the `McpTool` wrap
   the app's exit); a restart budget — 3 crashes within 5 minutes, beyond that →
   `Disconnected` until settings are fixed; generation (`epoch`) events guard against
   races when settings are reapplied.
+- **A settings change restarts only the server it changed**
+  ([docs/research/mcp-2026.md](docs/research/mcp-2026.md) §8). Its launch — command,
+  arguments, `env` declarations and the values they resolve to — decides: changed, the
+  server is stopped and started (its restart budget cleared); unchanged, it keeps its
+  process, its connection and any call in flight. A change to the call timeout or the
+  result limit wraps its tools again without a restart. A server removed or switched off
+  is stopped, one added or switched on started; a secret stored for one server restarts
+  that one. A server that is down and unchanged stays down when another is edited —
+  `Enter` on its row, or an edit to it, brings it back. TOFU pins are not edits. Before
+  this every MCP edit restarted every server, and a call longer than the 3-s shutdown
+  grace on an untouched one was cut.
 - **Identifiers**: `mcp__<server>__<tool>` (normalized to provider limits:
   `[A-Za-z0-9_-]`, ≤64, truncated + a hex tail). The id is stored in
   `Profile.enabled_tools` as a plain string; gated in `effective_tool_ids` by the
@@ -1282,8 +1293,9 @@ A server's tools become full-fledged `Tool`s in the registry (the `McpTool` wrap
   it commits (slug shape and uniqueness) — an invalid id creates no slot at all, so the
   server would otherwise vanish from the status list. **Enter on a status row** does
   what the row needs: confirms a changed catalog when one is pending, otherwise
-  **reconnects** the server — the only way back for one that exhausted its restart
-  budget, since an identical config is no longer re-applied (`is_current`).
+  **reconnects** the server — the way back for one that exhausted its restart budget
+  or failed to start, since an identical config is not re-applied (`is_current`) and an
+  edit to another server leaves it as it is.
   Tool toggles live in the profile under a "Plugins (MCP)" group, with the tool's
   **full** description (server-supplied text) shown in the bottom panel on focus —
   mandatory description visibility as an antidote to tool-poisoning (descriptions
