@@ -50,6 +50,74 @@ pub struct McpServerSnapshot {
     /// The tools held until that confirmation, and how each changed
     /// (docs/research/mcp-2026.md §9, F2). Empty when nothing is held.
     pub held: Vec<HeldTool>,
+    /// What the review window shows of them — their old and new text — and the
+    /// catalog a confirmation from it applies to (§9, S3b). `None` when nothing is
+    /// held.
+    pub review: Option<CatalogReview>,
+}
+
+/// A held catalog as the review window shows it (docs/research/mcp-2026.md §9, S3b).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CatalogReview {
+    /// The whole-catalog hash of the catalog under review: a confirmation names it,
+    /// and one that names a catalog no longer pending — the server came back with
+    /// another while the person was reading — confirms nothing.
+    pub hash: String,
+    pub tools: Vec<ToolReview>,
+}
+
+/// One held tool's text, before and after.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolReview {
+    pub name: String,
+    pub change: ToolChange,
+    /// The approved text; `None` — nothing approved to compare with.
+    pub before: Option<ToolText>,
+    pub after: ToolText,
+}
+
+/// The text of a tool a model reads: its description and its arguments' schema,
+/// pretty-printed and without the `$schema` key the comparison ignores (F3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolText {
+    pub description: String,
+    pub arguments: String,
+}
+
+impl ToolText {
+    pub fn of(tool: &McpToolInfo) -> Self {
+        Self {
+            description: tool.description.clone(),
+            arguments: serde_json::to_string_pretty(&without_dialect(&tool.input_schema))
+                .unwrap_or_default(),
+        }
+    }
+}
+
+/// The review of `held` tools of a new catalog against the approved one.
+pub fn catalog_review(
+    hash: &str,
+    held: &[HeldTool],
+    approved: Option<&[McpToolInfo]>,
+    new: &[McpToolInfo],
+) -> CatalogReview {
+    let text =
+        |list: &[McpToolInfo], name: &str| list.iter().find(|t| t.name == name).map(ToolText::of);
+    CatalogReview {
+        hash: hash.to_string(),
+        tools: held
+            .iter()
+            .map(|h| ToolReview {
+                name: h.name.clone(),
+                change: h.change,
+                before: approved.and_then(|a| text(a, &h.name)),
+                after: text(new, &h.name).unwrap_or(ToolText {
+                    description: String::new(),
+                    arguments: String::new(),
+                }),
+            })
+            .collect(),
+    }
 }
 
 /// How a held tool differs from the text the person approved.

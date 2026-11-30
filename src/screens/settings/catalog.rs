@@ -33,6 +33,7 @@ impl SettingsScreen {
             search: None,
             choice: None,
             picker: None,
+            review: None,
             catalogues: Vec::new(),
             asked: Vec::new(),
             statuses: ServerStatuses {
@@ -138,6 +139,7 @@ impl SettingsScreen {
     /// catalog + server statuses; empty until servers come up/while MCP is off).
     pub fn set_mcp(&mut self, mcp: crate::features::tools::mcp::McpSnapshot) {
         self.mcp = mcp;
+        self.keep_review_current();
     }
 
     /// Updates which secrets are stored on this machine (from the `Settings`

@@ -14,6 +14,13 @@ split by subsystem.
 
 ## [Unreleased]
 
+### Added
+
+- **A changed MCP tool is shown before you approve it.** Enter on a server whose tools
+  are held opens a window with each tool's old and new text side by side — added words
+  underlined, removed ones struck out, its arguments line by line — and Enter there
+  confirms; until now a changed catalog could only be approved without seeing it.
+
 ### Changed
 
 - **An MCP server update holds only the tools it changed, and says which.** When a

@@ -10,7 +10,7 @@ why, what was measured and what was rejected — the reasoning behind the code, 
 its current shape. For the current shape read the reference documents named above;
 for the traps that recur across areas read [lessons.md](../lessons.md).
 
-## Entries (110)
+## Entries (111)
 
 - Post-M9: new tools — files, fetch_url, calculator, date/time (done)
 - Post-M9: conversation control tools (followup / rewrite) (done)
@@ -122,6 +122,7 @@ for the traps that recur across areas read [lessons.md](../lessons.md).
 - Post-M9: MCP — the result shapes the client lost, and why a server stopped (done)
 - Post-M9: MCP — an edit restarts only the server it changed (done)
 - Post-M9: MCP — a changed catalog holds only the tools that changed, and names them (done)
+- Post-M9: MCP — a window shows a held tool's old and new text before it is confirmed (done)
 
 ### Post-M9: new tools — files, fetch_url, calculator, date/time (done)
 - **Four new tools** (`features/tools/`), all following the existing `Tool`/
@@ -7103,3 +7104,52 @@ line and switches nothing.
   CHANGELOG (Changed, Data); the roadmap; docs/lessons.md §3. Unit tests 5211 green,
   327 `#[ignore]` on Linux. The i18n gate caught "All {n} of its tools" — a count
   before a plural — reworded to "(tools: {n})".
+
+### Post-M9: MCP — a window shows a held tool's old and new text before it is confirmed (done)
+- **Why.** Stage 3b of [docs/research/mcp-2026.md](../research/mcp-2026.md) (§9, F4-A,
+  decided 2026-11-30). After 3a the row named the held tools and how each changed, but
+  their new text was seen only once confirmed — the confirmation of a possibly poisoned
+  description was still made without reading it.
+- **What changed.** `Enter` on a server row with held tools opens
+  `screens/settings/review.rs` over the settings' content: the held tools on the left; on
+  the right the selected one's change, its description as a word diff
+  (`similar::TextDiff::from_words`: removed words struck out in the error colour, added
+  ones underlined in the success colour) and its schema as a line diff of the
+  pretty-printed JSON without `$schema`; with no approved text, the text as it is now.
+  `Enter` confirms, `Esc` keeps them held, `↑↓` a tool, `PageUp`/`PageDown`/`Home` the
+  text; the wheel scrolls under the pointer and a press selects — the mouse never
+  confirms (the model picker's double click does; here the catalog is approved by a
+  key). The keys sit on the bottom border while they fit, otherwise wrap across the
+  window's last rows. The data rides the snapshot (`McpServerSnapshot.review`, built once
+  in `PendingCatalog.review` by `catalog_review`); the confirmation names the catalog's
+  hash (`ConfirmMcpCatalog { server, hash }` — intent and command), the manager refuses
+  one no longer pending, and the window closes when a snapshot carries another. The
+  row's static description, its hints and the help (`PageUp/PageDown`) now say Enter
+  reviews. No sanitizing of the server's text: ratatui drops control characters when it
+  writes a cell.
+- **Tests.** The word diff (an appended sentence one added run, a replaced word struck
+  and added, line breaks kept) and the line diff; the screen (Enter on the row opens the
+  window and nothing is confirmed from the row, Enter in it confirms with the hash and
+  closes, the keys walk and scroll, Esc closes with nothing confirmed, the window closes
+  when the catalog under it changes, the drawn window read back — the appended sentence's
+  cells green and underlined — and a press selecting a tool without confirming); the
+  manager (a confirmation of a catalog no longer pending confirms nothing, and the old
+  text is the approved one); the small-window gate gained the window — whole with its
+  tool and keys, or the placeholder, at every size in both languages.
+- **The pty run** (the real binary, a data root of its own, the Python fixture). Run 1 at
+  v1: the catalog approved, `mcp/srv.json` and the pin written by the app. Run 2 at v2:
+  "… · held: read"; Enter opened the window, `read — description changed`, the appended
+  words read back green and underlined in the terminal (`fg=00cd00 underscore=True`),
+  the unchanged ones default; Esc left it held; Enter, Enter confirmed — "tools: 3", v2's
+  text in the record. **It found a defect every buffer test had passed**: measured on the
+  whole terminal, the window's bottom edge lay on the settings' footer and one-column
+  slivers of the dimmed fields showed at its sides as stray letters (`│r│`, `╯w`); it is
+  now measured on the content area the settings' chrome hands back — with a margin at
+  110×30, the whole content area with the keys wrapped at 52×16 (docs/lessons.md §5). It
+  also caught the status row's description still saying "Enter confirms". As a
+  regression, all eight MCP smokes green in one run (Gemma 4 31B through the gateway,
+  Node v26.13.1).
+- **Docs.** The research's §9.4; spec §9.6; architecture §3, §8; install.md §4.2;
+  CHANGELOG (Added); the roadmap; docs/lessons.md §5. CLAUDE.md reached its 30 000-byte
+  cap: the oldest track line (small windows, 2026-09-30) was dropped, as its rule says.
+  Unit tests 5219 green, 327 `#[ignore]` on Linux.

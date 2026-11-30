@@ -1869,8 +1869,10 @@ Notes:
 - **The tool catalog is approved on first startup** (protection against tampering):
   its text is kept in `mcp/<server>.json` in the data directory. If an update changes
   a tool's description or arguments, **that tool** is held — not offered to the model
-  — until you confirm the new catalog (Enter on the server's row in settings); the
-  row names the held tools and the panel under the list says how each changed. The
+  — until you confirm the new catalog. The server's row in settings names the held
+  tools; Enter on it opens a window with each one's old and new text — added words
+  underlined, removed ones struck out — and Enter there confirms (Esc leaves them
+  held). The
   server's other tools keep working, and a tool the update only **adds** is not held:
   it is off in every profile until you switch it on there, where its full
   description is shown. With nothing to confirm, the same Enter **reconnects** the

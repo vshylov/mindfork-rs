@@ -94,6 +94,12 @@ impl SettingsScreen {
             self.render_picker(frame, area, &palette);
         }
 
+        // The review of an MCP server's held tools — over the fields, like the
+        // picker (docs/research/mcp-2026.md §9, S3b).
+        if self.review.is_some() {
+            self.render_review(frame, inner, &palette);
+        }
+
         // The field-search overlay — on top of everything (the editor is closed while
         // searching).
         if self.search.is_some() {

@@ -1274,8 +1274,15 @@ A server's tools become full-fledged `Tool`s in the registry (the `McpTool` wrap
   compared: one SDK upgrade changed it in every tool of a server with no text a model
   reads. The server's row in settings names the held tools ("ready · tools: N · in
   profile: K · held: read_media_file") and its panel says how each changed
-  (description, arguments, both); Enter confirms — every tool registered, the new pin
-  and text kept. A catalog that only added or removed tools, or changed `$schema`,
+  (description, arguments, both). **Enter opens a review window** (§9 S3b there): the
+  held tools on the left; on the right the selected one's description as a word diff
+  (removed words struck out in the error colour, added ones underlined in the success
+  colour) and its arguments' schema as a line diff; with nothing approved to compare
+  with, the text as it is now. `Enter` in the window confirms — every tool registered,
+  the new pin and text kept — `Esc` leaves them held, `↑↓` picks a tool,
+  `PageUp`/`PageDown`/`Home` scroll; the mouse selects and scrolls but never confirms.
+  The confirmation names the catalog the window showed: one that came back changed
+  again while it was open is not confirmed by it, and the window closes. A catalog that only added or removed tools, or changed `$schema`,
   refreshes both in silence. **No record** — a server approved before the text was
   kept, a file deleted or restored from an older backup — falls back to the whole
   pin: a match records the catalog in silence, a mismatch holds every tool with
