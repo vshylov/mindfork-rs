@@ -1815,6 +1815,16 @@ without it.
 
 ## 5. Terminal and ratatui rendering
 
+**A popup over a screen is measured on the screen's content, not on the window.** The
+MCP catalog review was sized from `frame.area()` minus a margin: every buffer test of
+it passed, and a pty run of the real app showed its bottom edge on the settings' footer
+and one-column slivers of the dimmed fields at its sides, read as stray letters
+(`│r│`, `╯w`). Measured on the content area the screen's chrome hands back (inside its
+frame, above its key rows), it sat inside the frame at every size. A test that reads
+back the popup's own cells cannot see what it covers; look at the whole frame — a pty
+run, or the small-window gate's full rows.
+— *MCP: the catalog review window*.
+
 **A bar is one shape, not a row of glyphs per line: shapes antialiased apart do not
 meet.** Three renderers of this project's terminal pictures drew `█` and `▌` as the
 typeface's glyph, cell by cell, and all three showed a line of the background between
