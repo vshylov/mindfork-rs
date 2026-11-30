@@ -111,10 +111,10 @@ impl JsonStore {
         };
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.extension().and_then(|e| e.to_str()) != Some("json") {
+            if path.extension().and_then(std::ffi::OsStr::to_str) != Some("json") {
                 continue;
             }
-            let Some(server) = path.file_stem().and_then(|s| s.to_str()) else {
+            let Some(server) = path.file_stem().and_then(std::ffi::OsStr::to_str) else {
                 continue;
             };
             match read_json::<ApprovedCatalog>(&path) {
