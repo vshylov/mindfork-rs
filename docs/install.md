@@ -1866,10 +1866,16 @@ Notes:
   always completed from `PATHEXT` and never taken as-is.) A `.bat`/`.cmd` command
   is allowed: `std` escapes batch-file arguments and refuses the ones it cannot
   escape, which is stricter than routing them through `cmd.exe`.
-- **The tool catalog is pinned on first startup** (protection against tampering):
-  if a server changes its tool set/descriptions after an update, they won't be
-  available to the model until you confirm the new catalog (Enter on the server's
-  row in settings). With nothing to confirm, the same Enter **reconnects** the
+- **The tool catalog is approved on first startup** (protection against tampering):
+  its text is kept in `mcp/<server>.json` in the data directory. If an update changes
+  a tool's description or arguments, **that tool** is held — not offered to the model
+  — until you confirm the new catalog. The server's row in settings names the held
+  tools; Enter on it opens a window with each one's old and new text — added words
+  underlined, removed ones struck out — and Enter there confirms (Esc leaves them
+  held). The
+  server's other tools keep working, and a tool the update only **adds** is not held:
+  it is off in every profile until you switch it on there, where its full
+  description is shown. With nothing to confirm, the same Enter **reconnects** the
   server — the way to bring one back after you have fixed whatever it needed.
 - A server added in the settings screen is created **switched off**: fill in the
   command and arguments, then turn "Enabled" on.
@@ -1880,7 +1886,11 @@ Notes:
   server means entering them again under the new name.
 - An MCP server is an ordinary program running with your user's rights: only
   connect trusted ones. A server that crashes often (3 crashes in 5 minutes) is
-  disabled until you fix the settings; server stderr is written to `logs/`.
+  disabled until you fix the settings. A server that fails to start, or keeps
+  crashing, says why at the end of its row — the line it printed as it died — and
+  its last stderr lines are written to `logs/`.
+- Editing one server's settings restarts that server only; the others, and any call
+  they are in the middle of, are left alone.
 
 ## 4.3. Speaking messages aloud (`/tts`)
 

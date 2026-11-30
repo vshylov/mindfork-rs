@@ -190,10 +190,10 @@ Backend selection: `MINDFORK_ENGINE_URL` (external, any OpenAI server) OR
 rented instead of hosted — `python tools/e2e_hf.py run`, see
 `docs/history/remote-e2e-hf.md`.
 
-## Status (2026-11-29, version 0.28.2)
+## Status (2026-11-30, version 0.28.2)
 
-The **M0–M9** plan is done, plus extensive post-M9 work — **5190 unit tests
-green, 332 `#[ignore]`** (live smokes + real-clipboard round trips + the
+The **M0–M9** plan is done, plus extensive post-M9 work — **5219 unit tests
+green, 334 `#[ignore]`** (live smokes + real-clipboard round trips + the
 screenshot-dump and demo-reel regenerators).
 
 **This list is pointers, not summaries.** One line per track, newest first: what
@@ -205,9 +205,11 @@ loaded in full at the start of every session and is capped at 30 000 bytes by
 being recent is dropped, not shortened.
 
 <!-- cyrillic-ok:start -->
-- **MCP against revision 2026-07-28 — stage 1** (2026-11-29): over stdio the SDKs
+- **MCP against revision 2026-07-28 — stages 1–3b** (2026-11-30): over stdio the SDKs
   still serve our handshake; embedded resources, links and structured-only results
-  reach the model, a server's stderr reason its status. Live **GO**
+  reach the model, a server's stderr reason its status; an edit restarts only the
+  server it changed; a changed catalog holds only the tools that changed, and a window
+  shows their old and new text before the confirmation. Live **GO**
   ([docs/research/mcp-2026.md](docs/research/mcp-2026.md)).
 - **Where the feed stands — track complete** (2026-11-19, three stages): every route
   says where (`FeedLanding`, in place of a search hit's focus or the bottom) — a
@@ -379,18 +381,6 @@ being recent is dropped, not shortened.
   `xhigh`/`max`; xAI's top is `xhigh`. Live **GO**, controls red
   ([docs/research/effort-tiers.md](docs/research/effort-tiers.md), spec §8.1,
   [docs/journal/engine.md](docs/journal/engine.md)).
-- **Small windows — track complete** (2026-09-30, three stages). A window below
-  what the frame in front needs gets a notice — the size it is, the size it
-  needs, the keys that work — instead of a frame with parts missing; under it
-  only quit works, and `Esc` where something is open over the chat. A question
-  is a `Prompt`, its keys never cut. The chat sheds its chrome one piece at a
-  time (`ChatChrome::at`) and keeps four rows of the conversation down to 20×3.
-  A screen's footer takes a third of the window at most and sheds past it, `F1`
-  and `Esc` first — the chat bar's shedding, moved into `shared::ui`. Gate: 20
-  states × 459 sizes. Live **GO**, 67 checks
-  ([docs/research/small-terminal.md](docs/research/small-terminal.md), spec
-  §11.1.1, [docs/journal/ui-feed.md](docs/journal/ui-feed.md),
-  [docs/journal/ui-screens.md](docs/journal/ui-screens.md)).
 - **A settings file the typed parse refuses ends the start, not the settings** —
   one misspelt value reset the whole config, which the first save wrote over the
   file. The gate parses typed, no reader falls back to the defaults, a backup

@@ -1213,7 +1213,9 @@ pub(super) fn dispatch_settings(
             system_message,
         },
         SettingsIntent::DeleteProfile(id) => AppCommand::DeleteProfile(id),
-        SettingsIntent::ConfirmMcpCatalog(server) => AppCommand::ConfirmMcpCatalog(server),
+        SettingsIntent::ConfirmMcpCatalog { server, hash } => {
+            AppCommand::ConfirmMcpCatalog { server, hash }
+        }
         SettingsIntent::ReconnectMcpServer(server) => AppCommand::ReconnectMcpServer(server),
         SettingsIntent::SetSecret { key, value } => AppCommand::SetSecret { key, value },
         SettingsIntent::ImportMcpServers(path) => AppCommand::ImportMcpServers(path),

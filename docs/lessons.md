@@ -302,6 +302,17 @@ Windows and macOS.
 
 ## 2. Testing discipline
 
+**A smoke that something "is not interrupted" must outlast every grace the old code
+had.** The smoke for MCP's per-server apply started a call on one server, edited
+another, and asserted the call answered. Held for 2 s it passed on the code it was
+written to catch — that code killed the untouched server too, but a stopping server
+gets 3 s (`SHUTDOWN_GRACE`) to finish on its own while the tool still holds its
+connection, so the call finished first. Held for 5 s, the old code cut it ("connection
+closed by the server"). Before trusting a green "survived", find the timeouts, grace
+periods and retries on the path, make the operation longer than all of them, and run
+the control.
+— *MCP: restart only the server that changed*.
+
 **Mutation-test every load-bearing line, and read a surviving mutation twice.** A
 surviving mutation indicts the *mutation* as often as the test: one "survived" only
 because it had been applied to a different section than the test measured. Conversely,
@@ -853,6 +864,16 @@ row too: the second one lands on what the first one left.
 — *Fabula — PR 6, the Author's loop*.
 
 ## 3. Measure; do not assume
+
+**Before a check that fires on change, watch how the thing really changes.** The MCP
+catalog pin was one hash over every tool's text, and ten releases of one reference
+server showed it firing five times in four months — once for nothing but the JSON
+Schema dialect identifier an SDK upgrade rewrote in all 14 tools, once for two tools
+that were only added. A check that cries wolf on every release teaches the person to
+press Enter, which is the failure it exists to prevent. Take the real history of the
+data first (old releases, old files), count what each kind of change would trigger,
+and leave out what carries nothing the check protects.
+— *MCP: a changed catalog holds only what changed*.
 
 **A design's claim about when data arrives is a hypothesis until it is read in the
 code.** The one-block fold names a block by the stored messages' ids, and its design
@@ -1793,6 +1814,16 @@ without it.
 — *a search of the parked branches*.
 
 ## 5. Terminal and ratatui rendering
+
+**A popup over a screen is measured on the screen's content, not on the window.** The
+MCP catalog review was sized from `frame.area()` minus a margin: every buffer test of
+it passed, and a pty run of the real app showed its bottom edge on the settings' footer
+and one-column slivers of the dimmed fields at its sides, read as stray letters
+(`│r│`, `╯w`). Measured on the content area the screen's chrome hands back (inside its
+frame, above its key rows), it sat inside the frame at every size. A test that reads
+back the popup's own cells cannot see what it covers; look at the whole frame — a pty
+run, or the small-window gate's full rows.
+— *MCP: the catalog review window*.
 
 **A bar is one shape, not a row of glyphs per line: shapes antialiased apart do not
 meet.** Three renderers of this project's terminal pictures drew `█` and `▌` as the
@@ -3236,8 +3267,15 @@ archival one first, mirrors on other networks after, each answer checked against
 the pin — and a time limit on each, because a host that is down hangs rather than
 refuses. Two further things the day showed: **a tolerated failure needs someone
 to read the run before the draft is published** (the workflow was green), and a
-rehearsal proves the pipeline, not the internet on the day.
-— *release — release 0.26.0*.
+rehearsal proves the pipeline, not the internet on the day. **And the mirrors are a
+second place only while the pin is current**: a mirror of a live archive drops a
+build once it is superseded. Four days after Ubuntu replaced the pinned one, both
+mirrors answered 404, the archival source failed too, and a pull request that had
+not touched the script went red. Nothing warns of it while the first source
+answers, so when the distribution updates the package, move the pin. And have each
+source passed over say why: `curl -s` without `-S` left two identical failures with
+no cause in the log.
+— *release — release 0.26.0; the web demo's ALSA pin moved to 0.5*.
 
 **An Arch image is upgraded whole before anything is installed into it.** Two steps
 of `packaging.yml` ran `pacman -Sy --noconfirm <packages>` in `archlinux:latest`:

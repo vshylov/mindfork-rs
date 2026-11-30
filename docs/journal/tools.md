@@ -10,7 +10,7 @@ why, what was measured and what was rejected — the reasoning behind the code, 
 its current shape. For the current shape read the reference documents named above;
 for the traps that recur across areas read [lessons.md](../lessons.md).
 
-## Entries (108)
+## Entries (111)
 
 - Post-M9: new tools — files, fetch_url, calculator, date/time (done)
 - Post-M9: conversation control tools (followup / rewrite) (done)
@@ -120,6 +120,9 @@ for the traps that recur across areas read [lessons.md](../lessons.md).
 - Post-M9: the branches told to the tools, and a reader (done)
 - Post-M9: a search of the parked branches — `branch_search` (done)
 - Post-M9: MCP — the result shapes the client lost, and why a server stopped (done)
+- Post-M9: MCP — an edit restarts only the server it changed (done)
+- Post-M9: MCP — a changed catalog holds only the tools that changed, and names them (done)
+- Post-M9: MCP — a window shows a held tool's old and new text before it is confirmed (done)
 
 ### Post-M9: new tools — files, fetch_url, calculator, date/time (done)
 - **Four new tools** (`features/tools/`), all following the existing `Tool`/
@@ -7019,3 +7022,134 @@ line and switches nothing.
 - **Docs.** The research (new); spec §9.6; architecture §3 and §8; CHANGELOG; the
   roadmap's MCP item, now ranked by the research's §6; docs/lessons.md §9. Unit tests
   5190 green, 325 `#[ignore]` on Linux (two new smokes).
+
+### Post-M9: MCP — an edit restarts only the server it changed (done)
+- **Why.** Stage 2 of [docs/research/mcp-2026.md](../research/mcp-2026.md) (§8).
+  `McpManager::apply` cleared every slot, so any MCP edit — one server's command, a
+  variable, a stored secret, a timeout — restarted every server. `is_current` compared
+  the settings whole, pins included, and pins are written beside the settings by the
+  orchestrator, so after a server's first pin every later MCP edit was a full restart.
+  **Measured** before the change (two Python fixtures, only `a` edited): `b`'s process
+  replaced, and a 5-s call on `b` cut with "connection closed by the server".
+  **User's decision, 2026-11-30: F1-A and F2-A.**
+- **What changed** (`app/orchestrator/mcp.rs`). `apply` works per server: a slot whose
+  launch is unchanged (`McpSlot::same_launch` — command, arguments, `env`
+  declarations, resolved values) keeps its process, connection, epoch and restart
+  budget; `retune` takes the call timeout and result limit and, when they changed,
+  wraps the tools again from the connection and catalog the slot now keeps
+  (`registered`) — no restart (F1-A). A changed launch is stopped before the new one
+  starts, in a fresh slot (budget cleared). Removed or switched-off servers are
+  stopped, added ones started. An unchanged server that is down stays down (F2-A) —
+  its row's reconnect or an edit to it brings it back. `without_pins` takes the TOFU
+  pins out of the applied snapshot and of `is_current`. A secret stored for one server
+  restarts that one alone.
+- **Tests.** Two ready servers, one edited: the other keeps its epoch, status and tools,
+  the edited one is `Connecting` in a new generation; a removed and a switched-off
+  server stopped and only they; a timeout and limit change rebuilds the wrapper with
+  no new generation; a failed unchanged server not retried, then started by an edit to
+  it; a persisted pin is current and changes nothing; a secret for `a` restarts `a`
+  and not `b`.
+- **Live — GO** (2026-11-30, no model). `mcp_an_edit_restarts_only_the_server_it_changed_live`,
+  two Python standard-library fixtures that report their pid and hold a call open:
+  after an edit to `a`, `a` 1175569 → 1175571, `b` 1175570 → 1175570, and `b`'s 5-s
+  call answered "waited". **Control red** on the code before: `b`'s pid changed and its
+  call was cut. The smoke's first version held the call for 2 s and passed on the old
+  code — the 3-s shutdown grace let it finish (docs/lessons.md §2). As a regression,
+  all seven MCP smokes green in one run — `google/gemma-4-31b-it` through the gateway,
+  Node v26.13.1, `server-filesystem` included.
+- **Docs.** The research's §8 (new); spec §9.6; architecture §8; CHANGELOG; the roadmap;
+  docs/lessons.md §2. Unit tests 5196 green, 326 `#[ignore]` on Linux.
+
+### Post-M9: MCP — a changed catalog holds only the tools that changed, and names them (done)
+- **Why.** Stage 3a of [docs/research/mcp-2026.md](../research/mcp-2026.md) (§9). The
+  TOFU pin was one hash over the whole catalog: any change held every tool of the
+  server, and the confirmation was blind — the held tools were registered nowhere, so
+  even the profile's description panel had nothing to show. **Measured** on ten
+  releases of `server-filesystem`, each `tools/list` taken over our handshake: the
+  whole server held five times in four months, once for the `$schema` dialect key
+  alone (all 14 tools, an SDK upgrade), once for two added tools. **User's decision,
+  2026-11-30: F1-B, F2-A, F3, F4-A in two stages** — this is the first.
+- **What changed.** The approved catalog's text is kept in `mcp/<server>.json`
+  (`Paths::mcp_dir`, `JsonStore::{load,save}_mcp_catalog`; `McpToolInfo` is serde;
+  backups pack `mcp/`), seeded into `McpManager` at startup (`with_approved`) and
+  written by the orchestrator from `McpEventOutcome::record`, as the pin is.
+  `features::tools::mcp::diff_catalog` compares by name — description and input
+  schema, the schema without its top-level `$schema` — into added, removed and held
+  (`ToolChange`: description, arguments, both, no record). On `Ready`: no pin → the
+  first approval; nothing held → registered, the pin and record refreshed whenever the
+  catalog differs from them at all; something held → the rest registered (`Ready`),
+  the held in `PendingCatalog.held`, `Disconnected` only when nothing is left. No
+  record → the whole pin decides (a match records in silence, a mismatch holds all as
+  uncomparable). `confirm` registers everything and returns the hash and the catalog.
+  The settings row: "… · held: a, b", the hint "changed tools held — Enter: confirm",
+  the panel each tool with how it changed; with no record, a count. The whole pin
+  keeps its formula, so an older build's check survives a downgrade; no schema step.
+- **Tests.** The diff (the same catalog, added and removed, description, arguments,
+  both, the dialect alone — and the legacy hash still seeing it —, no record); the
+  manager (a changed tool held while the rest work, the confirmation, additions and
+  removals passing with the pin and record refreshed, the dialect passing and moving
+  the pin, an old pin upgraded on a match, everything held on a mismatch, a seeded
+  record compared with); the storage round trip with a broken file skipped; `mcp/` in a
+  backup; the row and its panel; the record written through the orchestrator.
+- **Live — GO** (2026-11-30, no model). `mcp_a_changed_tool_is_held_and_the_rest_work_live`:
+  a Python fixture approved at v1, restarted at v2 with `read`'s description changed
+  and `copy` added — `write` and `copy` registered, `read` held as "description
+  changed", all three after the confirmation, v2's text kept. **Control red** from a
+  worktree of `main`: "the tool catalog has changed — reconfirm it in the settings",
+  nothing registered, nothing named. As a regression, all eight MCP smokes green in one
+  run (`google/gemma-4-31b-it` through the gateway, Node v26.13.1, `server-filesystem`
+  included).
+- **Docs.** The research's §9 (new); spec §9.6, §12.3; architecture §3, §8; install.md
+  §4.2 (the catalog note, and the stderr and per-server notes from stages 1–2);
+  CHANGELOG (Changed, Data); the roadmap; docs/lessons.md §3. Unit tests 5211 green,
+  327 `#[ignore]` on Linux. The i18n gate caught "All {n} of its tools" — a count
+  before a plural — reworded to "(tools: {n})".
+
+### Post-M9: MCP — a window shows a held tool's old and new text before it is confirmed (done)
+- **Why.** Stage 3b of [docs/research/mcp-2026.md](../research/mcp-2026.md) (§9, F4-A,
+  decided 2026-11-30). After 3a the row named the held tools and how each changed, but
+  their new text was seen only once confirmed — the confirmation of a possibly poisoned
+  description was still made without reading it.
+- **What changed.** `Enter` on a server row with held tools opens
+  `screens/settings/review.rs` over the settings' content: the held tools on the left; on
+  the right the selected one's change, its description as a word diff
+  (`similar::TextDiff::from_words`: removed words struck out in the error colour, added
+  ones underlined in the success colour) and its schema as a line diff of the
+  pretty-printed JSON without `$schema`; with no approved text, the text as it is now.
+  `Enter` confirms, `Esc` keeps them held, `↑↓` a tool, `PageUp`/`PageDown`/`Home` the
+  text; the wheel scrolls under the pointer and a press selects — the mouse never
+  confirms (the model picker's double click does; here the catalog is approved by a
+  key). The keys sit on the bottom border while they fit, otherwise wrap across the
+  window's last rows. The data rides the snapshot (`McpServerSnapshot.review`, built once
+  in `PendingCatalog.review` by `catalog_review`); the confirmation names the catalog's
+  hash (`ConfirmMcpCatalog { server, hash }` — intent and command), the manager refuses
+  one no longer pending, and the window closes when a snapshot carries another. The
+  row's static description, its hints and the help (`PageUp/PageDown`) now say Enter
+  reviews. No sanitizing of the server's text: ratatui drops control characters when it
+  writes a cell.
+- **Tests.** The word diff (an appended sentence one added run, a replaced word struck
+  and added, line breaks kept) and the line diff; the screen (Enter on the row opens the
+  window and nothing is confirmed from the row, Enter in it confirms with the hash and
+  closes, the keys walk and scroll, Esc closes with nothing confirmed, the window closes
+  when the catalog under it changes, the drawn window read back — the appended sentence's
+  cells green and underlined — and a press selecting a tool without confirming); the
+  manager (a confirmation of a catalog no longer pending confirms nothing, and the old
+  text is the approved one); the small-window gate gained the window — whole with its
+  tool and keys, or the placeholder, at every size in both languages.
+- **The pty run** (the real binary, a data root of its own, the Python fixture). Run 1 at
+  v1: the catalog approved, `mcp/srv.json` and the pin written by the app. Run 2 at v2:
+  "… · held: read"; Enter opened the window, `read — description changed`, the appended
+  words read back green and underlined in the terminal (`fg=00cd00 underscore=True`),
+  the unchanged ones default; Esc left it held; Enter, Enter confirmed — "tools: 3", v2's
+  text in the record. **It found a defect every buffer test had passed**: measured on the
+  whole terminal, the window's bottom edge lay on the settings' footer and one-column
+  slivers of the dimmed fields showed at its sides as stray letters (`│r│`, `╯w`); it is
+  now measured on the content area the settings' chrome hands back — with a margin at
+  110×30, the whole content area with the keys wrapped at 52×16 (docs/lessons.md §5). It
+  also caught the status row's description still saying "Enter confirms". As a
+  regression, all eight MCP smokes green in one run (Gemma 4 31B through the gateway,
+  Node v26.13.1).
+- **Docs.** The research's §9.4; spec §9.6; architecture §3, §8; install.md §4.2;
+  CHANGELOG (Added); the roadmap; docs/lessons.md §5. CLAUDE.md reached its 30 000-byte
+  cap: the oldest track line (small windows, 2026-09-30) was dropped, as its rule says.
+  Unit tests 5219 green, 327 `#[ignore]` on Linux.

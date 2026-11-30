@@ -10,7 +10,7 @@ They record what was done, why, what was measured and what was rejected — the 
 behind the code, not its current shape. For the current shape read the reference documents
 named above; for the traps that recur across areas read [lessons.md](../lessons.md).
 
-## Entries (99)
+## Entries (100)
 
 - Post-M9: release engineering — stage 1 (CI pipeline + toolchain pin + license) (done)
 - Post-M9: release engineering — stage 2 (version 0.9.0 + CHANGELOG + showing the version) (done)
@@ -111,6 +111,7 @@ named above; for the traps that recur across areas read [lessons.md](../lessons.
 - Release 0.28.0 (prepared)
 - Release 0.28.1 (prepared)
 - Release 0.28.2 (prepared)
+- Post-M9: the web demo's ALSA pin moved to 0.5 — a superseded build loses its mirrors (done)
 
 ### Post-M9: release engineering — stage 1 (CI pipeline + toolchain pin + license) (done)
 - **The first stage of the "release engineering" track** (design plan
@@ -7385,3 +7386,51 @@ demo's placement and the AUR renderer clean.
     error.
   - Scoop and the Homebrew tap pick a release up within four and six hours; not looked
     at.
+
+### Post-M9: the web demo's ALSA pin moved to 0.5 — a superseded build loses its mirrors (done)
+
+Branch `fix/web-demo-alsa-pin`. The owner asked why 1019 was red: Dependabot's bump of
+`taiki-e/install-action`, which runs `web-demo.yml` because it edits that file.
+
+- **Not the bump.** The run failed twice, seven hours apart (run 46367464001, 06:36Z and
+  the owner's re-run at 13:38Z), in "The 32-bit build" — before the step the bump
+  changes. `build_i686.sh`: *"libasound2t64_1.2.11-1ubuntu0.3_i386.deb is at none of the
+  sources"*. `packaging.yml` on the same pull request installed `cargo-about` with the
+  new action.
+- **Two of the three sources had gone stale together.** Ubuntu replaced
+  `1.2.11-1ubuntu0.3` with `0.5` on 2026-11-26 (Launchpad's publishing record), and
+  kernel.org's and MIT's mirrors answer 404 for `0.3`. They carry what the archive
+  publishes today — as the script's comment said — so the fix of 0.26.0's outage had
+  become Launchpad alone. The last green run, on 2026-11-23, had taken both packages
+  from Launchpad in about a second each, so nothing had shown it.
+- **The third was failing part of the time.** Both CI attempts gave up on Launchpad
+  after 21.3 s, and `curl -s` did not say why. From the droplet, all fifteen downloads
+  of a `0.3` package from Launchpad or its file store succeeded, three of them in
+  22–24 s; in one, where only the file store was asked, the first byte took 21.6 s. Of
+  the first two requests for the `0.5` packages, one took 23.8 s and the other was a
+  **503 from `launchpadlibrarian.net` after 20.9 s**. That fits CI's 21.3 s; CI's own
+  answer was not recorded, so it stays an inference.
+- **The pin is `0.5` now**, for both packages. Its hashes are those of the archive's
+  i386 index (`noble-updates` and `noble-security`): each suite's `InRelease` verified
+  with `gpgv` against Ubuntu's archive keyring, its `Packages.xz` against that file.
+  Both mirrors serve both files with these hashes. `0.5` is a security update, for
+  CVE-2026-90781 (a one-byte overrun) and CVE-2026-96674 (an integer overflow) in
+  alsa-lib, and the demo's machine carries this library.
+- **A source passed over says why**: curl's own error (`-S`), then the status, the URL
+  that gave it — after a redirect, the file store's — and the time; a file that is not
+  the pinned one is called that. The order, the one try and the minute each are
+  unchanged.
+- **Checked on the droplet.** The script's function, run alone: both packages from
+  Launchpad, then both from kernel.org with Launchpad left out; `0.3` from the mirrors
+  (404 on both) and a hash no file has (*"not the pinned file"* on both) exit 1; after
+  a host that does not resolve (curl 6) and one that hangs (curl 28, at 15 s) the file
+  comes from kernel.org; nothing is left behind. The script up to its cargo build, in
+  a root of its own, makes the sysroot from nothing in 5.3 s. shellcheck is clean. The
+  build and the machine are `web-demo.yml`'s, on this pull request.
+- **Left as it is.** The next ALSA update will empty the mirrors again. Keeping the
+  two packages somewhere of our own would end that; it is a decision for the owner,
+  since it means hosting LGPL binaries. And a desk's finished `target/web-demo/sysroot`
+  is kept when the pin moves: delete it to build with the new one (the runners start
+  from nothing).
+- No Rust changed, so the test count is the same and no live run is needed. No
+  CHANGELOG entry: the application is the same.

@@ -341,9 +341,11 @@ pub enum AppCommand {
     /// orchestrator answers with a fresh [`AppEvent::NotesView`].
     EditNote(crate::entities::note::NoteEdit),
     /// Confirm a changed tool catalog for an MCP server (TOFU
-    /// reconfirmation from settings): register the held-back tools
-    /// and persist the new pin. The argument is the server id. See spec §9.6.
-    ConfirmMcpCatalog(String),
+    /// reconfirmation from the settings' review window): register the held-back
+    /// tools and persist the new pin and catalog. `hash` names the catalog the
+    /// window showed; one no longer pending is not confirmed (spec §9.6,
+    /// docs/research/mcp-2026.md §9, S3b).
+    ConfirmMcpCatalog { server: String, hash: String },
     /// Store a secret entered in settings — a cloud provider's API key, the
     /// backup password, or an MCP server's environment value. The orchestrator
     /// encrypts it with the machine key and puts it into `config.api_keys`:
@@ -517,7 +519,7 @@ impl AppCommand {
             | AppCommand::EditNote(_)
             | AppCommand::CancelFollowup(_)
             | AppCommand::TerminalFocus(_)
-            | AppCommand::ConfirmMcpCatalog(_)
+            | AppCommand::ConfirmMcpCatalog { .. }
             | AppCommand::SetSecret { .. }
             | AppCommand::ReconnectMcpServer(_)
             | AppCommand::ImportMcpServers(_)

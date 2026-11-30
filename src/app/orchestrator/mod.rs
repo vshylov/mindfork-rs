@@ -281,7 +281,7 @@ pub async fn run(deps: OrchestratorDeps) {
     let mut orch = Orchestrator {
         evt_tx,
         engines: EngineManager::new(supervisor, status_tx, imp_status_tx, embed_status_tx),
-        mcp: McpManager::new(mcp_evt_tx),
+        mcp: McpManager::new(mcp_evt_tx).with_approved(storage.json().load_mcp_catalogs()),
         imp_cancel: None,
         imp_gen: None,
         imp_done_tx,
@@ -1148,7 +1148,9 @@ impl Orchestrator {
             AppCommand::RequestSelfModelHistory => self.handle_request_self_model_history(),
             AppCommand::RequestNotes => self.handle_request_notes(),
             AppCommand::EditNote(edit) => self.handle_edit_note(edit),
-            AppCommand::ConfirmMcpCatalog(server) => self.handle_confirm_mcp_catalog(server),
+            AppCommand::ConfirmMcpCatalog { server, hash } => {
+                self.handle_confirm_mcp_catalog(server, hash)
+            }
             AppCommand::ReconnectMcpServer(server) => self.handle_reconnect_mcp_server(server),
             AppCommand::SetSecret { key, value } => self.handle_set_secret(key, value),
             AppCommand::ImportMcpServers(path) => self.handle_import_mcp_servers(path),

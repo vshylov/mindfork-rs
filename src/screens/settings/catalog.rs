@@ -4,6 +4,7 @@
 
 use super::helpers::*;
 use super::*;
+use crate::features::tools::mcp::{HeldTool, ToolChange};
 use crate::shared::config::WebProvider;
 use crate::shared::secrets::SearchSlot;
 
@@ -32,6 +33,7 @@ impl SettingsScreen {
             search: None,
             choice: None,
             picker: None,
+            review: None,
             catalogues: Vec::new(),
             asked: Vec::new(),
             statuses: ServerStatuses {
@@ -137,6 +139,7 @@ impl SettingsScreen {
     /// catalog + server statuses; empty until servers come up/while MCP is off).
     pub fn set_mcp(&mut self, mcp: crate::features::tools::mcp::McpSnapshot) {
         self.mcp = mcp;
+        self.keep_review_current();
     }
 
     /// Updates which secrets are stored on this machine (from the `Settings`
@@ -1433,11 +1436,24 @@ impl SettingsScreen {
                             }
                             ServerStatus::Disconnected(reason) => reason.clone(),
                         };
+                        let named = srv.pending_catalog && names_held(&srv.held);
+                        let status = if named {
+                            // The server works and some of its tools wait: say which.
+                            let names: Vec<&str> =
+                                srv.held.iter().map(|h| h.name.as_str()).collect();
+                            status
+                                + &loc.tf(
+                                    "ui.settings.mcp.held_suffix",
+                                    &[("tools", &names.join(", "))],
+                                )
+                        } else {
+                            status
+                        };
                         let mut r = row(FieldId::TMcpServer(idx), &srv.id, FieldKind::Text(status))
                             .describe(loc.t("ui.settings.desc.mcp_server"));
                         if srv.pending_catalog {
                             r.warn = true;
-                            r.hint = Some(loc.t("ui.settings.mcp.confirm_hint"));
+                            held_review(&mut r, &srv.held, loc);
                         } else if srv.status == ServerStatus::Ready
                             && srv.tool_count > 0
                             && self.enabled_mcp_tools(&srv.id) == 0
@@ -2415,4 +2431,42 @@ impl SettingsScreen {
             self.config.engine.mode.cloud_provider()
         }
     }
+}
+
+/// Whether the held tools can be named one by one — they were compared with an
+/// approved catalog. Without one, every tool is held and gets a count instead.
+fn names_held(held: &[HeldTool]) -> bool {
+    held.iter().any(|h| h.change != ToolChange::NoRecord)
+}
+
+/// A server row whose catalog changed since the person approved it: what its hint
+/// and panel say (docs/research/mcp-2026.md §9, S3a). Its status already names the held
+/// tools; the panel says how each one changed and that the server's other tools still
+/// work. A server approved before its catalog was kept has nothing to compare with —
+/// every tool is held — and gets a count, not a wall of names.
+fn held_review(r: &mut FieldRow, held: &[HeldTool], loc: &'static Locale) {
+    if !names_held(held) {
+        r.hint = Some(loc.t("ui.settings.mcp.confirm_hint"));
+        if !held.is_empty() {
+            r.description = Some(loc.tf(
+                "ui.settings.desc.mcp_held_no_record",
+                &[("n", &held.len().to_string())],
+            ));
+        }
+        return;
+    }
+    r.hint = Some(loc.t("ui.settings.mcp.held_hint"));
+    let items: Vec<String> = held
+        .iter()
+        .map(|h| {
+            let how = match h.change {
+                ToolChange::Description => "ui.settings.mcp.change.description",
+                ToolChange::Arguments => "ui.settings.mcp.change.arguments",
+                ToolChange::DescriptionAndArguments => "ui.settings.mcp.change.both",
+                ToolChange::NoRecord => "ui.settings.mcp.change.no_record",
+            };
+            format!("{} ({})", h.name, loc.t(how))
+        })
+        .collect();
+    r.description = Some(loc.tf("ui.settings.desc.mcp_held", &[("tools", &items.join("; "))]));
 }

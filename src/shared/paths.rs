@@ -463,6 +463,13 @@ impl Paths {
         self.root.join("workspace")
     }
 
+    /// The MCP servers' approved tool catalogs (`mcp/<server>.json`): the text the
+    /// person confirmed, kept so a changed catalog can be compared with it tool by
+    /// tool (docs/research/mcp-2026.md §9, F1). Packed by `features::backup`.
+    pub fn mcp_dir(&self) -> PathBuf {
+        self.root.join("mcp")
+    }
+
     /// Files stored with chats (`files/<chat-id>/`): what `python_exec` saved to
     /// `/w/out`, kept for the user (docs/history/sandbox-file-exchange.md, spec §9.7). User data
     /// that cannot be recomputed, so `features::backup` packs it.

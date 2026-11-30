@@ -508,10 +508,12 @@ impl Orchestrator {
         self.emit_server_status();
     }
 
-    /// (Re-)raises MCP servers from `config.mcp`: previous ones are killed, enabled
-    /// ones are spawned anew; their tools arrive via `Ready` events (see
-    /// [`super::mcp::McpManager`]). The registry is rebuilt right away — wrappers from the previous
-    /// generation (dead connections) leave it immediately.
+    /// (Re-)raises MCP servers from `config.mcp`, **per server**: one whose launch is
+    /// unchanged keeps running, one whose launch changed is restarted, removed and
+    /// switched-off ones are stopped, new ones started (docs/research/mcp-2026.md §8,
+    /// [`super::mcp::McpManager::apply`]); tools of started ones arrive via `Ready`
+    /// events. The registry is rebuilt right away — wrappers of stopped servers (dead
+    /// connections) leave it immediately.
     pub(super) fn apply_mcp_settings(&mut self) {
         let loc = self.ui_locale();
         self.mcp.apply(&self.config.mcp, &self.config.api_keys, loc);

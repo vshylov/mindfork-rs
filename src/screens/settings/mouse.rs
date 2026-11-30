@@ -32,6 +32,9 @@ impl SettingsScreen {
     /// in a field places its cursor, a drag selects; outside an open popup a
     /// press does nothing — `Esc` closes it, as ever.
     pub fn handle_mouse(&mut self, mouse: MouseEvent, unit: SelectUnit) -> Option<SettingsIntent> {
+        if self.review.is_some() {
+            return self.review_mouse(mouse);
+        }
         if self.search.is_some() {
             return self.search_mouse(mouse, unit);
         }
