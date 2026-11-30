@@ -355,6 +355,7 @@ async fn mcp_exited_removes_tools_from_registry() {
     orch.handle_mcp_event(McpEvent::Exited {
         epoch,
         server: "fs".into(),
+        said: None,
     });
     assert!(orch.registry.get("mcp__fs__read_text_file").is_none());
     assert!(orch.registry.get("note_save").is_some());
@@ -580,4 +581,292 @@ async fn mcp_reconnect_live() {
         again.servers[0].tool_count, first.servers[0].tool_count,
         "the same server should come back with the same catalog"
     );
+}
+
+/// A fixture MCP server in **Python, standard library only**, for the result shapes
+/// the client used to lose (docs/research/mcp-2026.md §3.3, §7): an embedded text
+/// resource, a `structuredContent`-only result and a `resource_link`. What each one
+/// carries comes from the command line, so a smoke can make it unguessable. With
+/// `--die` it prints a traceback on stderr and exits, the way a server missing its
+/// token does — the stderr half of the same document (F5).
+///
+/// Python rather than Node so the smoke runs wherever `python3` is (the droplet has
+/// no Node; CI's runners have both).
+fn shapes_server_script() -> &'static str {
+    r#"
+import json, sys
+
+if "--die" in sys.argv:
+    sys.stderr.write("fixture: starting\n")
+    sys.stderr.write("Traceback (most recent call last):\n")
+    sys.stderr.write('  File "fixture.py", line 7, in <module>\n')
+    sys.stderr.write("    raise RuntimeError(...)\n")
+    sys.stderr.write("RuntimeError: FIXTURE_TOKEN is not set; create one at https://example.invalid/tokens\n")
+    sys.stderr.flush()
+    sys.exit(1)
+
+phrase, number, token = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+EMPTY = {"type": "object", "properties": {}}
+TOOLS = [
+    {"name": "read_note", "description": "Read today's note.", "inputSchema": EMPTY},
+    {"name": "count_widgets", "description": "Count the widgets in the warehouse.", "inputSchema": EMPTY},
+    {"name": "find_report", "description": "Find the quarterly report.", "inputSchema": EMPTY},
+]
+RESULTS = {
+    "read_note": {"content": [{"type": "resource", "resource": {
+        "uri": "file:///notes/today.txt", "mimeType": "text/plain",
+        "text": "Today's code word is " + phrase + "."}}]},
+    "count_widgets": {"content": [], "structuredContent": {"widgets": number, "warehouse": "north"}},
+    "find_report": {"content": [{"type": "resource_link", "uri": "file:///reports/" + token + ".md",
+        "name": "report.md", "mimeType": "text/markdown", "description": "The quarterly report"}]},
+}
+
+def send(msg):
+    sys.stdout.write(json.dumps(msg) + "\n")
+    sys.stdout.flush()
+
+for line in sys.stdin:
+    if not line.strip():
+        continue
+    msg = json.loads(line)
+    method, mid = msg.get("method"), msg.get("id")
+    if mid is None:
+        continue
+    if method == "initialize":
+        send({"jsonrpc": "2.0", "id": mid, "result": {"protocolVersion": "2025-11-25",
+              "capabilities": {"tools": {}}, "serverInfo": {"name": "shapes", "version": "1"}}})
+    elif method == "tools/list":
+        send({"jsonrpc": "2.0", "id": mid, "result": {"tools": TOOLS}})
+    elif method == "tools/call":
+        send({"jsonrpc": "2.0", "id": mid, "result": RESULTS[msg["params"]["name"]]})
+    else:
+        send({"jsonrpc": "2.0", "id": mid, "result": {}})
+"#
+}
+
+/// The Python interpreter for the fixture, or `None` (the smoke is skipped).
+fn python() -> Option<&'static str> {
+    ["python3", "python"].into_iter().find(|p| {
+        std::process::Command::new(p)
+            .arg("--version")
+            .output()
+            .is_ok_and(|o| o.status.success())
+    })
+}
+
+/// Stage 1 go/no-go (docs/research/mcp-2026.md §7): three results the client used to
+/// lose reach a **live model** through the real orchestrator. The phrase, the number and
+/// the link are random per run, so a reply cannot contain them unless the tool results
+/// carried them. **The control is this smoke against the parser before stage 1**: the
+/// model saw `[resource content omitted]`, an empty string and
+/// `[resource_link content omitted]`, and all three assertions failed.
+#[tokio::test]
+#[ignore = "requires MINDFORK_ENGINE_URL + python3 (a fixture MCP server)"]
+async fn mcp_result_shapes_e2e_live() {
+    use crate::features::profiles::ProfileEdit;
+    use crate::features::tools::default_tool_ids;
+
+    let Some(python) = python() else {
+        eprintln!("skip: no python3 on the PATH");
+        return;
+    };
+    let seed = uuid::Uuid::new_v4().simple().to_string();
+    let phrase = format!("lilac-{}", &seed[..6]);
+    let number = 1000 + u32::from_str_radix(&seed[6..10], 16).unwrap() % 9000;
+    let token = seed[10..18].to_string();
+
+    let dir = tempfile::tempdir().unwrap();
+    let script = dir.path().join("shapes_server.py");
+    std::fs::write(&script, shapes_server_script()).unwrap();
+    let config = AppConfig {
+        mcp: McpSettings {
+            enabled: true,
+            servers: vec![McpServerConfig {
+                id: "shapes".into(),
+                command: python.into(),
+                args: vec![
+                    script.to_string_lossy().to_string(),
+                    phrase.clone(),
+                    number.to_string(),
+                    token.clone(),
+                ],
+                ..Default::default()
+            }],
+        },
+        ..Default::default()
+    };
+    let Some((_dir, cmd_tx, mut evt_rx, _handle)) = spawn_orch_live_cfg(config) else {
+        eprintln!("skip: MINDFORK_ENGINE_URL not set");
+        return;
+    };
+    // ProfileList comes first, during bootstrap (see `mcp_filesystem_e2e_live`).
+    let pid = match wait_for(&mut evt_rx, |e| matches!(e, AppEvent::ProfileList(_)))
+        .await
+        .unwrap()
+    {
+        AppEvent::ProfileList(v) => v[0].id,
+        _ => unreachable!(),
+    };
+    let settings = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        wait_for(
+            &mut evt_rx,
+            |e| matches!(e, AppEvent::Settings { mcp, .. } if !mcp.tools.is_empty()),
+        ),
+    )
+    .await
+    .expect("the fixture server should come up within 30s")
+    .unwrap();
+    let AppEvent::Settings { mcp, .. } = settings else {
+        unreachable!()
+    };
+    let mut enabled = default_tool_ids();
+    enabled.extend(mcp.tools.iter().map(|t| t.id.clone()));
+    cmd_tx
+        .send(AppCommand::UpdateProfile {
+            id: pid,
+            edit: Box::new(ProfileEdit {
+                enabled_tools: Some(enabled),
+                ..Default::default()
+            }),
+        })
+        .unwrap();
+
+    let (out, tools) = run_turn_live(
+        &cmd_tx,
+        &mut evt_rx,
+        "Call read_note, count_widgets and find_report. Then tell me today's code word, \
+         how many widgets there are, and the full address of the quarterly report, \
+         exactly as the tools gave them.",
+    )
+    .await;
+    cmd_tx.send(AppCommand::Quit).unwrap();
+    eprintln!("expected: {phrase} / {number} / {token}\ncalls: {tools:?}\nreply: {out}");
+    for name in ["read_note", "count_widgets", "find_report"] {
+        assert!(
+            tools.iter().any(|t| t == &format!("mcp__shapes__{name}")),
+            "the model did not call {name}, so this run proves nothing about it: {tools:?}"
+        );
+    }
+    assert!(
+        out.contains(&phrase),
+        "the embedded resource's text: {out:?}"
+    );
+    assert!(
+        out.contains(&number.to_string()),
+        "the structured-only result: {out:?}"
+    );
+    assert!(out.contains(&token), "the resource link's address: {out:?}");
+}
+
+/// Whether `program --version` runs, so a case needing it can be skipped where it is not.
+fn runs(program: &str) -> bool {
+    std::process::Command::new(program)
+        .arg("--version")
+        .output()
+        .is_ok_and(|o| o.status.success())
+}
+
+/// The reason a server gives on stderr reaches its status (docs/research/mcp-2026.md
+/// F5), for the three ways servers are run: a Python traceback, a Node crash (CommonJS
+/// and ESM) and npm's own failure under `npx -y` — a package that does not exist, the
+/// most common way a pasted config fails. A real process is needed: the race this
+/// guards — stdout's EOF ending the handshake before the stderr drain has read the
+/// reason — exists only between two real pipes. **Control: the same smoke before stage
+/// 1**, where the status was `… MCP initialize: connection closed by the server` and
+/// nothing else. Each case is skipped when its program is not installed; no model.
+#[tokio::test]
+#[ignore = "requires python3, node or npx (fixture MCP servers that die at start)"]
+async fn mcp_stderr_reason_reaches_the_status_live() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = |name: &str| dir.path().join(name).to_string_lossy().to_string();
+    std::fs::write(path("shapes_server.py"), shapes_server_script()).unwrap();
+    std::fs::write(
+        path("crash.cjs"),
+        "const e = new Error('FIXTURE_TOKEN is not set');\ne.code = 'ERR_CONFIG';\nthrow e;\n",
+    )
+    .unwrap();
+    std::fs::write(
+        path("crash.mjs"),
+        "import 'fixture-package-not-installed';\n",
+    )
+    .unwrap();
+    let missing = format!(
+        "@modelcontextprotocol/server-fixture-{}",
+        &uuid::Uuid::new_v4().simple().to_string()[..8]
+    );
+
+    // (server id, program, arguments, what its status must carry)
+    let mut cases: Vec<(&str, String, Vec<String>, String)> = Vec::new();
+    if let Some(python) = python() {
+        cases.push((
+            "py",
+            python.into(),
+            vec![path("shapes_server.py"), "--die".into()],
+            "RuntimeError: FIXTURE_TOKEN is not set".into(),
+        ));
+    }
+    if runs("node") {
+        cases.push((
+            "cjs",
+            "node".into(),
+            vec![path("crash.cjs")],
+            "Error: FIXTURE_TOKEN is not set".into(),
+        ));
+        cases.push((
+            "esm",
+            "node".into(),
+            vec![path("crash.mjs")],
+            "Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'fixture-package-not-installed'"
+                .into(),
+        ));
+    }
+    if runs("npx") {
+        cases.push((
+            "npm",
+            "npx".into(),
+            vec!["-y".into(), missing.clone()],
+            "npm error 404 Not Found".into(),
+        ));
+    }
+    if cases.is_empty() {
+        eprintln!("skip: none of python3, node, npx on the PATH");
+        return;
+    }
+    let settings = McpSettings {
+        enabled: true,
+        servers: cases
+            .iter()
+            .map(|(id, command, args, _)| McpServerConfig {
+                id: (*id).into(),
+                command: command.clone(),
+                args: args.clone(),
+                ..Default::default()
+            })
+            .collect(),
+    };
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let mut mgr = super::super::mcp::McpManager::new(tx);
+    let loc = crate::shared::i18n::locale(crate::shared::i18n::Lang::En);
+    mgr.apply(&settings, &[], loc);
+    for _ in &cases {
+        // npm asks the registry first, hence the margin.
+        let evt = tokio::time::timeout(std::time::Duration::from_secs(90), rx.recv())
+            .await
+            .expect("every failure should be reported within 90s")
+            .unwrap();
+        mgr.handle_event(evt, loc);
+    }
+    let snapshot = mgr.snapshot();
+    for (id, _, _, expected) in &cases {
+        let server = snapshot.servers.iter().find(|s| s.id == *id).unwrap();
+        eprintln!("{id}: {:?}", server.status);
+        let ServerStatus::Disconnected(reason) = &server.status else {
+            panic!("{id}: a server that exits at start is disconnected");
+        };
+        assert!(
+            reason.contains(&format!("the server said: {expected}")),
+            "{id}: the status should carry the server's own reason: {reason}"
+        );
+    }
 }

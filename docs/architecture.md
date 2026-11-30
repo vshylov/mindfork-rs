@@ -1143,7 +1143,9 @@ src/
    ├─ mcp.rs               minimal MCP client (stdio, tools-only, 2025-11-25 revision):
    │                       McpConnection (transport, testable over a duplex) + McpClient
    │                       (subprocess: kill/exited monitor, Job Object kill-on-close,
-   │                       .bat/.cmd forbidden). See spec §9.6, ADR 0007
+   │                       .bat/.cmd forbidden) + parse_call_result (what the model reads
+   │                       of a result) + StderrTail (a server's last stderr lines, the
+   │                       cause line picked out). See spec §9.6, ADR 0007
    ├─ oklab.rs             colour arithmetic for the themes: the WCAG contrast
    │                       ratio, sRGB↔OKLab (out of gamut the chroma gives way
    │                       and the lightness holds), `fit` — a colour moved along
@@ -3467,6 +3469,9 @@ Implementation notes:
   `McpManager` (`app/orchestrator/mcp.rs`, mirroring `EngineManager`):
   background spawn tasks send `Ready`/`Failed`/`Exited` events, epoch-guarded,
   into the loop's internal channel `run`; a restart budget (3 crashes/5 min);
+  each spawn gets a `StderrTail` from its task, so a failed start or an exit is
+  reported with the line the server died with (`Failed.reason`, `Exited.said`)
+  and the tail goes to the log at `warn` (docs/research/mcp-2026.md F5);
   TOFU catalog pinning (sha256 of names+descriptions+schemas; a change →
   tools are held back until confirmed in settings, the pin is
   `config.mcp.servers[].pinned_catalog`, written by the orchestrator). The

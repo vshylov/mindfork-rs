@@ -10,7 +10,7 @@ why, what was measured and what was rejected — the reasoning behind the code, 
 its current shape. For the current shape read the reference documents named above;
 for the traps that recur across areas read [lessons.md](../lessons.md).
 
-## Entries (107)
+## Entries (108)
 
 - Post-M9: new tools — files, fetch_url, calculator, date/time (done)
 - Post-M9: conversation control tools (followup / rewrite) (done)
@@ -119,6 +119,7 @@ for the traps that recur across areas read [lessons.md](../lessons.md).
 - Post-M9: a word found nowhere no longer empties a search; two-letter words are searched (done)
 - Post-M9: the branches told to the tools, and a reader (done)
 - Post-M9: a search of the parked branches — `branch_search` (done)
+- Post-M9: MCP — the result shapes the client lost, and why a server stopped (done)
 
 ### Post-M9: new tools — files, fetch_url, calculator, date/time (done)
 - **Four new tools** (`features/tools/`), all following the existing `Tool`/
@@ -6947,3 +6948,74 @@ line and switches nothing.
   pages made from it; the roadmap (half built); docs/lessons.md §4. The settings'
   pictures were regenerated: the profile has one more row. Unit tests 5090 green,
   328 `#[ignore]`.
+
+### Post-M9: MCP — the result shapes the client lost, and why a server stopped (done)
+- **Why.** The owner asked how MCP support could be improved. Revision 2026-07-28
+  removed the `initialize` handshake the client is built on, so the first question was
+  whether it still talks to current servers; the second, what the model loses today.
+  Research and forks: [docs/research/mcp-2026.md](../research/mcp-2026.md); **user's
+  decision, 2026-11-29: all five forks with the recommendations.**
+- **The probe** (2026-11-29). The droplet has no Node, and downloading the runtime was
+  refused in auto mode, so the reference **Python** SDK (`mcp` 2.3.0, dual-era) ran a
+  fixture with one tool per result shape, driven by a raw replay of our wire and by the
+  real `McpClient` from a temporary test. Over stdio both reference SDKs still serve our
+  2025-11-25 handshake by default (Python picks the era from the first message; the
+  TypeScript SDK's modern-only `legacy: 'reject'` exists on its HTTP handler only), and
+  a 2025-era connection is sieved to that version's shapes — no compatibility repair
+  due. Lost on the way to the model: an embedded resource (`[resource content
+  omitted]`), a resource link (`[resource_link content omitted]`), a
+  `structuredContent`-only result (`""`), an unserved `elicitation/create` (our `-32601
+  method not found`, echoed by the server as the call's error — "no such tool"), and a
+  server's stderr reason, drained at `debug` below the log's `info`, so neither the
+  status nor the log had it.
+- **What changed** (`shared/mcp.rs`). `parse_call_result`: a text resource is its text
+  under `[resource <uri>]`, a binary one a line with URI, type and size; a link is a
+  sentence naming it and saying its content is not included; `structuredContent` is
+  compact JSON when no text block carries it (F3 — the SDK's typed return already
+  sends both). `-32601` now names the method and why, and says a retry will not help.
+  `StderrTail`: 40 lines per spawn, created by the manager's task so a failed spawn or
+  handshake still has it; after a failure the task waits ≤ 1 s for the drain to reach
+  EOF (stdout's EOF can come first), `stderr_cause` picks the line — npm's failure after
+  `npm error code`, else the last exception header, else the last line that is not a
+  frame, a caret, `Node.js v…`, npm's log pointer or a brace — and the failed start and
+  the exhausted budget end their status with "— the server said: …"
+  (`ui.err.mcp.server_said`), the tail logged at `warn`. Two latent drain defects
+  fixed with it: the log's byte clip panicked inside a multi-byte character, and
+  `lines()` ended at the first invalid UTF-8 — either way the unread pipe would fill
+  and block the server.
+- **Changed by measurement.** The agreed bracketed link line passed on Gemma 4 31B and
+  failed on Gemini 3.5 Flash, which answered `report.md <file:`. Directly against the
+  gateway, two questions × 4: the bracketed form 0/8 on Gemini (any scheme), a plain
+  sentence or the block's JSON 8/8 on both; the `[resource <uri>]` header 6/6 on both.
+  The sentence shipped; the table is in the research's F2, the trap in
+  docs/lessons.md §9.
+- **Tests.** The probe's recorded replies through the parser (a text and a binary
+  resource, a malformed one, a link with and without its fields, structured-only, both,
+  a null), the `-32601` message, the clip on a two-byte letter at byte 200, the cause
+  picker on a Python traceback, a dotted exception, Node's CommonJS and ESM crashes,
+  npm's 404 and its offline failure, a usage line and noise only (the Node and npm
+  tails captured from Node v26.13.1 and npm 11.20.0 once the owner had installed Node;
+  Node 26 ends the last stack line with `{`, npm 11 reports an unreachable registry as
+  `npm error FetchError: …` with a stack inside the block — the picker read all six
+  right as written), the tail's bound,
+  a failed launch settling at once, and the exhausted budget carrying the reason.
+- **Live — GO** (2026-11-29), through the gateway. `mcp_result_shapes_e2e_live`: a
+  Python standard-library fixture embedded in the test returns a phrase, a number and
+  a link token, random per run; `google/gemma-4-31b-it` 3 of 3, `google/gemini-3.5-flash`
+  3 of 3 after the form change. `mcp_stderr_reason_reaches_the_status_live` (no model),
+  a table through the real manager: a Python traceback ("… the server said:
+  RuntimeError: FIXTURE_TOKEN is not set; …"), a Node crash in CommonJS and in ESM, and
+  `npx -y` for a package that does not exist ("npm error 404 Not Found - GET …") — each
+  case skipped where its program is not installed; all four green.
+  `stored_env_secret_reaches_the_child_process_live` (Node) green after the change to
+  `spawn`. With the owner's go-ahead for the two packages: the reference
+  `server-everything` 2.4.0 (TypeScript SDK v2) took our 2025-11-25 handshake, and the
+  real client read its resource references (text and binary), links, structured content
+  and image as stage 1 renders them — it offers no elicitation tool to a client that
+  declares none; `mcp_filesystem_e2e_live`, `gemma_reads_file_via_mcp_filesystem_server`
+  (Gemma 4 31B) and `mcp_reconnect_live` on `server-filesystem` 2.4.1 green. **Control red**, both, on the parser before the change: the model wrote
+  "Today's code word: [resource content omitted]" and an empty widget count; the status
+  had only "connection closed by the server".
+- **Docs.** The research (new); spec §9.6; architecture §3 and §8; CHANGELOG; the
+  roadmap's MCP item, now ranked by the research's §6; docs/lessons.md §9. Unit tests
+  5190 green, 325 `#[ignore]` on Linux (two new smokes).

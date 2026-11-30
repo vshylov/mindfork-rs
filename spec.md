@@ -1179,7 +1179,16 @@ A server's tools become full-fledged `Tool`s in the registry (the `McpTool` wrap
   self-written mini-client `shared/mcp.rs` (newline-delimited JSON-RPC 2.0,
   `initialize` → `tools/list` with pagination → `tools/call`; replying to `ping`,
   `-32601` to other server-initiated requests, `notifications/cancelled` on timeout/
-  cancellation, skipping garbage stdout lines).
+  cancellation, skipping garbage stdout lines). Revision 2026-07-28 removed the
+  handshake, but over stdio both reference SDKs still serve it by default — measured
+  2026-11-29 ([docs/research/mcp-2026.md](docs/research/mcp-2026.md) §3.2); the
+  2026 protocol becomes the client's with an HTTP transport.
+- **Requests from the server** the client does not serve (elicitation, sampling,
+  roots) get `-32601` with a message naming the method and why — "mindfork does not
+  support `elicitation/create`: this client cannot ask the user for input, and
+  calling the tool again will not change that". The model reads it: a server whose
+  tool needed the answer reports our message as the call's error (measured; the old
+  `method not found` read as "no such tool").
 - **Configuration** — the "Plugins" section of the settings screen, or the `mcp`
   section in `settings.json` by hand (the two are the same data; decision point R6 was
   revisited once the host had proved itself — see docs/history/mcp-server-editor.md):
@@ -1287,10 +1296,26 @@ A server's tools become full-fledged `Tool`s in the registry (the `McpTool` wrap
   sends the server `notifications/cancelled`); the agentic loop additionally wraps
   every tool's `invoke` call in a `select!` with the cancellation token. The result
   is clipped (`max_result_chars`); `isError:true` → the error text is returned to
-  the model as the result. Non-text result blocks (image/audio/resource) become a
-  text placeholder.
+  the model as the result. What the model reads of the other blocks
+  (`shared::mcp::parse_call_result`, docs/research/mcp-2026.md F1–F3): an image is
+  shown (§9.10); an **embedded text resource** is its text under a
+  `[resource <uri>]` line, a binary one a line naming its URI, type and size and
+  saying the content is not included; a **resource link** is a sentence — "A link to
+  the resource report.md at file:///… (text/markdown) — The quarterly report. Its
+  content is not included." (a bracketed form hid the address from Gemini 3.5 Flash,
+  0 of 8); **`structuredContent`** is sent as compact JSON only when no text block
+  carries it, since a server is asked to put its serialization in one; audio stays a
+  placeholder.
+- **Why a server stopped**: its last 40 stderr lines are kept (`StderrTail`); a
+  failed start and an exhausted restart budget end their status with the line that
+  explains it — "… connection closed by the server — the server said: RuntimeError:
+  GITHUB_TOKEN is not set" — picked past stack frames, Node's version line and npm's
+  log pointer (npm's own failure is the line after `npm error code`), and the tail
+  is logged at `warn`. A healthy server's stderr stays at `debug`. A crash that is
+  restarted only logs it.
 - **Groundwork**: an HTTP transport, resources/prompts,
-  `notifications/tools/list_changed`, deferred schemas — see docs/roadmap.md.
+  `notifications/tools/list_changed`, deferred schemas — see docs/roadmap.md and the
+  ranked stages in docs/research/mcp-2026.md §6.
 
 ### 9.7. Chat file attachments (`/file attach`)
 

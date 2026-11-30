@@ -14,6 +14,23 @@ split by subsystem.
 
 ## [Unreleased]
 
+### Fixed
+
+- **What an MCP tool returns reaches the model whole.** A file's contents returned as an
+  embedded resource, a link to a resource, and a result given only as structured data
+  used to arrive as `[resource content omitted]`, `[resource_link content omitted]` or
+  nothing at all, so the model answered with the placeholders. It now gets the text
+  under its address, the link's address and name, and the data as JSON.
+- **A tool that asks for your input says why it cannot.** When an MCP server asked
+  mindfork a question in the middle of a call, the model was told "method not found"
+  and took the tool for missing; the error now says mindfork cannot ask you for input
+  there and that calling again will not help.
+- **An MCP server that fails to start says why.** Its row in the Plugins settings used
+  to read "connection closed by the server"; it now ends with the line the server
+  printed as it died — a missing token, a package that does not exist — and the last
+  lines it printed go to the log. A server printing non-UTF-8 or long non-Latin lines
+  on stderr can no longer stall.
+
 ## [0.28.2] — 2026-11-25
 
 **A backup keeps every file's time to the second.** A restore dated each file from the

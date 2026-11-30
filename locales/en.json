@@ -1779,6 +1779,7 @@
   "ui.err.mcp.server_ctx": "MCP server {id}",
   "ui.err.mcp.tools_list_ctx": "MCP server {id}: tools/list",
   "ui.err.mcp.empty_catalog": "MCP server {id}: empty tool catalog",
+  "ui.err.mcp.server_said": "{reason} — the server said: {said}",
   "mcp.import.done": "Servers imported: {n} · skipped: {skipped} · secrets stored: {secrets}",
   "mcp.import.err.read": "could not read the file {path}",
   "mcp.import.err.bad_json": "the file is not valid JSON",
