@@ -2146,7 +2146,7 @@ dependencies = [
 
 [[package]]
 name = "mindfork"
-version = "0.28.2"
+version = "0.29.0"
 dependencies = [
  "aes 0.9.3",
  "ansi-to-tui",

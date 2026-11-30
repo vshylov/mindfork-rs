@@ -14,10 +14,19 @@ split by subsystem.
 
 ## [Unreleased]
 
+## [0.29.0] — 2026-11-30
+
+**MCP servers: you see what changed in a tool before you approve it, and an edit
+restarts one server.** When an update changes a tool, only that tool is held, and a
+window shows what changed in its text before you confirm. Editing one server no longer
+restarts the others. What a tool returns reaches the model whole, and a server that
+fails to start says why. Nothing is migrated, and going back to 0.28.2 needs no backup
+restored.
+
 ### Added
 
 - **A changed MCP tool is shown before you approve it.** Enter on a server whose tools
-  are held opens a window with each tool's old and new text side by side — added words
+  are held opens a window with the changes marked in each tool's text — added words
   underlined, removed ones struck out, its arguments line by line — and Enter there
   confirms; until now a changed catalog could only be approved without seeing it.
 
@@ -32,12 +41,6 @@ split by subsystem.
   you switch it on, where its description is shown. A change of the schema's dialect
   identifier alone no longer counts as a change.
 
-### Data
-
-- **The approved MCP catalogs are kept in `mcp/`** in the data directory, one file per
-  server, and backups include them. Nothing existing is migrated; a server confirmed
-  before this keeps its old check until its catalog is next seen unchanged.
-
 ### Fixed
 
 - **Editing one MCP server leaves the others running.** Any change in the Plugins
@@ -46,7 +49,6 @@ split by subsystem.
   seconds was cut off. Now only the server whose launch changed is restarted; a new
   call timeout or result limit takes effect without a restart at all, and a server that
   is down stays down until you reconnect or edit it.
-
 - **What an MCP tool returns reaches the model whole.** A file's contents returned as an
   embedded resource, a link to a resource, and a result given only as structured data
   used to arrive as `[resource content omitted]`, `[resource_link content omitted]` or
@@ -61,6 +63,27 @@ split by subsystem.
   printed as it died — a missing token, a package that does not exist — and the last
   lines it printed go to the log. A server printing non-UTF-8 or long non-Latin lines
   on stderr can no longer stall.
+
+### Data
+
+- **The approved MCP catalogs are kept in `mcp/`** in the data directory, one file per
+  server, and backups include them. Nothing existing is migrated: the settings stay at
+  schema 7 and the chats at 9. A server approved before this version keeps its old
+  check until its catalog is next seen unchanged, and its text is recorded then. If the
+  catalog has changed by then, all of the server's tools are held, and the window shows
+  their text as it is now.
+- **Going back to 0.28.2 needs no backup restored.** This was checked with the published
+  0.28.2 and this version, taking turns on one data folder. 0.28.2 does not read `mcp/`
+  and checks a server's whole catalog, as it always did. It takes a catalog this
+  version approved, added tools included, and holds all of a server's tools when one of
+  them has changed and you have not confirmed it.
+- **A change confirmed in 0.28.2 is held once more by this version**, because 0.28.2
+  does not update the text kept in `mcp/`. The window shows that change; confirm it
+  there.
+- **Backups restore in both directions**, with no warning. 0.28.2 restores a backup made
+  by this version with its `mcp/`. A backup made by 0.28.2 has no `mcp/`, so restoring
+  one with this version removes the folder — the copy made before the restore keeps it
+  — and the servers are recorded again as above.
 
 ## [0.28.2] — 2026-11-25
 
@@ -4547,7 +4570,8 @@ history is in the [docs/journal/](docs/journal/) log).
   (notes/RAG/self-model, sqlite-vec, per-profile isolation). Schema format is
   v1; schema versioning and migrations are formalized in later releases.
 
-[Unreleased]: https://github.com/vshylov/mindfork-rs/compare/v0.28.2...HEAD
+[Unreleased]: https://github.com/vshylov/mindfork-rs/compare/v0.29.0...HEAD
+[0.29.0]: https://github.com/vshylov/mindfork-rs/compare/v0.28.2...v0.29.0
 [0.28.2]: https://github.com/vshylov/mindfork-rs/compare/v0.28.1...v0.28.2
 [0.28.1]: https://github.com/vshylov/mindfork-rs/compare/v0.28.0...v0.28.1
 [0.28.0]: https://github.com/vshylov/mindfork-rs/compare/v0.27.0...v0.28.0

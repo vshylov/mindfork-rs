@@ -5241,7 +5241,7 @@ Principles:
   installed (`Defaults::for_binary`: the install root's `.crates2.json` lists it
   and no `data/` is beside it yet), which gets the `system` folder. **Backups**
   (`features/backup.rs`): a zip with configurable compression (the `TOP_DIRS`
-  chats/dictionaries/locales/themes/files/workspace/stories + data.db/profiles/settings/personal
+  chats/dictionaries/locales/themes/files/workspace/mcp/stories + data.db/profiles/settings/personal
   + `*.bak` + `fs_root` if it's inside the root — one constant for both packing
   and the restore's clearing, so the two cannot drift; `story-logs/` is in neither half,
   and the manifest records the newest story's schema; an archive the app names itself

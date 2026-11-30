@@ -2,11 +2,11 @@
 # Generated from PRIVACY.md by tools/site_legal_pages.py - do not edit.
 title = "Privacy policy"
 description = "What mindfork keeps on your machine, what leaves it and only on which setting of yours, and what reaches its author — which is nothing."
-updated = "2026-11-19"
+updated = "2026-11-30"
 template = "doc.html"
 +++
 
-Effective **2026-11-19**. It covers three things that are easy to confuse: the
+Effective **2026-11-30**. It covers three things that are easy to confuse: the
 **mindfork application**, the website **mindfork.io**, and the project's
 presence on **GitHub**. They have very different answers, so they are kept
 apart below.
@@ -67,6 +67,7 @@ machine. On Windows the profile's own permissions do that.
 | Files kept with a chat — what the Python sandbox saved (charts, tables, workbooks), and files you attached with `/file attach` whose original is kept: binaries, and the PDF, DOCX or HTML beside its extracted text | `files/<chat-id>/` | **yes** — your files, and what the code made of them |
 | Stories written with the story tools (experimental, off by default) — each story's canon, every version of its chapters, and your answers to its questions | `stories/<chat-id>/<story-id>.db` (SQLite) | **yes** |
 | Every model call a story's run made — the request and the reply — kept for replay | `story-logs/<chat-id>/<story-id>.db` (SQLite) | **yes** — not in backups |
+| Your MCP servers' tool lists as you approved them — each tool's name, description and arguments, kept to show what a server changed | `mcp/<server>.json` | no |
 | Backups | `backups/`, or the location you choose | yes — see §7 |
 | Diagnostics | `logs/` | no — see §6 |
 | The Python sandbox runtime | `sandbox/` | no |
@@ -404,8 +405,9 @@ not this policy. Tokens you store for a server are passed to it as environment
 variables — and the server process also inherits the rest of the environment
 mindfork was started with, including any API keys exported in that shell. MCP is
 a double opt-in: a master switch plus per-profile approval,
-both off by default, and a server that changes its tool set after you approved it
-has to be approved again.
+both off by default. A tool whose description or arguments a server changes after
+you approved them is held until you confirm the change; a tool it adds stays off
+in your profiles until you switch it on.
 
 ### 3.7 The Python sandbox's one-time setup
 
@@ -620,9 +622,11 @@ recorded is identifiers, counts, statuses, timings, model names, endpoint URLs,
 error strings, and the paths and names of files you added to the knowledge base
 or attached to a chat. Two things can carry third-party text into a log: the
 error body a provider returned when a request failed, and lines an MCP server you
-connected printed outside its protocol (its error output as well, if you raise
-the level). At the default level, the URLs the web tools fetched are not logged;
-they appear if you raise the level with `MINDFORK_LOG`.
+connected printed outside its protocol. When such a server fails to start or exits
+on its own, that includes the last lines of its error output (40 at most); the rest
+of its error output is logged only if you raise the level. What those lines hold is
+up to the server. At the default level, the URLs the web tools fetched are not
+logged; they appear if you raise the level with `MINDFORK_LOG`.
 
 Log files are **not pruned**: they accumulate until you delete them. They are
 excluded from backups.
@@ -645,13 +649,14 @@ holds the value at all. Keys are sent only to the service they belong to.
 **Backups** contain settings, profiles, your personal dictionary, a copy of
 `data.db`, the whole `chats/` directory — that is, your conversations — the
 files kept with chats (`files/`), the copies of project files the assistant
-edited (`workspace/`), the stories (`stories/`), your dictionaries and locale
-overrides, the `.bak` copies of all of these, and the file tools' folder when it
-lies inside the data folder. They exclude logs, the stories' call logs
-(`story-logs/`) and previous backups. A backup can be encrypted with a password
-(AES-256); note that even then the archive's manifest, entry names, sizes and
-modification dates remain readable without it. Where you put a backup, and who
-can read it, is your decision — an unencrypted backup is a copy of everything.
+edited (`workspace/`), the stories (`stories/`), the tool lists you approved for
+your MCP servers (`mcp/`), your dictionaries and locale overrides, the `.bak`
+copies of all of these, and the file tools' folder when it lies inside the data
+folder. They exclude logs, the stories' call logs (`story-logs/`) and previous
+backups. A backup can be encrypted with a password (AES-256); note that even
+then the archive's manifest, entry names, sizes and modification dates remain
+readable without it. Where you put a backup, and who can read it, is your
+decision — an unencrypted backup is a copy of everything.
 
 ## 8. Files the app can write outside its own folder
 
