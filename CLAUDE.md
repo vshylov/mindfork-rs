@@ -192,8 +192,8 @@ rented instead of hosted — `python tools/e2e_hf.py run`, see
 
 ## Status (2026-11-30, version 0.28.2)
 
-The **M0–M9** plan is done, plus extensive post-M9 work — **5196 unit tests
-green, 333 `#[ignore]`** (live smokes + real-clipboard round trips + the
+The **M0–M9** plan is done, plus extensive post-M9 work — **5211 unit tests
+green, 334 `#[ignore]`** (live smokes + real-clipboard round trips + the
 screenshot-dump and demo-reel regenerators).
 
 **This list is pointers, not summaries.** One line per track, newest first: what
@@ -205,10 +205,11 @@ loaded in full at the start of every session and is capped at 30 000 bytes by
 being recent is dropped, not shortened.
 
 <!-- cyrillic-ok:start -->
-- **MCP against revision 2026-07-28 — stages 1–2** (2026-11-30): over stdio the SDKs
+- **MCP against revision 2026-07-28 — stages 1–3a** (2026-11-30): over stdio the SDKs
   still serve our handshake; embedded resources, links and structured-only results
   reach the model, a server's stderr reason its status; an edit restarts only the
-  server it changed. Live **GO** ([docs/research/mcp-2026.md](docs/research/mcp-2026.md)).
+  server it changed; a changed catalog holds only the tools that changed, named.
+  Live **GO** ([docs/research/mcp-2026.md](docs/research/mcp-2026.md)).
 - **Where the feed stands — track complete** (2026-11-19, three stages): every route
   says where (`FeedLanding`, in place of a search hit's focus or the bottom) — a
   variant switch shows its message without moving the feed, a `chat://` reference

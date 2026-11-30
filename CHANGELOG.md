@@ -14,6 +14,23 @@ split by subsystem.
 
 ## [Unreleased]
 
+### Changed
+
+- **An MCP server update holds only the tools it changed, and says which.** When a
+  server's tool catalog changed after an update, all of its tools stopped until you
+  confirmed the new catalog — blind, with nothing saying what had changed. Now a tool
+  whose description or arguments changed is held until you confirm, the server's row
+  names it and the panel says how it changed, and the server's other tools keep
+  working. A tool the update only adds is not held: it stays off in your profiles until
+  you switch it on, where its description is shown. A change of the schema's dialect
+  identifier alone no longer counts as a change.
+
+### Data
+
+- **The approved MCP catalogs are kept in `mcp/`** in the data directory, one file per
+  server, and backups include them. Nothing existing is migrated; a server confirmed
+  before this keeps its old check until its catalog is next seen unchanged.
+
 ### Fixed
 
 - **Editing one MCP server leaves the others running.** Any change in the Plugins

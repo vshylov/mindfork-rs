@@ -10,7 +10,7 @@ why, what was measured and what was rejected — the reasoning behind the code, 
 its current shape. For the current shape read the reference documents named above;
 for the traps that recur across areas read [lessons.md](../lessons.md).
 
-## Entries (109)
+## Entries (110)
 
 - Post-M9: new tools — files, fetch_url, calculator, date/time (done)
 - Post-M9: conversation control tools (followup / rewrite) (done)
@@ -121,6 +121,7 @@ for the traps that recur across areas read [lessons.md](../lessons.md).
 - Post-M9: a search of the parked branches — `branch_search` (done)
 - Post-M9: MCP — the result shapes the client lost, and why a server stopped (done)
 - Post-M9: MCP — an edit restarts only the server it changed (done)
+- Post-M9: MCP — a changed catalog holds only the tools that changed, and names them (done)
 
 ### Post-M9: new tools — files, fetch_url, calculator, date/time (done)
 - **Four new tools** (`features/tools/`), all following the existing `Tool`/
@@ -7057,3 +7058,48 @@ line and switches nothing.
   Node v26.13.1, `server-filesystem` included.
 - **Docs.** The research's §8 (new); spec §9.6; architecture §8; CHANGELOG; the roadmap;
   docs/lessons.md §2. Unit tests 5196 green, 326 `#[ignore]` on Linux.
+
+### Post-M9: MCP — a changed catalog holds only the tools that changed, and names them (done)
+- **Why.** Stage 3a of [docs/research/mcp-2026.md](../research/mcp-2026.md) (§9). The
+  TOFU pin was one hash over the whole catalog: any change held every tool of the
+  server, and the confirmation was blind — the held tools were registered nowhere, so
+  even the profile's description panel had nothing to show. **Measured** on ten
+  releases of `server-filesystem`, each `tools/list` taken over our handshake: the
+  whole server held five times in four months, once for the `$schema` dialect key
+  alone (all 14 tools, an SDK upgrade), once for two added tools. **User's decision,
+  2026-11-30: F1-B, F2-A, F3, F4-A in two stages** — this is the first.
+- **What changed.** The approved catalog's text is kept in `mcp/<server>.json`
+  (`Paths::mcp_dir`, `JsonStore::{load,save}_mcp_catalog`; `McpToolInfo` is serde;
+  backups pack `mcp/`), seeded into `McpManager` at startup (`with_approved`) and
+  written by the orchestrator from `McpEventOutcome::record`, as the pin is.
+  `features::tools::mcp::diff_catalog` compares by name — description and input
+  schema, the schema without its top-level `$schema` — into added, removed and held
+  (`ToolChange`: description, arguments, both, no record). On `Ready`: no pin → the
+  first approval; nothing held → registered, the pin and record refreshed whenever the
+  catalog differs from them at all; something held → the rest registered (`Ready`),
+  the held in `PendingCatalog.held`, `Disconnected` only when nothing is left. No
+  record → the whole pin decides (a match records in silence, a mismatch holds all as
+  uncomparable). `confirm` registers everything and returns the hash and the catalog.
+  The settings row: "… · held: a, b", the hint "changed tools held — Enter: confirm",
+  the panel each tool with how it changed; with no record, a count. The whole pin
+  keeps its formula, so an older build's check survives a downgrade; no schema step.
+- **Tests.** The diff (the same catalog, added and removed, description, arguments,
+  both, the dialect alone — and the legacy hash still seeing it —, no record); the
+  manager (a changed tool held while the rest work, the confirmation, additions and
+  removals passing with the pin and record refreshed, the dialect passing and moving
+  the pin, an old pin upgraded on a match, everything held on a mismatch, a seeded
+  record compared with); the storage round trip with a broken file skipped; `mcp/` in a
+  backup; the row and its panel; the record written through the orchestrator.
+- **Live — GO** (2026-11-30, no model). `mcp_a_changed_tool_is_held_and_the_rest_work_live`:
+  a Python fixture approved at v1, restarted at v2 with `read`'s description changed
+  and `copy` added — `write` and `copy` registered, `read` held as "description
+  changed", all three after the confirmation, v2's text kept. **Control red** from a
+  worktree of `main`: "the tool catalog has changed — reconfirm it in the settings",
+  nothing registered, nothing named. As a regression, all eight MCP smokes green in one
+  run (`google/gemma-4-31b-it` through the gateway, Node v26.13.1, `server-filesystem`
+  included).
+- **Docs.** The research's §9 (new); spec §9.6, §12.3; architecture §3, §8; install.md
+  §4.2 (the catalog note, and the stderr and per-server notes from stages 1–2);
+  CHANGELOG (Changed, Data); the roadmap; docs/lessons.md §3. Unit tests 5211 green,
+  327 `#[ignore]` on Linux. The i18n gate caught "All {n} of its tools" — a count
+  before a plural — reworded to "(tools: {n})".

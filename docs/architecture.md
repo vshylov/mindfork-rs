@@ -593,7 +593,8 @@ src/
 │  │  │                     rather than next to AppCommand: `screens` produces it and may
 │  │  │                     not import `app` (same reason as RagProgress). See spec §9.8
 │  │  ├─ mcp.rs             McpTool: wrapper for an MCP server tool (id mcp__srv__tool,
-│  │  │                     clip/timeout/cancel) + McpSnapshot/catalog_hash (TOFU)
+│  │  │                     clip/timeout/cancel) + McpSnapshot/catalog_hash (TOFU) +
+│  │  │                     diff_catalog (a catalog against the approved one, tool by tool)
 │  │  ├─ present.rs         call presentation for the feed (ToolPresentation): highlighted
 │  │  │                     code / python console / compact header instead of raw JSON.
 │  │  │                     `ArgDetail` picks the presentation: Compact (a collapsed card,
@@ -3477,9 +3478,15 @@ Implementation notes:
   epoch and budget and only `retune`d (the wrappers rebuilt from the kept connection
   and catalog when the timeout or limit changed), a changed one replaced, and the
   TOFU pins are left out of every comparison (`without_pins`) (§8 there);
-  TOFU catalog pinning (sha256 of names+descriptions+schemas; a change →
-  tools are held back until confirmed in settings, the pin is
-  `config.mcp.servers[].pinned_catalog`, written by the orchestrator). The
+  TOFU catalog pinning, tool by tool (docs/research/mcp-2026.md §9): the whole
+  pin (sha256 of names+descriptions+schemas, `config.mcp.servers[].pinned_catalog`)
+  and the approved catalog's text (`mcp/<server>.json`, `JsonStore::{load,save}_mcp_catalog`,
+  seeded into the manager at startup — `McpManager::with_approved`) are written by
+  the orchestrator from `McpEventOutcome::{pin,record}`; on `Ready`,
+  `features::tools::mcp::diff_catalog` holds only the existing tools whose text
+  changed (`PendingCatalog.held`, shown by the settings row), added and removed ones
+  pass, `$schema` is left out of the comparison, and no record falls back to the
+  whole pin). The
   child's environment is resolved by the manager (`resolve_env`, the
   `EngineManager` precedent — decryption lives here, the spawn layer sees
   plaintext): a **stored secret** (ADR 0008, `mcp-<server>-<VAR>`) wins, the OS
