@@ -63,6 +63,7 @@ pub(crate) static HELP_SECTION: HelpSection = HelpSection {
         ("/", "ui.help.set_search"),
         ("Ctrl+Z / Ctrl+Y", "ui.help.set_undo"),
         ("Ctrl+R", "ui.help.set_refresh_models"),
+        ("PageUp/PageDown", "ui.help.set_review_scroll"),
         ("Ctrl+N", "ui.help.set_new"),
         ("Ctrl+D", "ui.help.set_delete"),
     ],
@@ -91,9 +92,10 @@ pub enum SettingsIntent {
     },
     /// Delete a profile.
     DeleteProfile(Uuid),
-    /// Confirm a changed MCP-server tool catalog (TOFU,
-    /// Enter on a server row marked "catalog changed"). See spec §9.6.
-    ConfirmMcpCatalog(String),
+    /// Confirm a changed MCP-server tool catalog (TOFU): `Enter` in the review
+    /// window a server row with held tools opens. `hash` names the catalog the
+    /// window showed. See spec §9.6, docs/research/mcp-2026.md §9 (S3b).
+    ConfirmMcpCatalog { server: String, hash: String },
     /// Reconnect an MCP server (Enter on a server row that has nothing to
     /// confirm). The only way back for a server that exhausted its restart
     /// budget: a settings edit no longer helps, since an identical config is
@@ -1080,6 +1082,9 @@ pub struct SettingsScreen {
     /// The model picker (Enter on a model row); `None` — closed. See
     /// [`picker`] and docs/research/model-picker.md.
     picker: Option<picker::PickerState>,
+    /// The review of an MCP server's held tools (Enter on its row); `None` —
+    /// closed. See [`review`] and docs/research/mcp-2026.md §9 (S3b).
+    review: Option<review::ReviewState>,
     /// What each slot's catalogue last answered, kept for this visit to the
     /// screen (N6): re-opening the picker asks nothing, `Ctrl+R` inside it does.
     ///
@@ -1157,6 +1162,7 @@ mod helpers;
 mod mouse;
 mod picker;
 mod render;
+mod review;
 mod search;
 mod spec;
 

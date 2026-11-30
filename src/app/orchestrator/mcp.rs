@@ -24,7 +24,8 @@ use tokio_util::sync::CancellationToken;
 use crate::app::events::{AppEvent, ServerStatus};
 use crate::features::tools::Tool;
 use crate::features::tools::mcp::{
-    CatalogDiff, HeldTool, McpServerSnapshot, McpSnapshot, McpTool, catalog_hash, diff_catalog,
+    CatalogDiff, CatalogReview, HeldTool, McpServerSnapshot, McpSnapshot, McpTool, catalog_hash,
+    catalog_review, diff_catalog,
 };
 use crate::features::tools::meta::ToolInfo;
 use crate::shared::config::{McpServerConfig, McpSettings};
@@ -112,6 +113,8 @@ struct PendingCatalog {
     tools: Vec<McpToolInfo>,
     hash: String,
     held: Vec<HeldTool>,
+    /// The held tools' old and new text, built once for the review window.
+    review: CatalogReview,
 }
 
 /// Outcome of the manager processing an event — what the orchestrator should do.
@@ -423,11 +426,13 @@ impl McpManager {
                 } else {
                     slot.register(&server, conn.clone(), &usable);
                 }
+                let review = catalog_review(&hash, &diff.held, record.map(Vec::as_slice), &tools);
                 slot.pending = Some(PendingCatalog {
                     conn,
                     tools,
                     hash,
                     held: diff.held,
+                    review,
                 });
                 McpEventOutcome {
                     catalog_changed: !usable.is_empty(),
@@ -504,10 +509,21 @@ impl McpManager {
     /// Confirms a server's changed catalog (a TOFU reconfirmation from
     /// settings): registers every tool of it, the held ones included, and returns
     /// the new hash and catalog — the orchestrator persists them (`config.mcp`,
-    /// `mcp/<server>.json`) and rebuilds the registry. `None` — nothing to confirm
-    /// (no pending catalog).
-    pub(super) fn confirm(&mut self, server: &str) -> Option<(String, Vec<McpToolInfo>)> {
+    /// `mcp/<server>.json`) and rebuilds the registry. `reviewed` — the hash of the
+    /// catalog the review window showed. `None` — nothing to confirm (no pending
+    /// catalog, or not the one reviewed).
+    pub(super) fn confirm(
+        &mut self,
+        server: &str,
+        reviewed: &str,
+    ) -> Option<(String, Vec<McpToolInfo>)> {
         let slot = self.slots.get_mut(server)?;
+        // Only the catalog the person read: one that came back changed again while
+        // the review was open is a new question, not this answer.
+        if slot.pending.as_ref()?.hash != reviewed {
+            tracing::warn!(%server, "MCP: a confirmation of a catalog no longer pending — ignored");
+            return None;
+        }
         let pending = slot.pending.take()?;
         slot.cfg.pinned_catalog = Some(pending.hash.clone());
         slot.register(server, pending.conn, &pending.tools);
@@ -591,6 +607,7 @@ impl McpManager {
                     .as_ref()
                     .map(|p| p.held.clone())
                     .unwrap_or_default(),
+                review: s.pending.as_ref().map(|p| p.review.clone()),
             })
             .collect();
         servers.sort_by(|a, b| a.id.cmp(&b.id));
@@ -840,8 +857,8 @@ impl super::Orchestrator {
     /// Confirmation of a server's changed catalog (a TOFU reconfirmation from
     /// settings, `AppCommand::ConfirmMcpCatalog`): the manager registers the
     /// held tools, the new pin is persisted, the registry is rebuilt.
-    pub(super) fn handle_confirm_mcp_catalog(&mut self, server: String) {
-        let Some((hash, tools)) = self.mcp.confirm(&server) else {
+    pub(super) fn handle_confirm_mcp_catalog(&mut self, server: String, reviewed: String) {
+        let Some((hash, tools)) = self.mcp.confirm(&server, &reviewed) else {
             return; // nothing to confirm (a stale intent)
         };
         self.persist_mcp_pin(&server, hash);
@@ -1336,7 +1353,8 @@ mod tests {
 
         // User confirmation: the tools are registered, the new hash
         // is returned for persisting.
-        let (hash, tools) = m.confirm("fs").expect("a pending catalog");
+        let reviewed = pending_hash(&m, "fs");
+        let (hash, tools) = m.confirm("fs", &reviewed).expect("a pending catalog");
         assert_eq!(hash.len(), 64);
         assert_eq!(
             tools.len(),
@@ -1348,7 +1366,7 @@ mod tests {
         assert_eq!(snap.servers[0].tool_count, 1);
         assert!(!snap.servers[0].pending_catalog);
         // A repeated confirmation — nothing to confirm.
-        assert!(m.confirm("fs").is_none());
+        assert!(m.confirm("fs", &reviewed).is_none());
     }
 
     #[tokio::test]
@@ -1740,7 +1758,8 @@ mod tests {
             described("read", "Read, reworded."),
             described("write", "Write."),
         ]);
-        let (hash, tools) = m.confirm("fs").expect("a pending catalog");
+        let reviewed = pending_hash(&m, "fs");
+        let (hash, tools) = m.confirm("fs", &reviewed).expect("a pending catalog");
         assert_eq!(hash, catalog_hash(&tools));
         assert_eq!(tools[0].description, "Read, reworded.");
         assert_eq!(m.snapshot().servers[0].tool_count, 2);
@@ -1868,5 +1887,53 @@ mod tests {
             }],
             "compared with the record, not counted as uncomparable"
         );
+    }
+
+    /// The hash of the catalog a server's review window would show.
+    fn pending_hash(m: &McpManager, server: &str) -> String {
+        m.snapshot()
+            .servers
+            .iter()
+            .find(|s| s.id == server)
+            .and_then(|s| s.review.clone())
+            .expect("a catalog under review")
+            .hash
+    }
+
+    /// A confirmation names the catalog the window showed; one that came back
+    /// changed again while it was open is not confirmed by it (S3b).
+    #[tokio::test]
+    async fn a_confirmation_of_a_catalog_no_longer_pending_confirms_nothing() {
+        let (mut m, _) = approved_then(vec![
+            described("read", "Reworded once."),
+            described("write", "Write."),
+        ]);
+        let read_first = pending_hash(&m, "fs");
+        m.handle_event(
+            ready_evt(
+                &m,
+                vec![
+                    described("read", "Reworded twice."),
+                    described("write", "Write."),
+                ],
+            ),
+            ru(),
+        );
+        assert!(
+            m.confirm("fs", &read_first).is_none(),
+            "not the catalog on screen"
+        );
+        assert!(m.snapshot().servers[0].pending_catalog, "still held");
+        let review = m.snapshot().servers[0].review.clone().unwrap();
+        assert_eq!(review.tools[0].after.description, "Reworded twice.");
+        assert_eq!(
+            review.tools[0]
+                .before
+                .as_ref()
+                .map(|b| b.description.as_str()),
+            Some("Read."),
+            "the old text is the approved one"
+        );
+        assert!(m.confirm("fs", &review.hash).is_some());
     }
 }

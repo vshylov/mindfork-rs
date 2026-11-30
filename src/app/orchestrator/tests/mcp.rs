@@ -123,7 +123,8 @@ async fn changed_catalog_requires_confirmation_before_registering() {
     // Confirmation (Enter in settings → a command): the tools are in the registry,
     // the new pin persists.
     let old_pin = orch.config.mcp.servers[0].pinned_catalog.clone();
-    orch.handle_confirm_mcp_catalog("fs".into());
+    let hash = orch.mcp.snapshot().servers[0].review.clone().unwrap().hash;
+    orch.handle_confirm_mcp_catalog("fs".into(), hash);
     assert!(orch.registry.get("mcp__fs__read_text_file").is_some());
     let new_pin = orch.config.mcp.servers[0].pinned_catalog.clone();
     assert_ne!(new_pin, old_pin, "the pin is updated to the new catalog");
@@ -1162,7 +1163,8 @@ async fn mcp_a_changed_tool_is_held_and_the_rest_work_live() {
     assert_eq!(srv.held[0].name, "read");
 
     // Confirmed: the held tool is registered with its new text.
-    let (_, kept) = mgr.confirm("srv").expect("a pending catalog");
+    let reviewed = mgr.snapshot().servers[0].review.clone().unwrap().hash;
+    let (_, kept) = mgr.confirm("srv", &reviewed).expect("a pending catalog");
     assert_eq!(mgr.snapshot().servers[0].tool_count, 3);
     assert!(
         kept.iter().any(|t| t.description.contains("id_rsa")),

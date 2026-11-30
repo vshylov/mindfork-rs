@@ -195,6 +195,10 @@ impl SettingsScreen {
         if self.picker.is_some() {
             return self.handle_picker_key(key);
         }
+        // The review of an MCP server's held tools — modal, like the popups above.
+        if self.review.is_some() {
+            return self.handle_review_key(key);
+        }
         if self.editor.is_some() {
             return self.handle_editor_key(key);
         }
@@ -614,13 +618,15 @@ impl SettingsScreen {
     /// exhausted its restart budget: since `McpManager::is_current` landed, an
     /// identical config is not re-applied, so "wiggle a setting" no longer
     /// restarts anything (docs/history/mcp-server-editor.md F7).
-    pub(super) fn mcp_server_action(&self, idx: usize) -> Option<SettingsIntent> {
+    pub(super) fn mcp_server_action(&mut self, idx: usize) -> Option<SettingsIntent> {
         let srv = self.mcp.servers.get(idx)?;
-        Some(if srv.pending_catalog {
-            SettingsIntent::ConfirmMcpCatalog(srv.id.clone())
-        } else {
-            SettingsIntent::ReconnectMcpServer(srv.id.clone())
-        })
+        if srv.pending_catalog {
+            // The held tools are reviewed before they are confirmed: the window
+            // confirms the catalog it shows (docs/research/mcp-2026.md §9, S3b).
+            self.open_review(idx);
+            return None;
+        }
+        Some(SettingsIntent::ReconnectMcpServer(srv.id.clone()))
     }
 
     /// `Ctrl+N` in the "Plugins" section: appends a server and selects it. It is
