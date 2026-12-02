@@ -205,7 +205,7 @@ pub const COMPONENTS: &[(&str, &str, &str)] = &[
     ("reqwest", "0.13.5", "MIT OR Apache-2.0"),
     ("rodio", "0.23.0", "MIT OR Apache-2.0"),
     ("rusqlite", "0.41.1", "MIT"),
-    ("scraper", "0.27.0", "ISC"),
+    ("scraper", "0.29.0", "ISC"),
     ("serde", "1.0.229", "MIT OR Apache-2.0"),
     ("serde_json", "1.0.154", "MIT OR Apache-2.0"),
     ("sha1", "0.11.0", "MIT OR Apache-2.0"),
