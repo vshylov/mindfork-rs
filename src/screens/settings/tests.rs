@@ -1335,6 +1335,38 @@ fn interface_has_the_search_in_parked_branches_toggle() {
     assert!(!desc.is_empty());
 }
 
+/// *Search in tool results* sits beside it, for the same reason an app's
+/// setting: off until switched on — a note the assistant reads in every chat
+/// would otherwise bring up every chat — and described (spec §11.2.1).
+#[test]
+fn interface_has_the_search_in_tool_results_toggle() {
+    let mut s = screen();
+    let rows = s.interface_fields();
+    let at = |id| rows.iter().position(|r| r.id == id);
+    let row = &rows[at(FieldId::ISearchToolResults).expect("the row is in the Interface section")];
+    assert!(
+        matches!(row.kind, FieldKind::Toggle(false)),
+        "off by default"
+    );
+    assert_eq!(
+        at(FieldId::ISearchToolResults),
+        at(FieldId::ISearchBranches).map(|i| i + 1),
+        "the two settings of the person's search stand together"
+    );
+    match s.toggle_field(FieldId::ISearchToolResults) {
+        Some(SettingsIntent::SaveConfig(c)) => {
+            assert!(c.interface.search_tool_results);
+            assert!(
+                !c.interface.search_parked_branches,
+                "the other one is left alone"
+            );
+        }
+        other => panic!("expected SaveConfig, got {other:?}"),
+    }
+    let desc = field_desc(&s, FieldId::ISearchToolResults).expect("the toggle is described");
+    assert!(!desc.is_empty());
+}
+
 /// The token counter's two notes are toggles of their own (spec §11.3,
 /// §11.6): on by default, and each one turned off leaves the other alone.
 #[test]

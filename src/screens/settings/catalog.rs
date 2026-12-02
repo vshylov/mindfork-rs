@@ -2019,6 +2019,12 @@ impl SettingsScreen {
                 )
                 .describe(loc.t("ui.settings.desc.search_branches")),
                 row(
+                    FieldId::ISearchToolResults,
+                    loc.t("ui.settings.field.search_tool_results"),
+                    FieldKind::Toggle(i.search_tool_results),
+                )
+                .describe(loc.t("ui.settings.desc.search_tool_results")),
+                row(
                     FieldId::IAutoTitle,
                     loc.t("ui.settings.field.auto_title"),
                     FieldKind::Choice(auto_title_label(i.auto_title, loc)),
