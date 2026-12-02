@@ -1001,3 +1001,127 @@ fn a_hit_is_opened_by_where_its_message_stands_now() {
         "by time: variant 2"
     );
 }
+
+// ---- search in tool results (spec §11.2.1) ----
+
+/// A chat where the assistant read a note — `q`, a round that calls
+/// `note_read`, the tool's result naming the coffee, a reply that does not —
+/// and returns the chat and the round's id. With `parked`, the reply is then
+/// regenerated away, so the round and its result sit in a parked tail.
+fn chat_that_read_a_note(orch: &mut Orchestrator, title: &str, parked: bool) -> (Uuid, Uuid) {
+    use crate::entities::message::ToolCallRecord;
+    let mut chat = Chat::from_profile(&Profile::new("P", "sys"), title);
+    chat.push_message(Message::user("что я пью по утрам?"));
+    let mut round = Message::assistant("");
+    round.tool_calls = vec![ToolCallRecord {
+        id: "c1".into(),
+        name: "note_read".into(),
+        arguments: serde_json::json!({"id": 7}),
+        result: Some("любимый кофе — иргачеф".into()),
+        thought_signature: None,
+        images: 0,
+        subagent: None,
+    }];
+    let round_id = round.id;
+    chat.push_message(round);
+    let mut result = Message::new(MessageRole::Tool, "любимый кофе — иргачеф");
+    result.tool_call_id = Some("c1".into());
+    result.tool_name = Some("note_read".into());
+    chat.push_message(result);
+    chat.push_message(Message::assistant("Вы пьёте эфиопский кофе."));
+    if parked {
+        assert!(chat.park_tail(1, ParkCause::Regenerate, chrono::Utc::now()));
+    }
+    orch.storage.json().save_chat(&chat).unwrap();
+    orch.index_saved_chat(&chat);
+    let id = chat.id;
+    orch.chats.push(chat);
+    (id, round_id)
+}
+
+/// The note the assistant read in one chat does not bring that chat up: by
+/// default the person's search finds what was said — the list's filter, the
+/// results screen and its count alike. Switched on, the read is a hit, shown
+/// with the tool's words and opened at the round that called the tool, which
+/// is what the feed draws it in.
+#[test]
+fn a_note_the_assistant_read_is_found_only_when_the_person_asks_for_it() {
+    let (_d, mut orch, mut rx) = bare_orch_rx();
+    let (read, round) = chat_that_read_a_note(&mut orch, "Прочитал", false);
+    let (said, said_ids) = indexed_chat(&mut orch, "Сказал", &["иргачеф по утрам"]);
+    assert!(!orch.config.interface.search_tool_results, "off by default");
+
+    let (groups, total) = message_search(&mut orch, &mut rx, "иргачеф");
+    assert_eq!(total, 1);
+    assert_eq!(groups.len(), 1, "{groups:?}");
+    assert_eq!(groups[0].chat_id, said);
+    assert_eq!(groups[0].hits[0].message_id, said_ids[0]);
+    assert_eq!(list_filter(&orch, &mut rx, "иргачеф"), vec![said]);
+
+    orch.config.interface.search_tool_results = true;
+    let (groups, total) = message_search(&mut orch, &mut rx, "иргачеф");
+    assert_eq!(total, 2);
+    let group = groups
+        .iter()
+        .find(|g| g.chat_id == read)
+        .expect("the chat that read the note is found");
+    assert_eq!(group.hits.len(), 1);
+    let hit = &group.hits[0];
+    assert_eq!(hit.message_id, round, "opened at the round that called");
+    assert_eq!(hit.role, "tool", "named for what it is");
+    assert!(hit.snippet.text.contains("иргачеф"), "{:?}", hit.snippet);
+    let mut listed = list_filter(&orch, &mut rx, "иргачеф");
+    listed.sort();
+    let mut both = vec![read, said];
+    both.sort();
+    assert_eq!(listed, both);
+}
+
+/// `Enter` in the list on the chat that read the note: off, the list did not
+/// keep it, and an open lands at the tail; on, at the round that called the
+/// tool — where the feed draws the result — rather than at the tail a jump
+/// to the result's own id fell through to.
+#[test]
+fn the_lists_enter_opens_a_tool_match_at_the_calling_round() {
+    let (_d, mut orch, mut rx) = bare_orch_rx();
+    let (read, round) = chat_that_read_a_note(&mut orch, "Прочитал", false);
+    let (other, _) = indexed_chat(&mut orch, "Другой", &["ничего"]);
+
+    orch.handle_open_chat_at_first_match(read, "иргачеф");
+    let (id, focus, _) = opened(&mut rx);
+    assert_eq!((id, focus), (read, None), "off: the tail");
+
+    orch.config.interface.search_tool_results = true;
+    orch.handle_switch(other);
+    while rx.try_recv().is_ok() {}
+    orch.handle_open_chat_at_first_match(read, "иргачеф");
+    let (id, focus, _) = opened(&mut rx);
+    assert_eq!(id, read);
+    let focus = focus.expect("a jump");
+    assert_eq!((focus.message, focus.query.as_str()), (round, "иргачеф"));
+}
+
+/// The parked tails follow the same rule: with *Search in parked branches* on,
+/// a note read in a regenerated-away reply is still no match until tool
+/// results are searched too.
+#[test]
+fn a_parked_tool_result_follows_the_same_setting() {
+    let (_d, mut orch, mut rx) = bare_orch_rx();
+    orch.config.interface.search_parked_branches = true;
+    let (read, round) = chat_that_read_a_note(&mut orch, "Отозвал", true);
+
+    let (groups, total) = message_search(&mut orch, &mut rx, "иргачеф");
+    assert!(groups.is_empty() && total == 0, "{groups:?}");
+    assert!(list_filter(&orch, &mut rx, "иргачеф").is_empty());
+
+    orch.config.interface.search_tool_results = true;
+    let (groups, total) = message_search(&mut orch, &mut rx, "иргачеф");
+    assert_eq!(total, 1);
+    let branch = groups
+        .iter()
+        .find(|g| g.branch.is_some())
+        .expect("a branch group");
+    assert_eq!(branch.parent, Some(read));
+    assert_eq!(branch.hits[0].message_id, round);
+    assert_eq!(list_filter(&orch, &mut rx, "иргачеф"), vec![read]);
+}

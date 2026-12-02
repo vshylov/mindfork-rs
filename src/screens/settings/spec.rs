@@ -101,6 +101,9 @@ pub(super) fn field_spec(id: FieldId) -> Option<FieldSpec> {
         ISearchBranches => {
             toggle(|c| c.interface.search_parked_branches = !c.interface.search_parked_branches)
         }
+        ISearchToolResults => {
+            toggle(|c| c.interface.search_tool_results = !c.interface.search_tool_results)
+        }
         SmProtocol => {
             toggle(|c| c.self_model.maintenance_protocol = !c.self_model.maintenance_protocol)
         }

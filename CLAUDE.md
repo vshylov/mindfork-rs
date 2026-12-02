@@ -190,9 +190,9 @@ Backend selection: `MINDFORK_ENGINE_URL` (external, any OpenAI server) OR
 rented instead of hosted — `python tools/e2e_hf.py run`, see
 `docs/history/remote-e2e-hf.md`.
 
-## Status (2026-11-30, version 0.29.0)
+## Status (2026-12-02, version 0.29.0)
 
-The **M0–M9** plan is done, plus extensive post-M9 work — **5219 unit tests
+The **M0–M9** plan is done, plus extensive post-M9 work — **5225 unit tests
 green, 334 `#[ignore]`** (live smokes + real-clipboard round trips + the
 screenshot-dump and demo-reel regenerators).
 
@@ -205,6 +205,10 @@ loaded in full at the start of every session and is capped at 30 000 bytes by
 being recent is dropped, not shortened.
 
 <!-- cyrillic-ok:start -->
+- **The person's search leaves tool results out** (2026-12-02): what a tool returned
+  (role `tool` — a note read in every chat) is found only with *Search in tool
+  results* on (off by default), opened at the calling round; the assistant's searches
+  unchanged ([docs/journal/ui-screens.md](docs/journal/ui-screens.md), spec §11.2.1).
 - **MCP against revision 2026-07-28 — stages 1–3b** (2026-11-30): over stdio the SDKs
   still serve our handshake; embedded resources, links and structured-only results
   reach the model, a server's stderr reason its status; an edit restarts only the

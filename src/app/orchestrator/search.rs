@@ -35,7 +35,9 @@ use crate::entities::message::{Message, MessageRole};
 use crate::features::chat_search::{self, BranchTag, SearchGroup, SearchHit};
 use crate::features::chat_search_sort::SortMode;
 use crate::shared::storage::Storage;
-use crate::shared::storage::cache::{IndexScope, IndexedMessage, MessageHit};
+use crate::shared::storage::cache::{
+    IndexScope, IndexedMessage, MessageHit, TOOL_ROLE, ToolResults,
+};
 
 use super::{ChatView, Orchestrator};
 
@@ -54,11 +56,13 @@ impl Orchestrator {
     /// half-typed query is not an error the user should be shown a popup about.
     ///
     /// With *Search in parked branches* on, a chat matched only in a parked
-    /// tail is in the answer too, under its own id (research §10.3).
+    /// tail is in the answer too, under its own id (research §10.3); with
+    /// *Search in tool results* off — the default — a chat matched only in
+    /// what a tool returned is not ([`Self::tool_results`]).
     pub(super) fn handle_search_chats(&self, query: String) {
         let chat_ids = match crate::features::chat_search::to_fts_query(&query) {
             None => None,
-            Some(fts) => match self.storage.cache().search_chats(&fts) {
+            Some(fts) => match self.storage.cache().search_chats(&fts, self.tool_results()) {
                 Ok(mut ids) => {
                     for id in self.parked_chats(&fts) {
                         if !ids.contains(&id) {
@@ -107,7 +111,8 @@ impl Orchestrator {
             return (Vec::new(), 0);
         };
         let cache = self.storage.cache();
-        let hits = match cache.search_messages(&fts, chat_search::HIT_CAP) {
+        let tools = self.tool_results();
+        let hits = match cache.search_messages(&fts, chat_search::HIT_CAP, tools) {
             Ok(hits) => hits,
             Err(err) => {
                 // The length, not the text — see `handle_search_chats`.
@@ -121,7 +126,9 @@ impl Orchestrator {
         let total = if hits.len() < chat_search::HIT_CAP {
             hits.len()
         } else {
-            cache.count_matching_messages(&fts).unwrap_or(hits.len())
+            cache
+                .count_matching_messages(&fts, tools)
+                .unwrap_or(hits.len())
         };
         // The parked tails' messages, when the person asked for them: a query
         // and a cap of their own, under the same honest count.
@@ -138,6 +145,20 @@ impl Orchestrator {
         self.config.interface.search_parked_branches
     }
 
+    /// Whether the person's search also reads what the assistant's tools
+    /// returned (`interface.search_tool_results`, off by default — a note the
+    /// assistant reads in every chat would bring up every chat; spec §11.2.1).
+    /// Every query of the person's search asks the index with this, the
+    /// parked tables' included, so the filter, the results screen, its count
+    /// and "open at the first match" agree on what a match is.
+    fn tool_results(&self) -> ToolResults {
+        if self.config.interface.search_tool_results {
+            ToolResults::Include
+        } else {
+            ToolResults::Exclude
+        }
+    }
+
     /// The chats with a parked message matching `fts`; none while the setting
     /// is off, or when the query fails (logged — the line's answer stands).
     fn parked_chats(&self, fts: &str) -> Vec<Uuid> {
@@ -146,7 +167,7 @@ impl Orchestrator {
         }
         self.storage
             .cache()
-            .search_parked_chats(fts)
+            .search_parked_chats(fts, self.tool_results())
             .inspect_err(|err| {
                 tracing::warn!(error = %format!("{err:#}"),
                     "chat content search over parked branches failed");
@@ -160,7 +181,8 @@ impl Orchestrator {
             return (Vec::new(), 0);
         }
         let cache = self.storage.cache();
-        let hits = match cache.search_parked(fts, chat_search::HIT_CAP) {
+        let tools = self.tool_results();
+        let hits = match cache.search_parked(fts, chat_search::HIT_CAP, tools) {
             Ok(hits) => hits,
             Err(err) => {
                 tracing::warn!(error = %format!("{err:#}"),
@@ -171,7 +193,7 @@ impl Orchestrator {
         let total = if hits.len() < chat_search::HIT_CAP {
             hits.len()
         } else {
-            cache.count_parked(fts).unwrap_or(hits.len())
+            cache.count_parked(fts, tools).unwrap_or(hits.len())
         };
         (hits, total)
     }
@@ -283,7 +305,7 @@ impl Orchestrator {
         let ids = self
             .storage
             .cache()
-            .parked_matches_in_chat(&fts, id)
+            .parked_matches_in_chat(&fts, id, self.tool_results())
             .inspect_err(|err| {
                 tracing::warn!(chat = %id, error = %format!("{err:#}"),
                     "resolving the first parked match in a chat failed");
@@ -309,6 +331,8 @@ impl Orchestrator {
     /// with their own first match) or a sub-agent transcript. `None` when the
     /// query is unsearchable, the search fails, or nothing in this
     /// conversation matches (then it opens at its tail, as a plain switch does).
+    /// A match in what a tool returned names the reply that called the tool
+    /// ([`shown_at`]).
     pub(super) fn first_match_in_chat(&self, id: Uuid, query: &str) -> Option<Uuid> {
         let fts = chat_search::to_fts_query(query)?;
         let (scope, messages) = match self.view(id)? {
@@ -318,7 +342,7 @@ impl Orchestrator {
         let ids = self
             .storage
             .cache()
-            .matching_messages_in_chat(&fts, scope)
+            .matching_messages_in_chat(&fts, scope, self.tool_results())
             .inspect_err(|err| {
                 tracing::warn!(chat = %id, error = %format!("{err:#}"),
                     "resolving the first match in a chat failed");
@@ -328,7 +352,7 @@ impl Orchestrator {
         ids.into_iter()
             .filter_map(|id| order.get(&id).map(|pos| (*pos, id)))
             .min()
-            .map(|(_, id)| id)
+            .map(|(_, id)| shown_at(messages, id))
     }
 
     /// Brings one chat's index in line right after it was written to disk.
@@ -416,6 +440,10 @@ fn branch_groups(chat: &Chat, hits: Vec<MessageHit>, query: &str) -> Vec<SearchG
 /// One results group: the conversation's hits in its real message order,
 /// snippets built. `id` is the chat's or the transcript's; `parent` is set for
 /// a transcript, and for a parked branch (`branch`), whose `id` is its chat's.
+///
+/// A hit's message is the one `Enter` opens at, so a tool's result — which
+/// the feed draws inside the reply that called it, not on its own — carries
+/// that reply's id ([`shown_at`]); its snippet is still the result's text.
 fn make_group(
     id: Uuid,
     parent: Option<Uuid>,
@@ -435,7 +463,7 @@ fn make_group(
         hits: hits
             .into_iter()
             .map(|h| SearchHit {
-                message_id: h.message_id,
+                message_id: shown_at(messages, h.message_id),
                 role: h.role,
                 ts: h.ts,
                 snippet: chat_search::build_snippet(
@@ -481,6 +509,29 @@ fn indexed_messages(chat: &Chat) -> Vec<IndexedMessage> {
         .collect()
 }
 
+/// The message a hit on `id` is opened at: `id` itself, unless it is what a
+/// tool returned. A tool message draws nothing of its own — the feed shows it
+/// in the card of the round that called it (`entities::chat::visible_rows`:
+/// it belongs to the bubble before it) — so a jump to it would find no block
+/// and land at the chat's tail. It opens at that round instead: the assistant
+/// message right before the run of tool messages it stands in (a round's
+/// results follow it, one per call). With nothing such before it — a stray
+/// result, the bubble-less case `visible_rows` names — `id` stays.
+fn shown_at(messages: &[Message], id: Uuid) -> Uuid {
+    let Some(at) = messages.iter().position(|m| m.id == id) else {
+        return id;
+    };
+    if messages[at].role != MessageRole::Tool {
+        return id;
+    }
+    messages[..at]
+        .iter()
+        .rev()
+        .find(|m| m.role != MessageRole::Tool)
+        .filter(|m| m.role == MessageRole::Assistant)
+        .map_or(id, |m| m.id)
+}
+
 /// `message_id → position in the conversation`, the only authority on the order
 /// hits are shown in: the index's rowids only approximate it, since a message
 /// whose text changed is deleted and re-inserted with a fresh one.
@@ -492,14 +543,15 @@ fn message_order(messages: &[Message]) -> HashMap<Uuid, usize> {
         .collect()
 }
 
-/// The role as the index stores it. Unused by stage 1's chat-list filter;
-/// stage 2's message-level screen shows it (see [`IndexedMessage`]).
+/// The role as the index stores it: the message-level screen shows it, and
+/// the person's search leaves [`TOOL_ROLE`] out unless asked (see
+/// [`IndexedMessage`]).
 fn role_str(role: MessageRole) -> &'static str {
     match role {
         MessageRole::System => "system",
         MessageRole::User => "user",
         MessageRole::Assistant => "assistant",
-        MessageRole::Tool => "tool",
+        MessageRole::Tool => TOOL_ROLE,
     }
 }
 
@@ -668,6 +720,33 @@ mod tests {
         (dir, storage)
     }
 
+    /// A tool's result opens at the round that called it — the assistant
+    /// message before the run of results it stands in, concurrent calls'
+    /// results included — since the feed draws it inside that round's card.
+    /// Anything else, and a result with no round before it, opens as itself.
+    #[test]
+    fn a_tool_result_is_shown_at_the_round_that_called_it() {
+        let tool = |text: &str| Message::new(MessageRole::Tool, text);
+        let messages = vec![
+            Message::user("прочитай заметки"),
+            Message::assistant("читаю"),
+            tool("первая заметка"),
+            tool("вторая заметка"),
+            Message::assistant("обе прочитаны"),
+            Message::user("ещё"),
+            tool("результат без раунда"),
+        ];
+        let id = |i: usize| messages[i].id;
+        assert_eq!(shown_at(&messages, id(2)), id(1));
+        assert_eq!(shown_at(&messages, id(3)), id(1), "a second call's result");
+        for own in [0, 1, 4, 5] {
+            assert_eq!(shown_at(&messages, id(own)), id(own));
+        }
+        assert_eq!(shown_at(&messages, id(6)), id(6), "after a user message");
+        let stranger = Uuid::new_v4();
+        assert_eq!(shown_at(&messages, stranger), stranger);
+    }
+
     fn chat_with(texts: &[&str]) -> Chat {
         let profile = Profile::new("P", "sys");
         let mut chat = Chat::from_profile(&profile, "заголовок");
@@ -688,7 +767,10 @@ mod tests {
         let (indexed, forgotten, unchanged) = reconcile(&storage);
         assert_eq!((indexed, forgotten, unchanged), (1, 0, 0));
         assert_eq!(
-            storage.cache().search_chats("\"кош\"").unwrap(),
+            storage
+                .cache()
+                .search_chats("\"кош\"", ToolResults::Include)
+                .unwrap(),
             vec![chat.id]
         );
 
@@ -715,13 +797,16 @@ mod tests {
         let (indexed, ..) = reconcile(&storage);
         assert_eq!(indexed, 1);
         assert_eq!(
-            storage.cache().search_chats("\"вторая\"").unwrap(),
+            storage
+                .cache()
+                .search_chats("\"вторая\"", ToolResults::Include)
+                .unwrap(),
             vec![chat.id]
         );
         assert!(
             storage
                 .cache()
-                .search_chats("\"первая\"")
+                .search_chats("\"первая\"", ToolResults::Include)
                 .unwrap()
                 .is_empty()
         );
@@ -733,7 +818,7 @@ mod tests {
         assert!(
             storage
                 .cache()
-                .search_chats("\"вторая\"")
+                .search_chats("\"вторая\"", ToolResults::Include)
                 .unwrap()
                 .is_empty()
         );
@@ -749,7 +834,7 @@ mod tests {
         assert!(
             !storage
                 .cache()
-                .search_chats("\"секрет\"")
+                .search_chats("\"секрет\"", ToolResults::Include)
                 .unwrap()
                 .is_empty()
         );
@@ -760,7 +845,7 @@ mod tests {
         assert!(
             storage
                 .cache()
-                .search_chats("\"секрет\"")
+                .search_chats("\"секрет\"", ToolResults::Include)
                 .unwrap()
                 .is_empty(),
             "a hidden chat must not show up in results"
@@ -815,7 +900,10 @@ mod tests {
         let (indexed, ..) = reconcile(&storage);
         assert_eq!(indexed, 1, "the healthy chat is still indexed");
         assert_eq!(
-            storage.cache().search_chats("\"исправ\"").unwrap(),
+            storage
+                .cache()
+                .search_chats("\"исправ\"", ToolResults::Include)
+                .unwrap(),
             vec![good.id]
         );
     }
@@ -860,7 +948,10 @@ mod tests {
             write_indexed(&storage, &file_as_read, seen_by_the_pass, &messages_as_read).unwrap();
         assert!(!wrote, "the stale snapshot must be refused");
         assert_eq!(
-            storage.cache().search_chats("\"живая\"").unwrap(),
+            storage
+                .cache()
+                .search_chats("\"живая\"", ToolResults::Include)
+                .unwrap(),
             vec![chat.id],
             "the live index survived the reconciliation"
         );
@@ -883,7 +974,10 @@ mod tests {
         let wrote = write_indexed(&storage, &file, seen, &indexed_messages(&chat)).unwrap();
         assert!(wrote);
         assert_eq!(
-            storage.cache().search_chats("\"индексац\"").unwrap(),
+            storage
+                .cache()
+                .search_chats("\"индексац\"", ToolResults::Include)
+                .unwrap(),
             vec![chat.id]
         );
     }
@@ -932,13 +1026,28 @@ mod tests {
         assert_eq!(reconcile(&storage).0, 1);
         let cache = storage.cache();
         let word = chat_search::to_fts_query("занзибар").unwrap();
-        assert!(cache.search_chats(&word).unwrap().is_empty());
-        assert_eq!(cache.search_parked_chats(&word).unwrap(), vec![chat.id]);
+        assert!(
+            cache
+                .search_chats(&word, ToolResults::Include)
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            cache
+                .search_parked_chats(&word, ToolResults::Include)
+                .unwrap(),
+            vec![chat.id]
+        );
 
         // Hidden, the chat leaves both.
         chat.is_hidden = true;
         storage.json().save_chat(&chat).unwrap();
         reconcile(&storage);
-        assert!(cache.search_parked_chats(&word).unwrap().is_empty());
+        assert!(
+            cache
+                .search_parked_chats(&word, ToolResults::Include)
+                .unwrap()
+                .is_empty()
+        );
     }
 }

@@ -198,6 +198,15 @@ and the assistant's other searches still find nothing in a branch.
 In the chat list, `Ctrl+F` switches between searching titles and searching
 message content; `Ctrl+G` then opens the matching messages themselves.
 
+That search finds what was said — yours and the assistant's words. What the
+assistant's tools returned — a note it read, a page it fetched, a file it
+opened — is left out by default: a note the assistant reads in every chat would
+otherwise bring up every chat for any word in it. To search those too, switch on
+**Search in tool results** (`Ctrl+P → Interface → Behavior`); such a match is
+shown as a `tool` hit, and `Enter` opens the reply that called the tool. The
+assistant's thoughts are not searched either way, and the assistant's own
+searches are not this switch's.
+
 That search finds the conversations as they stand. To find what is in a branch
 as well — a reply you regenerated, an exchange you took back, what followed a
 message you forked at — switch on **Search in parked branches** (`Ctrl+P →
