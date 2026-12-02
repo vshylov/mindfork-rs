@@ -14,6 +14,25 @@ split by subsystem.
 
 ## [Unreleased]
 
+### Added
+
+- **Search in tool results** (*Settings → Interface → Behavior*, off by default). With
+  it on, the search by content — the chat list's filter, `Ctrl+G` and `/search` — also
+  finds what the assistant's tools returned: a note it read, a page it fetched. Such a
+  match opens on the reply that called the tool, where until now it opened the chat at
+  its end.
+
+### Changed
+
+- **The search by content finds what was said, not what a tool returned.** A note the
+  assistant reads in every chat made every chat a match for any word in that note. Now
+  such text is left out unless *Search in tool results* is on. The assistant's thoughts
+  were never searched, and its own searches still read tool results.
+
+### Data
+
+- **A new setting**, `interface.search_tool_results`; a file without it reads as off.
+
 ## [0.29.0] — 2026-11-30
 
 **MCP servers: you see what changed in a tool before you approve it, and an edit

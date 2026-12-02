@@ -33,7 +33,7 @@ use crate::features::chat_search::{
 };
 use crate::features::compaction::HistoryView;
 use crate::shared::i18n::Locale;
-use crate::shared::storage::cache::IndexScope;
+use crate::shared::storage::cache::{IndexScope, ToolResults};
 
 use super::{Tool, ToolContext, ToolOutcome};
 
@@ -272,7 +272,10 @@ fn folded_hits<'v>(
         Some(fts) => ctx
             .storage
             .cache()
-            .matching_messages_in_chat(&fts, IndexScope::Chat(ctx.chat_id))?
+            // What a tool returned is the bulk of a folded range — the
+            // person's setting that leaves it out of their search is not
+            // this tool's (spec §6.7, §11.2.1).
+            .matching_messages_in_chat(&fts, IndexScope::Chat(ctx.chat_id), ToolResults::Include)?
             .into_iter()
             .filter_map(|id| {
                 let order = view.order_of(id)?;

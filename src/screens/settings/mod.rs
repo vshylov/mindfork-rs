@@ -852,6 +852,9 @@ enum FieldId {
     /// Whether the search by content also finds messages of parked branches
     /// (`interface.search_parked_branches`, spec §11.2.1).
     ISearchBranches,
+    /// Whether the search by content also finds what the assistant's tools
+    /// returned (`interface.search_tool_results`, spec §11.2.1).
+    ISearchToolResults,
     /// Copy "thoughts" (CoT) when copying the conversation (`F5`).
     ICopyThoughts,
     /// Copy tool-call parameters when copying the conversation.

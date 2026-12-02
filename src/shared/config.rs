@@ -2336,6 +2336,14 @@ pub struct InterfaceSettings {
     /// holds the conversations as they stand. The assistant's searches are
     /// not this setting's (spec §11.2.1, docs/research/chat-branches.md §10.3).
     pub search_parked_branches: bool,
+    /// Whether the person's search by content also finds what the assistant's
+    /// tools returned — the messages of role `tool`: a note it read, a page it
+    /// fetched. **Off** by default: a note the assistant reads in every chat
+    /// would bring up every chat for any of its words. A hit there opens on
+    /// the reply that called the tool. Thoughts are never indexed, whatever
+    /// this says; the assistant's own searches are not this setting's — they
+    /// read tool results always (spec §11.2.1, §9.11).
+    pub search_tool_results: bool,
 }
 
 /// The input box's default row ceiling — the value that was hard-coded before
@@ -2412,6 +2420,7 @@ impl Default for InterfaceSettings {
             show_reasoning_tokens: true,
             show_cache_share: true,
             search_parked_branches: false,
+            search_tool_results: false,
         }
     }
 }
@@ -4094,6 +4103,11 @@ mod tests {
         // could be turned off (spec §11.3) — fresh and under an old section.
         assert!(c.interface.show_reasoning_tokens && c.interface.show_cache_share);
         assert!(old.interface.show_reasoning_tokens && old.interface.show_cache_share);
+        // The person's search leaves tool results out (spec §11.2.1) — fresh,
+        // and under a section written before the key existed, which searched
+        // them: a note read in every chat brought up every chat.
+        assert!(!c.interface.search_tool_results);
+        assert!(!old.interface.search_tool_results);
         // Old-terminal compatibility mode is off by default.
         assert!(!c.interface.terminal_compat);
         // Markdown-table row separators are off by default.
@@ -4409,6 +4423,7 @@ mod tests {
                 show_reasoning_tokens: false,
                 show_cache_share: false,
                 search_parked_branches: true,
+                search_tool_results: true,
             },
             ..Default::default()
         };

@@ -348,7 +348,10 @@ fn a_parked_tail_is_not_in_the_search_index() {
         let stored = orch.chats.iter().find(|c| c.id == chat).unwrap().clone();
         orch.storage.json().save_chat(&stored).unwrap();
         orch.index_saved_chat(&stored);
-        orch.storage.cache().search_chats(&query).unwrap()
+        orch.storage
+            .cache()
+            .search_chats(&query, crate::shared::storage::cache::ToolResults::Include)
+            .unwrap()
     };
     assert_eq!(found(&mut orch), [chat]);
 

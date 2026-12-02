@@ -875,6 +875,17 @@ data first (old releases, old files), count what each kind of change would trigg
 and leave out what carries nothing the check protects.
 — *MCP: a changed catalog holds only what changed*.
 
+**"We index only the text" is a claim about a field; read what the field holds for
+every kind of row.** Chat search was built to index `message.text` only, so that
+tool JSON and thoughts would stay out — and thoughts did. But a tool's result is a
+message of its own whose `text` *is* the result, so every note the assistant read
+was indexed under the chat that read it, and a note read in every chat made every
+chat a match. The same row has no block in the feed (the result is drawn in its
+round's card), so `Enter` on such a hit landed at the chat's tail. **Before saying
+what a field-based rule leaves out, list the roles that fill the field; anything
+that targets a message by id in the feed has to map a `tool` message to its
+round.** — *ui-screens — the person's search leaves tool results out*.
+
 **A design's claim about when data arrives is a hypothesis until it is read in the
 code.** The one-block fold names a block by the stored messages' ids, and its design
 said the reply being written has none "until the turn ends and the chat is drawn from

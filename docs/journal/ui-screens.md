@@ -10,7 +10,7 @@ why, what was measured and what was rejected — the reasoning behind the code, 
 its current shape. For the current shape read the reference documents named above;
 for the traps that recur across areas read [lessons.md](../lessons.md).
 
-## Entries (78)
+## Entries (79)
 
 - Post-M9: full-screen chat list window + auto-title (done)
 - Post-M9: edit/regenerate the last reply (done)
@@ -90,6 +90,7 @@ for the traps that recur across areas read [lessons.md](../lessons.md).
 - Post-M9: a persona written into the settings reaches the open chat; `/system` (done)
 - Post-M9: the help's `/profile system` line names the chats not yet begun (done)
 - Post-M9: the person's search finds what is in a parked branch (done)
+- Post-M9: the person's search leaves tool results out (done)
 
 ### Post-M9: full-screen chat list window + auto-title (done)
 - **The chat list window (`Ctrl+L`) is now full-screen** (`widgets/chat_list.rs`):
@@ -4170,3 +4171,64 @@ line and switches nothing**.
 - **Docs.** The research's §10.9; spec §5.2, §9.17, §11.2, §11.2.1, §11.6, §11.7;
   architecture §3; ADR 0015 point 11; the manual; CHANGELOG; the roadmap (done, and
   what the track leaves); docs/lessons.md §8. Unit tests 5104 green, 328 `#[ignore]`.
+
+### Post-M9: the person's search leaves tool results out (done)
+
+- **What the owner asked**: a setting, off by default, that keeps tool calls and
+  thoughts (if they were searched) out of the search by content — a note the model
+  reads in every chat puts every chat in the results.
+- **What the index actually held.** Stage 1 (fork F3) indexed `message.text` only,
+  meant as "no thoughts, no tool JSON" — and thoughts are indeed in no row. But a
+  tool's result is a message of its own (role `tool`) whose `text` *is* the result,
+  so every `note_read` was indexed under the chat that made it. A call's arguments
+  are not indexed. So the setting governs tool results, and is named for them:
+  *Search in tool results* (`interface.search_tool_results`, Settings → Interface →
+  Behavior, under *Search in parked branches*), off by default.
+- **A filter at query time**, as the parked tables': the rows stay indexed whatever
+  the setting says, so it acts at once, both ways, and no `CACHE_SCHEMA` step is
+  needed — the stored `role` is fixed when a message is created and was already
+  `tool`. Every query of the person's search takes `ToolResults`; `Exclude` adds
+  `role <> 'tool'` (one spelling, `cache::TOOL_ROLE`, which the writer's
+  `role_str` now uses too). The two counts keep their no-join path for `Include`
+  and pay the join only when a role is left out. The list's filter, the results
+  screen and its "showing N of M", "open at the first match" and the parked half of
+  each agree on what a match is.
+- **The assistant's searches are not this setting's**: `history_search` exists to
+  reach the tool output that is the bulk of a folded range (its S11 test), and
+  `chat_search` reads results too — `search_messages_in` passes `Include`. The
+  in-feed `Ctrl+F` is untouched: it matches what is drawn, and a folded card is not.
+- **Found along the way, fixed for the "on" position**: `Enter` on a tool hit opened
+  the chat at its tail. The feed draws a result inside the card of the round that
+  called it and records no block for its id (`FeedMessage::from_messages` drops
+  `Tool` messages), so the jump found nothing and fell through. A hit now carries
+  the id of that round — the assistant message right before the run of results it
+  stands in (`shown_at`, `visible_rows`' rule); its snippet is still the result's
+  words, under `tool · date`. A result with no round before it opens as itself.
+- **Tests.** The index: each of the eight person-facing queries with `Include` and
+  `Exclude`, the line's and the parked tables', and the assistant's scoped search
+  still returning the `tool` row. `shown_at`: a result and a concurrent call's
+  result open at their round; a user message, an assistant one, a result after a
+  user message and an unknown id open as themselves. The orchestrator: off — the
+  chat that only read the note is in neither the screen, its count nor the list's
+  filter, while the chat where it was *said* is; on — both, the hit on the calling
+  round; the list's `Enter` — the tail off, the round on; a parked tail's tool result
+  under *Search in parked branches* follows the same switch. The settings: the row,
+  off, beside the parked one, described, toggling only itself; the config: off when
+  fresh and under an old `interface` section. Control red: with the clause and
+  `shown_at` stubbed, five of the new tests fail.
+- **No model takes part**, so no live smoke. A pty run of the built binary instead,
+  on a root seeded by `mindfork import` (three chats) with one chat's file then given
+  a `note_read` round and its `tool` result naming "yirgacheffe", which the other
+  chat's person says: `/search yirgacheffe` showed that chat alone; the settings'
+  field search found the row under *Interface › Behavior*, beneath the parked one,
+  and `Space` raised it (`settings.json` holds `"search_tool_results": true`); after
+  a restart the same search showed both chats, the read as a `tool` hit (the `ru`
+  interface's word for it), `2026-12-01 10:01  Favourite coffee: yirgacheffe, light
+  roast.`; `Enter` on it, in a 16-row
+  window over a chat longer than it, put the calling round at the top of the feed —
+  `Let me check my notes.`, the `note_read(7)` card — and not the chat's tail.
+- **The settings' pictures were regenerated**: the Interface section counts one field
+  more (28 → 29).
+- **Docs.** spec §11.2.1 (a bullet), §11.6; architecture §3 (`search.rs`,
+  `cache/`); the manual; CHANGELOG (Added, Changed, Data); docs/lessons.md §3. Unit tests 5225
+  green, 334 `#[ignore]`.
