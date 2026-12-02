@@ -315,7 +315,10 @@ src/
 │  │  │                     escaping it here, since `shared` may not use `features`.
 │  │  │                     With `interface.search_parked_branches` on it also asks
 │  │  │                     the parked tables, and groups those hits by branch from
-│  │  │                     the chat it holds (`branch_groups`)
+│  │  │                     the chat it holds (`branch_groups`). Tool results are
+│  │  │                     left out unless `interface.search_tool_results` is on;
+│  │  │                     a hit on one opens the round that called the tool
+│  │  │                     (`shown_at`), since the feed draws no block for it
 │  │  ├─ tts.rs             speech synthesis: conversation snapshot → chunks (a
 │  │  │                     message's blocks packed sentence by sentence, 200 → 300
 │  │  │                     → 400 characters, `chunk_utterances`) → synth/playback
@@ -1073,6 +1076,10 @@ src/
    │  │                     branches sit in tables of their own (`parked`,
    │  │                     `parked_fts`), written by the same diff and read by the
    │  │                     person's search alone — no query a tool runs names them.
+   │  │                     Every query of the person's search takes `ToolResults`:
+   │  │                     `Exclude` adds `role <> 'tool'` (what a tool returned —
+   │  │                     the rows stay indexed, so the setting acts at once); the
+   │  │                     tools' scoped search reads them always.
    │  │                     Derived data, so open() self-heals: a corrupt file or a
    │  │                     foreign schema is deleted and started empty, never
    │  │                     migrated

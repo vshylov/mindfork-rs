@@ -57,9 +57,10 @@ use uuid::Uuid;
 /// freely whenever the schema changes.
 pub const CACHE_SCHEMA: u32 = 3;
 
-/// One message as it goes into the index. `role`/`ts` are unused by stage 1's
-/// chat-list filter; they are stored because stage 2's message-level screen
-/// shows them, and adding them later would mean a full rebuild.
+/// One message as it goes into the index. `role`/`ts` were stored for stage 2's
+/// message-level screen, which shows them; `role` also decides whether a row
+/// is what a tool returned, which the person's search leaves out unless asked
+/// ([`ToolResults`]).
 #[derive(Debug, Clone, PartialEq)]
 pub struct IndexedMessage {
     /// The message's own id (stable across saves — the diff key).
@@ -122,6 +123,38 @@ pub enum IndexScope {
     /// A sub-agent transcript: `sub_id = ?` (transcript ids are unique on
     /// their own, so the parent's id is not needed).
     Transcript(Uuid),
+}
+
+/// The role the index stores for what a tool returned — one spelling for the
+/// writer (`app`'s `role_str`) and for [`ToolResults::Exclude`].
+pub const TOOL_ROLE: &str = "tool";
+
+/// Whether a query reads the messages that hold what a tool returned (role
+/// [`TOOL_ROLE`]: a note the assistant read, a page it fetched).
+///
+/// The index holds them whatever the person's setting says
+/// (`interface.search_tool_results`, spec §11.2.1), so the switch acts at
+/// once, both ways, with nothing to rebuild — the rule the parked tables
+/// follow. The assistant's searches always include them: a long conversation
+/// is mostly tool output, and `history_search` exists to reach it (spec §9.11).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolResults {
+    Include,
+    /// The person's search by default: a note the assistant reads in every
+    /// chat would otherwise bring up every chat for any of its words.
+    Exclude,
+}
+
+impl ToolResults {
+    /// The condition this adds to a query over the rows aliased `alias`:
+    /// appended after a `WHERE`, so it starts with `AND`; empty when nothing
+    /// is left out. `TOOL_ROLE` is a constant — nothing user-typed is spliced.
+    fn clause(self, alias: &str) -> String {
+        match self {
+            Self::Include => String::new(),
+            Self::Exclude => format!(" AND {alias}.role <> '{TOOL_ROLE}'"),
+        }
+    }
 }
 
 /// SQLite full-text index over chat content. Disposable — see the module doc.
@@ -320,14 +353,17 @@ impl CacheDb {
     /// A malformed query surfaces as an `Err` (FTS5 reports a syntax error)
     /// rather than a panic; the caller is expected to have escaped it, and to
     /// have dropped tokens shorter than trigram's 3-character floor.
-    pub fn search_chats(&self, fts_query: &str) -> Result<Vec<Uuid>> {
+    ///
+    /// `tools` — whether a match in what a tool returned counts ([`ToolResults`]).
+    pub fn search_chats(&self, fts_query: &str, tools: ToolResults) -> Result<Vec<Uuid>> {
         let conn = self.conn.lock().unwrap();
-        let mut stmt = conn.prepare(
+        let mut stmt = conn.prepare(&format!(
             "SELECT DISTINCT COALESCE(m.sub_id, m.chat_id)
              FROM messages_fts f
              JOIN messages m ON m.id = f.rowid
-             WHERE messages_fts MATCH ?1",
-        )?;
+             WHERE messages_fts MATCH ?1{}",
+            tools.clause("m")
+        ))?;
         // FTS5 reports a syntax error when the cursor is filtered, which is
         // either of these two calls depending on the fault — so the context goes
         // around both.
@@ -356,8 +392,13 @@ impl CacheDb {
     /// "showing N of M" rather than silently truncating. On the measured corpus
     /// the worst case is 163 hits against a cap of 200, so this is a safety
     /// valve rather than an everyday path (docs/history/chat-search-stage2.md §2).
-    pub fn search_messages(&self, fts_query: &str, limit: usize) -> Result<Vec<MessageHit>> {
-        self.search_messages_where(fts_query, None, limit)
+    pub fn search_messages(
+        &self,
+        fts_query: &str,
+        limit: usize,
+        tools: ToolResults,
+    ) -> Result<Vec<MessageHit>> {
+        self.search_messages_where(fts_query, None, limit, tools)
     }
 
     /// The one body under [`Self::search_messages`] and
@@ -371,11 +412,12 @@ impl CacheDb {
         fts_query: &str,
         scope: Option<&[Uuid]>,
         limit: usize,
+        tools: ToolResults,
     ) -> Result<Vec<MessageHit>> {
         let scope_clause = match scope {
             Some(ids) => format!(" AND {SCOPE_ID} IN ({})", vec!["?"; ids.len()].join(", ")),
             None => String::new(),
-        };
+        } + &tools.clause("m");
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(&format!(
             "SELECT m.chat_id, m.sub_id, m.message_id, m.role, m.ts, m.text
@@ -404,16 +446,25 @@ impl CacheDb {
     }
 
     /// How many messages the query matches in total — the honest denominator of
-    /// "showing N of M" when [`Self::search_messages`] hit its cap. Counts in
-    /// the index alone (no join, no text read).
-    pub fn count_matching_messages(&self, fts_query: &str) -> Result<usize> {
+    /// "showing N of M" when [`Self::search_messages`] hit its cap. With every
+    /// role counted it counts in the index alone (no join, no text read); a
+    /// role left out lives in `messages`, so then the join is paid.
+    pub fn count_matching_messages(&self, fts_query: &str, tools: ToolResults) -> Result<usize> {
+        let sql = match tools {
+            ToolResults::Include => {
+                "SELECT count(*) FROM messages_fts WHERE messages_fts MATCH ?1".to_string()
+            }
+            ToolResults::Exclude => format!(
+                "SELECT count(*)
+                 FROM messages_fts f
+                 JOIN messages m ON m.id = f.rowid
+                 WHERE messages_fts MATCH ?1{}",
+                tools.clause("m")
+            ),
+        };
         let conn = self.conn.lock().unwrap();
         let n: i64 = conn
-            .query_row(
-                "SELECT count(*) FROM messages_fts WHERE messages_fts MATCH ?1",
-                params![fts_query],
-                |r| r.get(0),
-            )
+            .query_row(&sql, params![fts_query], |r| r.get(0))
             .with_context(|| format!("full-text message count {fts_query:?}"))?;
         Ok(n as usize)
     }
@@ -428,17 +479,19 @@ impl CacheDb {
         &self,
         fts_query: &str,
         scope: IndexScope,
+        tools: ToolResults,
     ) -> Result<Vec<Uuid>> {
         let (clause, id) = match scope {
             IndexScope::Chat(id) => ("m.chat_id = ?2 AND m.sub_id IS NULL", id),
             IndexScope::Transcript(id) => ("m.sub_id = ?2", id),
         };
+        let roles = tools.clause("m");
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(&format!(
             "SELECT m.message_id
              FROM messages_fts f
              JOIN messages m ON m.id = f.rowid
-             WHERE messages_fts MATCH ?1 AND {clause}"
+             WHERE messages_fts MATCH ?1 AND {clause}{roles}"
         ))?;
         let ids = (|| -> rusqlite::Result<Vec<Uuid>> {
             stmt.query_map(params![fts_query, id.to_string()], |r| {
@@ -473,7 +526,9 @@ impl CacheDb {
         if chat_ids.is_empty() {
             return Ok(Vec::new());
         }
-        self.search_messages_where(fts_query, Some(chat_ids), limit)
+        // The assistant's search: what a tool returned is part of what it
+        // looks for ([`ToolResults`]).
+        self.search_messages_where(fts_query, Some(chat_ids), limit, ToolResults::Include)
     }
 
     /// How many messages the query matches **within the given chats** — the
@@ -567,14 +622,15 @@ impl CacheDb {
     /// FTS5 query — the parked half of [`Self::search_chats`], for the
     /// person's search with *Search in parked branches* on (research §10.3).
     /// A chat's own id: a parked tail is no conversation of its own.
-    pub fn search_parked_chats(&self, fts_query: &str) -> Result<Vec<Uuid>> {
+    pub fn search_parked_chats(&self, fts_query: &str, tools: ToolResults) -> Result<Vec<Uuid>> {
         let conn = self.conn.lock().unwrap();
-        let mut stmt = conn.prepare(
+        let mut stmt = conn.prepare(&format!(
             "SELECT DISTINCT p.chat_id
              FROM parked_fts f
              JOIN parked p ON p.id = f.rowid
-             WHERE parked_fts MATCH ?1",
-        )?;
+             WHERE parked_fts MATCH ?1{}",
+            tools.clause("p")
+        ))?;
         let ids = (|| -> rusqlite::Result<Vec<Uuid>> {
             stmt.query_map(params![fts_query], |r| {
                 Ok(parse_uuid(r.get::<_, String>(0)?))
@@ -589,16 +645,26 @@ impl CacheDb {
     /// `limit` — the parked half of [`Self::search_messages`], ordered the
     /// same way. Which tail of its chat a hit is in is not stored: the caller
     /// resolves it from the chat, as it resolves a hit's position on a line.
-    pub fn search_parked(&self, fts_query: &str, limit: usize) -> Result<Vec<MessageHit>> {
-        self.parked_where(fts_query, None, limit)
+    pub fn search_parked(
+        &self,
+        fts_query: &str,
+        limit: usize,
+        tools: ToolResults,
+    ) -> Result<Vec<MessageHit>> {
+        self.parked_where(fts_query, None, limit, tools)
     }
 
     /// One chat's parked messages matching the query — unlimited, since one
     /// chat is bounded: what "open this chat at its first match" falls back
     /// to when the line holds none ([`Self::matching_messages_in_chat`]).
-    pub fn parked_matches_in_chat(&self, fts_query: &str, chat_id: Uuid) -> Result<Vec<Uuid>> {
+    pub fn parked_matches_in_chat(
+        &self,
+        fts_query: &str,
+        chat_id: Uuid,
+        tools: ToolResults,
+    ) -> Result<Vec<Uuid>> {
         Ok(self
-            .parked_where(fts_query, Some(chat_id), usize::MAX)?
+            .parked_where(fts_query, Some(chat_id), usize::MAX, tools)?
             .into_iter()
             .map(|hit| hit.message_id)
             .collect())
@@ -610,12 +676,15 @@ impl CacheDb {
         fts_query: &str,
         chat_id: Option<Uuid>,
         limit: usize,
+        tools: ToolResults,
     ) -> Result<Vec<MessageHit>> {
         let scope = if chat_id.is_some() {
             " AND p.chat_id = ?2"
         } else {
             ""
-        };
+        }
+        .to_string()
+            + &tools.clause("p");
         let conn = self.conn.lock().unwrap();
         let mut stmt = conn.prepare(&format!(
             "SELECT p.chat_id, p.message_id, p.role, p.ts, p.text
@@ -647,15 +716,23 @@ impl CacheDb {
     }
 
     /// How many parked messages the query matches in all — the parked half of
-    /// [`Self::count_matching_messages`].
-    pub fn count_parked(&self, fts_query: &str) -> Result<usize> {
+    /// [`Self::count_matching_messages`], under the same rule for the join.
+    pub fn count_parked(&self, fts_query: &str, tools: ToolResults) -> Result<usize> {
+        let sql = match tools {
+            ToolResults::Include => {
+                "SELECT count(*) FROM parked_fts WHERE parked_fts MATCH ?1".to_string()
+            }
+            ToolResults::Exclude => format!(
+                "SELECT count(*)
+                 FROM parked_fts f
+                 JOIN parked p ON p.id = f.rowid
+                 WHERE parked_fts MATCH ?1{}",
+                tools.clause("p")
+            ),
+        };
         let conn = self.conn.lock().unwrap();
         let n: i64 = conn
-            .query_row(
-                "SELECT count(*) FROM parked_fts WHERE parked_fts MATCH ?1",
-                params![fts_query],
-                |r| r.get(0),
-            )
+            .query_row(&sql, params![fts_query], |r| r.get(0))
             .with_context(|| format!("full-text message count {fts_query:?} over parked"))?;
         Ok(n as usize)
     }
@@ -1031,6 +1108,81 @@ mod tests {
         }
     }
 
+    /// What a tool returned (role [`TOOL_ROLE`]) is in the index whatever a
+    /// search wants, and every query of the person's search leaves it out on
+    /// [`ToolResults::Exclude`] — the line's and the parked tables' alike, the
+    /// counts by the join they then need. The assistant's scoped search reads
+    /// it always (spec §11.2.1, §9.11).
+    #[test]
+    fn tool_results_are_left_out_only_when_a_search_asks() {
+        let db = cache();
+        let (chat, other) = (Uuid::new_v4(), Uuid::new_v4());
+        let tool = |text: &str, parked: bool| IndexedMessage {
+            role: TOOL_ROLE.into(),
+            parked,
+            ..msg(text)
+        };
+        let said = msg("иргачеф по утрам");
+        let read = tool("заметка: любимый кофе — иргачеф", false);
+        let parked_read = tool("заметка: иргачеф, второй раз", true);
+        db.index_chat(chat, 1, 1, &[read.clone(), parked_read.clone()])
+            .unwrap();
+        db.index_chat(other, 1, 1, std::slice::from_ref(&said))
+            .unwrap();
+        let word = "\"иргачеф\"";
+        let (inc, exc) = (ToolResults::Include, ToolResults::Exclude);
+
+        let mut both = db.search_chats(word, inc).unwrap();
+        both.sort();
+        let mut expected = vec![chat, other];
+        expected.sort();
+        assert_eq!(both, expected);
+        assert_eq!(db.search_chats(word, exc).unwrap(), vec![other]);
+
+        assert_eq!(db.search_messages(word, 10, inc).unwrap().len(), 2);
+        let hits = db.search_messages(word, 10, exc).unwrap();
+        assert_eq!(
+            hits.iter().map(|h| h.message_id).collect::<Vec<_>>(),
+            vec![said.id]
+        );
+        assert_eq!(db.count_matching_messages(word, inc).unwrap(), 2);
+        assert_eq!(db.count_matching_messages(word, exc).unwrap(), 1);
+        assert_eq!(
+            db.matching_messages_in_chat(word, IndexScope::Chat(chat), inc)
+                .unwrap(),
+            vec![read.id]
+        );
+        assert!(
+            db.matching_messages_in_chat(word, IndexScope::Chat(chat), exc)
+                .unwrap()
+                .is_empty()
+        );
+
+        assert_eq!(db.search_parked_chats(word, inc).unwrap(), vec![chat]);
+        assert!(db.search_parked_chats(word, exc).unwrap().is_empty());
+        assert_eq!(db.search_parked(word, 10, inc).unwrap().len(), 1);
+        assert!(db.search_parked(word, 10, exc).unwrap().is_empty());
+        assert_eq!(
+            db.parked_matches_in_chat(word, chat, inc).unwrap(),
+            vec![parked_read.id]
+        );
+        assert!(
+            db.parked_matches_in_chat(word, chat, exc)
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(db.count_parked(word, inc).unwrap(), 1);
+        assert_eq!(db.count_parked(word, exc).unwrap(), 0);
+
+        // The assistant's search, scoped to the chat that only read the note.
+        let theirs = db.search_messages_in(word, &[chat], 10).unwrap();
+        assert_eq!(
+            theirs.iter().map(|h| h.message_id).collect::<Vec<_>>(),
+            vec![read.id]
+        );
+        assert_eq!(theirs[0].role, TOOL_ROLE);
+    }
+
     fn parked_count(db: &CacheDb) -> i64 {
         let conn = db.conn.lock().unwrap();
         conn.query_row("SELECT count(*) FROM parked", [], |r| r.get(0))
@@ -1056,11 +1208,23 @@ mod tests {
 
         let word = "\"занзибар-42\"";
         let scope = [chat];
-        assert!(db.search_chats(word).unwrap().is_empty());
-        assert!(db.search_messages(word, 10).unwrap().is_empty());
-        assert_eq!(db.count_matching_messages(word).unwrap(), 0);
         assert!(
-            db.matching_messages_in_chat(word, IndexScope::Chat(chat))
+            db.search_chats(word, ToolResults::Include)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            db.search_messages(word, 10, ToolResults::Include)
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            db.count_matching_messages(word, ToolResults::Include)
+                .unwrap(),
+            0
+        );
+        assert!(
+            db.matching_messages_in_chat(word, IndexScope::Chat(chat), ToolResults::Include)
                 .unwrap()
                 .is_empty()
         );
@@ -1078,27 +1242,40 @@ mod tests {
         assert_eq!(hits.len(), 1);
 
         // The parked half: the chat, the message, the count.
-        assert_eq!(db.search_parked_chats(word).unwrap(), vec![chat]);
-        let hits = db.search_parked(word, 10).unwrap();
+        assert_eq!(
+            db.search_parked_chats(word, ToolResults::Include).unwrap(),
+            vec![chat]
+        );
+        let hits = db.search_parked(word, 10, ToolResults::Include).unwrap();
         assert_eq!(hits.len(), 1);
         assert_eq!(
             (hits[0].chat_id, hits[0].sub_id, hits[0].message_id),
             (chat, None, parked.id)
         );
         assert_eq!(hits[0].text, parked.text);
-        assert_eq!(db.count_parked(word).unwrap(), 1);
+        assert_eq!(db.count_parked(word, ToolResults::Include).unwrap(), 1);
         assert_eq!(
-            db.parked_matches_in_chat(word, chat).unwrap(),
+            db.parked_matches_in_chat(word, chat, ToolResults::Include)
+                .unwrap(),
             vec![parked.id]
         );
-        assert!(db.parked_matches_in_chat(word, other).unwrap().is_empty());
+        assert!(
+            db.parked_matches_in_chat(word, other, ToolResults::Include)
+                .unwrap()
+                .is_empty()
+        );
         // And nothing of a line: one word is on this chat's line, the other
         // on the other chat's as well as in this chat's tail.
         let line_only = "\"помню\"";
-        assert!(db.search_parked_chats(line_only).unwrap().is_empty());
-        assert_eq!(db.count_parked(line_only).unwrap(), 0);
+        assert!(
+            db.search_parked_chats(line_only, ToolResults::Include)
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(db.count_parked(line_only, ToolResults::Include).unwrap(), 0);
         assert_eq!(
-            db.search_parked_chats("\"занзибар\"").unwrap(),
+            db.search_parked_chats("\"занзибар\"", ToolResults::Include)
+                .unwrap(),
             vec![chat],
             "the other chat's line is not parked"
         );
@@ -1117,8 +1294,15 @@ mod tests {
 
         db.index_chat(chat, 1, 1, &[kept.clone(), moved.clone()])
             .unwrap();
-        assert_eq!(db.search_chats(word).unwrap(), vec![chat]);
-        assert!(db.search_parked_chats(word).unwrap().is_empty());
+        assert_eq!(
+            db.search_chats(word, ToolResults::Include).unwrap(),
+            vec![chat]
+        );
+        assert!(
+            db.search_parked_chats(word, ToolResults::Include)
+                .unwrap()
+                .is_empty()
+        );
         let rows = rowids(&db, chat);
 
         // Regenerated: the reply is parked, another stands on the line.
@@ -1129,8 +1313,15 @@ mod tests {
         let fresh = msg("другой ответ");
         db.index_chat(chat, 2, 2, &[kept.clone(), fresh.clone(), parked])
             .unwrap();
-        assert!(db.search_chats(word).unwrap().is_empty());
-        assert_eq!(db.search_parked_chats(word).unwrap(), vec![chat]);
+        assert!(
+            db.search_chats(word, ToolResults::Include)
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            db.search_parked_chats(word, ToolResults::Include).unwrap(),
+            vec![chat]
+        );
         assert_eq!(
             rowids(&db, chat).get(&kept.id),
             rows.get(&kept.id),
@@ -1145,9 +1336,20 @@ mod tests {
         };
         db.index_chat(chat, 3, 3, &[kept.clone(), moved.clone(), parked])
             .unwrap();
-        assert_eq!(db.search_chats(word).unwrap(), vec![chat]);
-        assert!(db.search_parked_chats(word).unwrap().is_empty());
-        assert_eq!(db.search_parked_chats("\"другой\"").unwrap(), vec![chat]);
+        assert_eq!(
+            db.search_chats(word, ToolResults::Include).unwrap(),
+            vec![chat]
+        );
+        assert!(
+            db.search_parked_chats(word, ToolResults::Include)
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            db.search_parked_chats("\"другой\"", ToolResults::Include)
+                .unwrap(),
+            vec![chat]
+        );
         assert_eq!(orphan_fts_rows(&db), 0);
     }
 
@@ -1164,15 +1366,23 @@ mod tests {
             db.index_chat(chat, 1, 1, &tails).unwrap();
         }
         let word = "\"вариант\"";
-        assert_eq!(db.count_parked(word).unwrap(), 9);
-        assert_eq!(db.search_parked(word, 4).unwrap().len(), 4);
+        assert_eq!(db.count_parked(word, ToolResults::Include).unwrap(), 9);
+        assert_eq!(
+            db.search_parked(word, 4, ToolResults::Include)
+                .unwrap()
+                .len(),
+            4
+        );
 
         db.forget_chat(gone).unwrap();
         // A hidden chat is recorded with no messages (the reconciliation's
         // way of dropping it without forgetting its file).
         db.index_chat(hidden, 2, 2, &[]).unwrap();
-        assert_eq!(db.search_parked_chats(word).unwrap(), vec![kept]);
-        assert_eq!(db.count_parked(word).unwrap(), 3);
+        assert_eq!(
+            db.search_parked_chats(word, ToolResults::Include).unwrap(),
+            vec![kept]
+        );
+        assert_eq!(db.count_parked(word, ToolResults::Include).unwrap(), 3);
         assert_eq!(parked_count(&db), 3);
         assert_eq!(orphan_fts_rows(&db), 0);
     }
@@ -1185,8 +1395,15 @@ mod tests {
             .unwrap();
 
         assert_eq!(db.message_count().unwrap(), 2);
-        assert_eq!(db.search_chats("\"hello\"").unwrap(), vec![chat]);
-        assert!(db.search_chats("\"nothing here\"").unwrap().is_empty());
+        assert_eq!(
+            db.search_chats("\"hello\"", ToolResults::Include).unwrap(),
+            vec![chat]
+        );
+        assert!(
+            db.search_chats("\"nothing here\"", ToolResults::Include)
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]
@@ -1309,12 +1526,12 @@ mod tests {
             .unwrap();
 
         assert_eq!(
-            db.search_chats("\"естов\"").unwrap(),
+            db.search_chats("\"естов\"", ToolResults::Include).unwrap(),
             vec![chat],
             "infix match, which a word-based tokenizer cannot do"
         );
         assert_eq!(
-            db.search_chats("\"ЕСТОВ\"").unwrap(),
+            db.search_chats("\"ЕСТОВ\"", ToolResults::Include).unwrap(),
             vec![chat],
             "trigram folds case for Cyrillic on this SQLite build"
         );
@@ -1348,9 +1565,15 @@ mod tests {
         // asserted: it was the highest in the table, so SQLite hands the freed
         // value straight back — the observable effect is on the text, not the id.
         assert_eq!(db.message_count().unwrap(), 3);
-        assert_eq!(db.search_chats("\"replaced\"").unwrap(), vec![chat]);
+        assert_eq!(
+            db.search_chats("\"replaced\"", ToolResults::Include)
+                .unwrap(),
+            vec![chat]
+        );
         assert!(
-            db.search_chats("\"original\"").unwrap().is_empty(),
+            db.search_chats("\"original\"", ToolResults::Include)
+                .unwrap()
+                .is_empty(),
             "the superseded text is still searchable"
         );
         assert_eq!(orphan_fts_rows(&db), 0);
@@ -1362,18 +1585,28 @@ mod tests {
         let chat = Uuid::new_v4();
         let (a, b) = (msg("alpha content"), msg("beta content"));
         db.index_chat(chat, 1, 1, &[a.clone(), b.clone()]).unwrap();
-        assert_eq!(db.search_chats("\"beta\"").unwrap(), vec![chat]);
+        assert_eq!(
+            db.search_chats("\"beta\"", ToolResults::Include).unwrap(),
+            vec![chat]
+        );
 
         // Truncation (Ctrl+E / regenerate): the tail is gone from the index.
         db.index_chat(chat, 2, 2, std::slice::from_ref(&a)).unwrap();
         assert_eq!(db.message_count().unwrap(), 1);
-        assert!(db.search_chats("\"beta\"").unwrap().is_empty());
+        assert!(
+            db.search_chats("\"beta\"", ToolResults::Include)
+                .unwrap()
+                .is_empty()
+        );
         assert_eq!(orphan_fts_rows(&db), 0);
 
         // And an appended message becomes searchable.
         let c = msg("gamma content");
         db.index_chat(chat, 3, 3, &[a, c]).unwrap();
-        assert_eq!(db.search_chats("\"gamma\"").unwrap(), vec![chat]);
+        assert_eq!(
+            db.search_chats("\"gamma\"", ToolResults::Include).unwrap(),
+            vec![chat]
+        );
         assert_eq!(db.message_count().unwrap(), 2);
         assert_eq!(orphan_fts_rows(&db), 0);
     }
@@ -1403,7 +1636,11 @@ mod tests {
             .unwrap();
         assert!(!wrote, "the stale write must be refused");
         assert_eq!(db.message_count().unwrap(), 1, "the fresh index was wiped");
-        assert_eq!(db.search_chats("\"настоящая\"").unwrap(), vec![chat]);
+        assert_eq!(
+            db.search_chats("\"настоящая\"", ToolResults::Include)
+                .unwrap(),
+            vec![chat]
+        );
         assert_eq!(
             db.indexed_state().unwrap().get(&chat),
             Some(&(200, 2000)),
@@ -1424,8 +1661,15 @@ mod tests {
             .index_chat_if_unchanged(chat, seen, 2, 20, &[msg("новое содержимое")])
             .unwrap();
         assert!(wrote);
-        assert_eq!(db.search_chats("\"новое\"").unwrap(), vec![chat]);
-        assert!(db.search_chats("\"старое\"").unwrap().is_empty());
+        assert_eq!(
+            db.search_chats("\"новое\"", ToolResults::Include).unwrap(),
+            vec![chat]
+        );
+        assert!(
+            db.search_chats("\"старое\"", ToolResults::Include)
+                .unwrap()
+                .is_empty()
+        );
         assert_eq!(db.indexed_state().unwrap().get(&chat), Some(&(2, 20)));
     }
 
@@ -1440,7 +1684,10 @@ mod tests {
 
         db.forget_chat(one).unwrap();
 
-        assert_eq!(db.search_chats("\"shared\"").unwrap(), vec![two]);
+        assert_eq!(
+            db.search_chats("\"shared\"", ToolResults::Include).unwrap(),
+            vec![two]
+        );
         assert_eq!(db.message_count().unwrap(), 1);
         let state = db.indexed_state().unwrap();
         assert!(!state.contains_key(&one), "bookkeeping left behind");
@@ -1457,9 +1704,16 @@ mod tests {
         db.index_chat(two, 1, 1, &[msg("oranges and lemons")])
             .unwrap();
 
-        assert_eq!(db.search_chats("\"apples\"").unwrap(), vec![one]);
-        assert_eq!(db.search_chats("\"oranges\"").unwrap(), vec![two]);
-        let both = db.search_chats("\"and\"").unwrap();
+        assert_eq!(
+            db.search_chats("\"apples\"", ToolResults::Include).unwrap(),
+            vec![one]
+        );
+        assert_eq!(
+            db.search_chats("\"oranges\"", ToolResults::Include)
+                .unwrap(),
+            vec![two]
+        );
+        let both = db.search_chats("\"and\"", ToolResults::Include).unwrap();
         assert_eq!(both.len(), 2);
     }
 
@@ -1484,7 +1738,9 @@ mod tests {
         db.index_chat(two, 1, 1, &[msg("маркера тут тоже")])
             .unwrap();
 
-        let hits = db.search_messages("\"маркера\"", 100).unwrap();
+        let hits = db
+            .search_messages("\"маркера\"", 100, ToolResults::Include)
+            .unwrap();
         assert_eq!(hits.len(), 3);
         // Grouping is a single pass: all of a chat's hits are adjacent.
         let chats: Vec<Uuid> = hits.iter().map(|h| h.chat_id).collect();
@@ -1509,7 +1765,7 @@ mod tests {
 
         // A query matching nothing yields nothing (not "everything").
         assert!(
-            db.search_messages("\"отсутствует\"", 100)
+            db.search_messages("\"отсутствует\"", 100, ToolResults::Include)
                 .unwrap()
                 .is_empty()
         );
@@ -1522,12 +1778,30 @@ mod tests {
         let msgs: Vec<IndexedMessage> = (0..10).map(|i| msg(&format!("совпадение {i}"))).collect();
         db.index_chat(chat, 1, 1, &msgs).unwrap();
 
-        assert_eq!(db.search_messages("\"совпадение\"", 3).unwrap().len(), 3);
-        assert_eq!(db.search_messages("\"совпадение\"", 100).unwrap().len(), 10);
+        assert_eq!(
+            db.search_messages("\"совпадение\"", 3, ToolResults::Include)
+                .unwrap()
+                .len(),
+            3
+        );
+        assert_eq!(
+            db.search_messages("\"совпадение\"", 100, ToolResults::Include)
+                .unwrap()
+                .len(),
+            10
+        );
         // The cap truncates the rows, never the count — that is what lets the
         // screen say "showing N of M" rather than quietly lying.
-        assert_eq!(db.count_matching_messages("\"совпадение\"").unwrap(), 10);
-        assert_eq!(db.count_matching_messages("\"нет\"").unwrap(), 0);
+        assert_eq!(
+            db.count_matching_messages("\"совпадение\"", ToolResults::Include)
+                .unwrap(),
+            10
+        );
+        assert_eq!(
+            db.count_matching_messages("\"нет\"", ToolResults::Include)
+                .unwrap(),
+            0
+        );
     }
 
     #[test]
@@ -1541,20 +1815,20 @@ mod tests {
             .unwrap();
 
         let mut ids = db
-            .matching_messages_in_chat("\"общее\"", IndexScope::Chat(one))
+            .matching_messages_in_chat("\"общее\"", IndexScope::Chat(one), ToolResults::Include)
             .unwrap();
         ids.sort();
         let mut want = vec![a.id, b.id];
         want.sort();
         assert_eq!(ids, want);
         assert_eq!(
-            db.matching_messages_in_chat("\"общее\"", IndexScope::Chat(two))
+            db.matching_messages_in_chat("\"общее\"", IndexScope::Chat(two), ToolResults::Include)
                 .unwrap()
                 .len(),
             1
         );
         assert!(
-            db.matching_messages_in_chat("\"прочее\"", IndexScope::Chat(two))
+            db.matching_messages_in_chat("\"прочее\"", IndexScope::Chat(two), ToolResults::Include)
                 .unwrap()
                 .is_empty()
         );
@@ -1565,11 +1839,21 @@ mod tests {
         // Same contract as `search_chats`: escaping is the caller's job, but a
         // slip must surface as an `Err` — these run from a background task.
         let db = cache();
-        assert!(db.search_messages("\"unterminated", 10).is_err());
-        assert!(db.count_matching_messages("\"unterminated").is_err());
         assert!(
-            db.matching_messages_in_chat("\"unterminated", IndexScope::Chat(Uuid::new_v4()))
+            db.search_messages("\"unterminated", 10, ToolResults::Include)
                 .is_err()
+        );
+        assert!(
+            db.count_matching_messages("\"unterminated", ToolResults::Include)
+                .is_err()
+        );
+        assert!(
+            db.matching_messages_in_chat(
+                "\"unterminated",
+                IndexScope::Chat(Uuid::new_v4()),
+                ToolResults::Include
+            )
+            .is_err()
         );
     }
 
@@ -1595,16 +1879,26 @@ mod tests {
             .unwrap();
 
         // The id set: the transcript for its match, the parent for its own.
-        assert_eq!(db.search_chats("\"дочернее\"").unwrap(), vec![run]);
-        assert_eq!(db.search_chats("\"родительское\"").unwrap(), vec![parent]);
-        let mut both = db.search_chats("\"слово\"").unwrap();
+        assert_eq!(
+            db.search_chats("\"дочернее\"", ToolResults::Include)
+                .unwrap(),
+            vec![run]
+        );
+        assert_eq!(
+            db.search_chats("\"родительское\"", ToolResults::Include)
+                .unwrap(),
+            vec![parent]
+        );
+        let mut both = db.search_chats("\"слово\"", ToolResults::Include).unwrap();
         both.sort();
         let mut want = vec![parent, run];
         want.sort();
         assert_eq!(both, want);
 
         // Hits carry both ids, and the scope folds them.
-        let hits = db.search_messages("\"дочернее\"", 10).unwrap();
+        let hits = db
+            .search_messages("\"дочернее\"", 10, ToolResults::Include)
+            .unwrap();
         assert_eq!(hits.len(), 1);
         assert_eq!((hits[0].chat_id, hits[0].sub_id), (parent, Some(run)));
         assert_eq!(hits[0].scope_id(), run);
@@ -1624,13 +1918,21 @@ mod tests {
 
         // The first-match lookup, per level.
         assert_eq!(
-            db.matching_messages_in_chat("\"слово\"", IndexScope::Chat(parent))
-                .unwrap(),
+            db.matching_messages_in_chat(
+                "\"слово\"",
+                IndexScope::Chat(parent),
+                ToolResults::Include
+            )
+            .unwrap(),
             vec![own.id]
         );
         assert_eq!(
-            db.matching_messages_in_chat("\"слово\"", IndexScope::Transcript(run))
-                .unwrap(),
+            db.matching_messages_in_chat(
+                "\"слово\"",
+                IndexScope::Transcript(run),
+                ToolResults::Include
+            )
+            .unwrap(),
             vec![inner.id]
         );
     }
@@ -1654,12 +1956,20 @@ mod tests {
 
         // The exchange was taken back — the transcript's rows go.
         db.index_chat(parent, 3, 3, &[msg("своё")]).unwrap();
-        assert!(db.search_chats("\"дочернее\"").unwrap().is_empty());
+        assert!(
+            db.search_chats("\"дочернее\"", ToolResults::Include)
+                .unwrap()
+                .is_empty()
+        );
         assert_eq!(orphan_fts_rows(&db), 0);
 
         db.index_chat(parent, 4, 4, &[inner]).unwrap();
         db.forget_chat(parent).unwrap();
-        assert!(db.search_chats("\"дочернее\"").unwrap().is_empty());
+        assert!(
+            db.search_chats("\"дочернее\"", ToolResults::Include)
+                .unwrap()
+                .is_empty()
+        );
         assert_eq!(db.message_count().unwrap(), 0);
     }
 
@@ -1689,7 +1999,10 @@ mod tests {
         let db = cache();
         // Unescaped input is the caller's bug (research §4), but it must surface
         // as an `Err` — this layer is called from a background task.
-        assert!(db.search_chats("\"unterminated").is_err());
+        assert!(
+            db.search_chats("\"unterminated", ToolResults::Include)
+                .is_err()
+        );
     }
 
     #[test]
@@ -1715,7 +2028,10 @@ mod tests {
         assert!(db.indexed_state().unwrap().is_empty());
         // And the fresh file is usable and stamped with our version.
         db.index_chat(chat, 2, 2, &[msg("indexed again")]).unwrap();
-        assert_eq!(db.search_chats("\"again\"").unwrap(), vec![chat]);
+        assert_eq!(
+            db.search_chats("\"again\"", ToolResults::Include).unwrap(),
+            vec![chat]
+        );
         assert_eq!(
             read_user_version(&db.conn.lock().unwrap()).unwrap(),
             CACHE_SCHEMA
@@ -1731,7 +2047,11 @@ mod tests {
         let db = CacheDb::open(&path).unwrap();
         let chat = Uuid::new_v4();
         db.index_chat(chat, 1, 1, &[msg("recovered")]).unwrap();
-        assert_eq!(db.search_chats("\"recovered\"").unwrap(), vec![chat]);
+        assert_eq!(
+            db.search_chats("\"recovered\"", ToolResults::Include)
+                .unwrap(),
+            vec![chat]
+        );
     }
 
     #[test]
@@ -1743,7 +2063,11 @@ mod tests {
         db.index_chat(chat, 1, 1, &[one.clone(), one.clone()])
             .unwrap();
         assert_eq!(db.message_count().unwrap(), 1);
-        assert_eq!(db.search_chats("\"once please\"").unwrap(), vec![chat]);
+        assert_eq!(
+            db.search_chats("\"once please\"", ToolResults::Include)
+                .unwrap(),
+            vec![chat]
+        );
     }
 
     #[test]

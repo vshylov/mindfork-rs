@@ -3717,6 +3717,30 @@ this?"*; this screen answers *"where exactly, and take me there."*
   - **A hit is opened by where its message stands at that moment**
     (`Chat::parked_place`), not by the group it was drawn in: the results are a
     snapshot, and a branch may have been switched since.
+- **What a tool returned is found only when the person asks for it.** A tool's
+  result is a message of its own (role `tool`), and the index holds its text like
+  any other's — so a note the assistant reads in every chat (`note_read`, the
+  self-model's notes) made every chat a match for any word in that note. A setting
+  of the app, **off by default** — *Search in tool results*
+  (`interface.search_tool_results`; Settings → Interface → Behavior, beside the
+  parked branches'): off, every query of the person's search — the list's filter,
+  this screen and its count, "open at the first match", the parked tables too —
+  leaves the rows of role `tool` out (`ToolResults::Exclude`); on, they are hits,
+  shown `tool · date` with the result's own words as the snippet.
+  - **A filter at query time, not at indexing**, as the parked tails': the index
+    holds the rows whatever the setting says, so it acts at once, both ways, with
+    nothing rebuilt.
+  - **`Enter` on such a hit opens the round that called the tool**: the feed draws
+    a result inside that round's card and has no block of its own for it, so a
+    jump to the result's id landed at the chat's tail. The hit carries the id of
+    the assistant message right before the run of results it stands in.
+  - **Thoughts are not indexed at all**, either way (`message.text` only —
+    [docs/research/chat-content-search.md](docs/research/chat-content-search.md)
+    §7, fork F3), nor are a call's arguments.
+  - **The person's search only.** The assistant's searches (`chat_search`,
+    `history_search`, [§9.11](#911-cross-chat-search-chat_search-and-chat_read))
+    read tool results always: a long conversation is mostly tool output, and
+    reaching it after a compaction is what `history_search` is for.
 - **One hit** = a muted `role · date` prefix plus a **snippet** — an excerpt of the
   message centred on the first match, with the matched spans drawn in the accent
   color. Snippets are built in Rust from the text the index already stores, not by
@@ -4784,7 +4808,8 @@ section and subsection), `Esc` — cancel.
   the legacy terminal mode keeping it with the terminal and the row saying so,
   §11.3; **the line-break key** — `newline_key`, auto by default, §11.5; confirming
   `Ctrl+R`/`Ctrl+E`; **search in parked branches** — `search_parked_branches`, off
-  by default, §11.2.1; **automatic chat titling** — after the user's
+  by default, §11.2.1; **search in tool results** — `search_tool_results`, off by
+  default, §11.2.1; **automatic chat titling** — after the user's
   message / after the assistant's reply (default) / off, §11.2), *Conversation
   copy (F5)* (what's included), *Notifications* (the terminal escape — OSC 777
   by default, OSC 9 or off — the bell, a ntfy topic and its token, whether the
