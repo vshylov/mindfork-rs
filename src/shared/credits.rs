@@ -192,7 +192,7 @@ pub const COMPONENTS: &[(&str, &str, &str)] = &[
     ("hmac", "0.13.0", "MIT OR Apache-2.0"),
     ("ignore", "0.4.35", "MIT OR Unlicense"),
     ("image", "0.25.10", "MIT OR Apache-2.0"),
-    ("mermaid-text", "0.57.0", "MIT"),
+    ("mermaid-text", "0.58.0", "MIT"),
     ("ogg", "0.9.2", "BSD-3-Clause"),
     ("opus-rs", "0.1.42", "BSD-3-Clause"),
     ("pbkdf2", "0.13.0", "MIT OR Apache-2.0"),

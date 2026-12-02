@@ -140,7 +140,7 @@ image = { version = "0.25.9", default-features = false, features = [
 # leboiko/markdown-reader#29/#30). 0.57.0 closed our feature request #32 (max_width as a
 # hard budget: RenderOptions::max_width_strict + Error::TooWide) — we do NOT use it,
 # our post-check via display_width is more accurate (see mermaid.rs). See docs/research/mermaid-ascii-rendering.md.
-mermaid-text = "0.57.0"
+mermaid-text = "0.58.0"
 # Extracting text from PDFs for indexing into RAG (`/rag add`, stage B1b). Pure Rust
 # (lopdf + font/CFF/CMap parsers, no C dependencies); extraction quality is
 # "best effort" — a scanned/image-only PDF yields empty text, which is acceptable.
