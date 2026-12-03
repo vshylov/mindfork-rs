@@ -10,7 +10,7 @@ why, what was measured and what was rejected — the reasoning behind the code, 
 its current shape. For the current shape read the reference documents named above;
 for the traps that recur across areas read [lessons.md](../lessons.md).
 
-## Entries (111)
+## Entries (112)
 
 - Post-M9: new tools — files, fetch_url, calculator, date/time (done)
 - Post-M9: conversation control tools (followup / rewrite) (done)
@@ -123,6 +123,7 @@ for the traps that recur across areas read [lessons.md](../lessons.md).
 - Post-M9: MCP — an edit restarts only the server it changed (done)
 - Post-M9: MCP — a changed catalog holds only the tools that changed, and names them (done)
 - Post-M9: MCP — a window shows a held tool's old and new text before it is confirmed (done)
+- Post-M9: `mindfork import` refuses a message without text (done)
 
 ### Post-M9: new tools — files, fetch_url, calculator, date/time (done)
 - **Four new tools** (`features/tools/`), all following the existing `Tool`/
@@ -7153,3 +7154,43 @@ line and switches nothing.
   CHANGELOG (Added); the roadmap; docs/lessons.md §5. CLAUDE.md reached its 30 000-byte
   cap: the oldest track line (small windows, 2026-09-30) was dropped, as its rule says.
   Unit tests 5219 green, 327 `#[ignore]` on Linux.
+
+### Post-M9: `mindfork import` refuses a message without text (done)
+
+- **Where it came from.** Preparing release 0.30.0, the `Data` rubric's seed gave
+  `content` for a message's text, as two releases' seeds had before it. `mindfork import`
+  stored every message empty and still said *"Import complete: 1 profiles, 1 chats"*,
+  exit 0 (release.md, "Release 0.30.0"). The roadmap took it as an **on demand** item
+  (1033), and the owner chose the refusal over accepting `content` as a second spelling.
+- **Why it was silent.** The format ([import-format.md](../import-format.md)) lists
+  `text` without "opt.", but `ImMessage.text` was `#[serde(default)]`. The format also
+  ignores unknown keys on purpose, to stay compatible with extensions. Together, a
+  misspelt required key read as an empty value. A missing `role` never had this
+  problem: an empty role is an unknown one, and that was always refused, with the
+  chat's key and the message's number.
+- **The change** (`features/import.rs`):
+  - `text` is an `Option`, and `ImMessage::text` refuses its absence. The refusal uses
+    `import.err.no_text`, or `import.err.text_as_content` when the message carries a
+    `content` key. That key is read as `IgnoredAny` for this purpose only and is never
+    taken as the text.
+  - The role is checked first, since it says what the message is. A system message is
+    checked too, because its text becomes the chat's system message.
+  - An empty `""` is still a message with no text. `content` beside a `text` is an
+    unknown field like any other.
+  - No `version` bump: this enforces what the format already documents. `/export json`
+    always writes the key (`to_import_json`), and the round-trip test is green.
+- **Tests.** `rejects_a_message_without_text_with_location`, in `ru` and `en`: a `content`
+  message, a message with no text, `"text": null` and a system message with only
+  thoughts are each refused with their message's place. An unknown role is still named
+  first. `an_empty_text_is_a_message` covers the valid cases. **Control red:** with
+  `ImMessage::text` returning the old empty default, the first test fails.
+- **Live, the built binary on a root of its own**:
+  - the `content` file: exit 1, *"chat c, message #0: the text is under "content", but
+    this format names it "text""*;
+  - a file whose second message has no text: exit 1, naming message #1;
+  - on both refusals the root held only what every start writes, the log and the
+    dictionaries' README: no profile, no chat, no settings;
+  - the same file with `text`: exit 0, both messages stored with their words.
+- **Docs.** import-format.md (the strictness list, the example's `text` marked
+  required); spec §12.2's import paragraph; CHANGELOG (Fixed); the roadmap item removed;
+  docs/lessons.md §8. Unit tests 5228 green.
