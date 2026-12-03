@@ -7734,3 +7734,71 @@ demo's placement and the AUR renderer clean.
 `site_legal_pages --check`, `site_llms_txt --check`, `indexnow --check`,
 `actions_pin_check`, and the self-tests of the release guard, the site gate, the web
 demo's placement and the AUR renderer clean.
+
+**The draft, checked before anyone else could see it** (§6 step 5).
+- The owner merged 1031 (00:56:00Z) and set `v0.30.0` on the merge commit `30ef6c7a`,
+  which was `origin/main`. `site.yml` held its deploy, as it should: the gate passed and
+  the build and deploy were skipped (run 47007318279).
+- **The run.** `release.yml` (run 47007425780) was green in all ten jobs in **16 min
+  19 s** (00:56:52 → 01:13:11Z). Windows took the longest at 15 min 6 s, then the demo
+  for the browser 10 min 47 s, Linux 8 min 9 s, macOS 7 min 14 s and the animation
+  5 min 8 s. **Both non-gate jobs succeeded.**
+- **The draft** was not a prerelease and held sixteen assets, 0.29.0's set. All fifteen
+  files in `sha256sums.txt` match. The notes are the `[0.30.0]` section with the
+  workflow's footer below.
+- **`install.sh` and the six animation files are 0.29.0's byte for byte** (`cmp` against
+  the files kept from 0.29.0's draft check): the reel does not show the search.
+- **The archives** hold 0.29.0's file names: Windows 48 entries, Linux 49, macOS 49.
+- **Attestations** verify for the three archives, the installer, the `.deb`, `install.sh`
+  and `mindfork-webdemo.tar`, and fail on a scratch file (exit 1).
+- **The released Linux binary on a copy of the dev root**: 402 MB, 291 chats, 1 472
+  messages. It says 0.30.0.
+  - The copy was made quiet first, as for 0.29.0: `api_keys` emptied (three stored
+    keys, the OpenAI engine), and every `MINDFORK_*`, `*_API_KEY` and `*_TOKEN` variable
+    dropped.
+  - The TUI exited 0, and `F1` drew the About window titled "mindfork v0.30.0" (the
+    root's interface is Russian). `stats` gave
+    `145c3acb61ea86fe` before and after, the fingerprint of 0.29.0's check. No stored
+    file changed, no backup was made, and the log has no warning or error from the run.
+  - Its encrypted backup holds 628 entries. It restored it into an empty root with the
+    same fingerprint: only `data.db` (compacted) and `cache.db` (never packed) differ,
+    and 627 of 627 files are dated as their sources to the second. The copies were
+    deleted.
+- **The release's feature, on the released binary**: a copy of the rubric's root, the
+  key removed. `/search quokkaberry` said "Nothing found", while "marmalade" found the
+  person's message. *Search in tool results*, toggled in Settings, wrote `true`, and
+  the same search then found the `tool` hit.
+- **The diagram that closed 0.29.0**, on the released binary: the chat holding
+  `A[/] --> B[\]` opened by itself at the start, both boxes drawn, exit 0.
+- **The demo for the browser.** Its manifest says format 2, application 0.30.0, commit
+  `30ef6c7a`, and its 33 files match their hashes. It was served locally on port 8790,
+  free by `ss -ltn`, and `curl` read that manifest back before the browser opened it.
+  The browser toolchain was 0.28.2's, still in its session's scratchpad.
+  - **Start** gave a machine ready 0.8 s after the click. `F1` drew "About · mindfork
+    v0.30.0", read from the xterm buffer.
+  - 18 requests went out, none to another origin, and there was no console error. The
+    server was stopped after the check.
+- Not checked: the Windows and macOS binaries run (no such host here); this release's
+  packages installed.
+- **Published, and what followed** (the owner, 01:30:11Z; immutable).
+  - `crates-io.yml` (run 47012078944) published the crate in 4 min 9 s. `mindfork
+    0.30.0` was on the registry at 01:34:17Z (5 574 396 bytes), 4 min 6 s after the
+    publication; crates.io's newest version is 0.30.0.
+  - `aur.yml` (run 47012078645) built, installed and ran `mindfork-rs-bin` 0.30.0 on
+    Arch (`installed: mindfork 0.30.0`). It stopped before the push, since
+    `AUR_SSH_PRIVATE_KEY` is not set — as with 0.29.0.
+  - The deploy (run 47012676686, `workflow_run`) started five seconds after crates.io
+    completed. Its gate found 0.30.0 published, and "Deploy to mindfork.io" succeeded
+    at 01:35:11Z, **5 min after the publication**.
+  - From outside:
+    - the post answers 200 at `/blog/mindfork-0-30-0/`, and the blog, the home page,
+      `/llms.txt` and the sitemap link it;
+    - the home and install pages say `"softwareVersion": "0.30.0"`;
+    - `releases/latest` resolves to `v0.30.0`;
+    - `mindfork.io/demo/mindfork-demo-dark-en.gif` is the release's, byte for byte.
+  - mindfork.io/try/ loads `webdemo/v0.30.0/`, whose manifest names commit `30ef6c7a`.
+    In the headless Chromium it was ready 2.1 s after **Start**, `F1` said "About ·
+    mindfork v0.30.0", and 22 requests went out, all to mindfork.io, with no console
+    error.
+  - Scoop and the Homebrew tap pick a release up within four and six hours; not looked
+    at.
