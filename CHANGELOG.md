@@ -14,6 +14,14 @@ split by subsystem.
 
 ## [Unreleased]
 
+## [0.30.0] — 2026-12-03
+
+**The search finds what was said, and a diagram no longer closes the app.** A search by
+content leaves out what the assistant's tools returned, so a note it reads in every chat
+no longer makes every chat a match; a new setting brings tool results back. A reply with
+a flowchart whose box holds only a slash used to make mindfork exit as soon as it was
+shown. Nothing is migrated, and going back to 0.29.0 needs no backup restored.
+
 ### Added
 
 - **Search in tool results** (*Settings → Interface → Behavior*, off by default). With
@@ -29,9 +37,28 @@ split by subsystem.
   such text is left out unless *Search in tool results* is on. The assistant's thoughts
   were never searched, and its own searches still read tool results.
 
+### Fixed
+
+- **A diagram with a box holding only a slash no longer closes the app.** A mermaid
+  flowchart with a box such as `A[/]` or `B[\]` made mindfork exit with an error as
+  soon as the chat holding it was shown — at the start too, since the last chat opens
+  by itself. The box is now drawn with its slash in it. The fix is the diagram
+  library's, `mermaid-text` 0.58.0.
+
 ### Data
 
-- **A new setting**, `interface.search_tool_results`; a file without it reads as off.
+- **No data upgrade.** The settings stay at schema 7 and the chats at 9. The search
+  index (`cache.db`) stays at its schema 3 and is not rebuilt.
+- **A new setting**, `interface.search_tool_results`; a file without it reads as off,
+  so after the update a search leaves tool results out until you turn it on.
+- **Going back to 0.29.0 needs no backup restored.** This was checked with the
+  published 0.29.0 and this version, taking turns on one data folder:
+  - 0.29.0 starts, leaves the setting in the file, and searches tool results whatever
+    it says, as before.
+  - The setting is dropped from `settings.json` the first time 0.29.0 saves its
+    settings, and this version then reads it as off.
+  - Each version restores the other's backups, with no warning, and each uses the
+    search index the other built.
 
 ## [0.29.0] — 2026-11-30
 
@@ -4589,7 +4616,8 @@ history is in the [docs/journal/](docs/journal/) log).
   (notes/RAG/self-model, sqlite-vec, per-profile isolation). Schema format is
   v1; schema versioning and migrations are formalized in later releases.
 
-[Unreleased]: https://github.com/vshylov/mindfork-rs/compare/v0.29.0...HEAD
+[Unreleased]: https://github.com/vshylov/mindfork-rs/compare/v0.30.0...HEAD
+[0.30.0]: https://github.com/vshylov/mindfork-rs/compare/v0.29.0...v0.30.0
 [0.29.0]: https://github.com/vshylov/mindfork-rs/compare/v0.28.2...v0.29.0
 [0.28.2]: https://github.com/vshylov/mindfork-rs/compare/v0.28.1...v0.28.2
 [0.28.1]: https://github.com/vshylov/mindfork-rs/compare/v0.28.0...v0.28.1

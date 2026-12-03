@@ -190,9 +190,9 @@ Backend selection: `MINDFORK_ENGINE_URL` (external, any OpenAI server) OR
 rented instead of hosted — `python tools/e2e_hf.py run`, see
 `docs/history/remote-e2e-hf.md`.
 
-## Status (2026-12-02, version 0.29.0)
+## Status (2026-12-03, version 0.30.0)
 
-The **M0–M9** plan is done, plus extensive post-M9 work — **5225 unit tests
+The **M0–M9** plan is done, plus extensive post-M9 work — **5226 unit tests
 green, 334 `#[ignore]`** (live smokes + real-clipboard round trips + the
 screenshot-dump and demo-reel regenerators).
 

@@ -10,7 +10,7 @@ They record what was done, why, what was measured and what was rejected — the 
 behind the code, not its current shape. For the current shape read the reference documents
 named above; for the traps that recur across areas read [lessons.md](../lessons.md).
 
-## Entries (101)
+## Entries (102)
 
 - Post-M9: release engineering — stage 1 (CI pipeline + toolchain pin + license) (done)
 - Post-M9: release engineering — stage 2 (version 0.9.0 + CHANGELOG + showing the version) (done)
@@ -113,6 +113,7 @@ named above; for the traps that recur across areas read [lessons.md](../lessons.
 - Release 0.28.2 (prepared)
 - Post-M9: the web demo's ALSA pin moved to 0.5 — a superseded build loses its mirrors (done)
 - Release 0.29.0 (prepared)
+- Release 0.30.0 (prepared)
 
 ### Post-M9: release engineering — stage 1 (CI pipeline + toolchain pin + license) (done)
 - **The first stage of the "release engineering" track** (design plan
@@ -7626,3 +7627,110 @@ demo's placement and the AUR renderer clean.
     error.
   - Scoop and the Homebrew tap pick a release up within four and six hours; not looked
     at.
+
+### Release 0.30.0 (prepared)
+
+- **A release PR** per [AGENTS.md §6](../../AGENTS.md), on branch `chore/release-0.30.0`.
+  The owner asked for the next version's release on 2026-12-03, after 1029 had merged.
+  It contains:
+  - `Cargo.toml` `0.29.0 → 0.30.0`, one line of `Cargo.lock`, and the site's
+    `app_version`;
+  - `CHANGELOG.md`: `[Unreleased]` → `[0.30.0] — 2026-12-03`, under a lead paragraph on
+    the search and the diagram, with a *Fixed* item found at release time (below), the
+    **Data** section rewritten from the release's measurement, a fresh `[Unreleased]`
+    and the comparison links;
+  - CLAUDE.md's status heading;
+  - a test in `mermaid.rs` for the diagram that crashed 0.29.0, and the minimum
+    `mermaid-text` raised to 0.58.0 in its module doc, `Cargo.toml`'s comment, spec
+    §11.4 and the research doc's status; a lesson in [lessons.md](../lessons.md) §10;
+  - the release's post, and `/llms.txt` regenerated from it.
+
+  **What it ships.** Since `v0.29.0`:
+  - 1030: the person's search leaves tool results out, *Search in tool results* to
+    bring them back, a tool hit opened at its calling round
+    ([ui-screens.md](ui-screens.md));
+  - 1027, 1028 and 1029: Dependabot's crate bumps — the minor-and-patch group of twelve
+    (`zip` 9.9.0, `flate2` 1.1.11, `uuid` 1.29.3, `regex` 1.13.2 and others), `scraper`
+    0.27 → 0.29 (with `html5ever` 0.40, `selectors` 0.41, `cssparser` 0.38) and
+    `mermaid-text` 0.57 → 0.58. Each also carried the About dialog's versions and
+    `pin-project-lite` 0.2.19, since 0.2.17 had been yanked and `cargo-deny` went red.
+    46 crates differ in `Cargo.lock`, eleven of them only dropped from the graph;
+  - 1026: the 0.29.0 journal.
+- **A MINOR.** The changelog has *Added*, *Changed* and *Fixed* items. No schema
+  constant moved: settings 7, profiles 1, chats 9, database 1, story 1, story calls 1,
+  `cache.db` 3.
+- **A crash found in a dependency's release notes.** Reading the bumps' notes for what a
+  person would see, `mermaid-text` 0.58.0 said a flowchart with a lone `/` or `\` as a
+  box's label "no longer panics". `mermaid.rs` deliberately does not `catch_unwind` (the
+  panic hook restores the terminal), so a panic there is the app's exit.
+  - **Measured on the published 0.29.0**: a root holding one chat whose reply is
+    `flowchart LR / A[/] --> B[\]`, imported with `mindfork import`. The TUI opens the
+    last chat by itself, and at that first start 0.29.0 exited with code 101: "panicked
+    at …/mermaid-text-0.57.0/src/parser/flowchart.rs:846:29: byte range starts at 2 but
+    ends at 1". This version, on the same root, drew two boxes holding `/` and `\` and
+    exited 0. So a person with such a reply could not start 0.29.0 again without
+    turning the diagrams off in `settings.json` by hand.
+  - It became a *Fixed* item, and `a_box_holding_a_lone_slash_is_drawn` renders the
+    diagram with both glyph sets. The published binary is its control; the test was not
+    run against 0.57.0.
+  - **Found along the way:** the seed first used `"content"` for the messages' text, as
+    the rubric's seed of 0.29.0 had. `mindfork import` accepts that key and stores
+    empty messages, with no warning; the format's key is `text`. Not this release's to
+    change; noted for the import's owner.
+- **The `Data` rubric, by measurement.**
+  - Over the storage paths, `git diff v0.29.0` holds one new stored thing: the settings'
+    `interface.search_tool_results`, a bool. No stored enum gains a value. `cache.db`'s
+    schema stays 3: the index already stored each row's role, and the setting filters
+    at query time.
+  - **Measured with the published 0.29.0**: the Linux archive kept from its draft check,
+    whose sha256 `c0f3a662…` matches the release's `sha256sums.txt`, beside a debug build
+    of this branch. Each was pointed at one root by a `defaults.json` of mode `path`,
+    with every `MINDFORK_*`, `*_API_KEY` and `*_TOKEN` variable dropped. The TUIs ran in
+    a pty read by pyte, one `/search` per run, and the stored files were hashed before
+    and after every step, `logs/` and `backups/` left out.
+  - **The root**: 0.29.0's `mindfork import` of one profile and two chats. One chat's
+    file was then given a `note_read` round whose `tool` result alone says
+    "quokkaberry", while the person's first message says "marmalade". `cache.db` was
+    deleted so that 0.29.0 would build the index. Both versions' `stats` gave
+    fingerprint `ac17cf71b5731cba`, before the steps and after step 7.
+
+    | Step | Version, setting | `/search quokkaberry` | Written |
+    |---|---|---|---|
+    | 1 | 0.29.0, absent | the `tool` hit (and "marmalade" found) | `cache.db`; the chat file, edited by hand, saved again |
+    | 2 | 0.30.0, absent | "Nothing found" ("marmalade" found) | `cache.db` |
+    | 3 | 0.30.0, turned on in *Settings → Interface → Behavior* | the `tool` hit; `Enter` opened the chat at the `note_read(pantry)` round | `settings.json`, `.bak` |
+    | 4 | 0.29.0, `true` in the file | the `tool` hit | `cache.db`; the key left in the file |
+    | 5 | 0.30.0, `true` | the `tool` hit | `cache.db` |
+    | 6 | 0.29.0 toggles *Table row separators* | — | `settings.json` without the key |
+    | 7 | 0.30.0, absent again | "Nothing found" | `cache.db` |
+
+  - Every run exited 0, and the log has no warning or error. The index was built once,
+    by 0.29.0 ("indexed=2"); every later run of either version reconciled it with
+    "unchanged=2", so neither rebuilds the other's.
+  - **Backups, encrypted**, from the root with the key `true`. 0.29.0 restores 0.30.0's
+    into an empty root, and 0.30.0 restores 0.29.0's, both with no warning. Each
+    restored `settings.json` holds the key as it was in the source, the fingerprint is
+    the same, and 0.30.0 on each finds the `tool` hit.
+  - The roots and the scripts stay in the session's scratchpad; they hold only the
+    test's data.
+- **No rehearsal.** `git diff v0.29.0 -- .github packaging tools` is empty.
+  - `release_guard.py --tag v0.30.0` accepts the tag, with the `[0.30.0]` section as its
+    notes (43 lines).
+  - Zola is not installed on the droplet, so the site's build is left to `site.yml` on
+    the pull request.
+- **Tests:** 5226 unit tests green, 327 ignored on this Linux build; the one added is the
+  diagram's. **The fetch path's crates changed** (`scraper` 0.29, `html5ever` 0.40), so
+  its network smokes ran on the droplet: six of `fetch.rs`'s seven passed — the V docs
+  page with its code, the Windows-1251 page, the spec whole, a YouTube link, a fetch
+  without a summary, and the summary smoke skipped for want of an engine — and
+  `live_search_returns_results` passed. `live_pages_over_the_ceiling_say_where_they_end`
+  failed on its first URL, before reaching its HTML one: gutenberg.org answers 503 to
+  this host for every page, its home page included (`curl`), so the refusal is the
+  site's. No model takes part in this release, so no other live smoke was run.
+
+**Gates**: unit tests green; clippy `-D warnings`, fmt, rustdoc `-D warnings`,
+`cyrillic_scan` (and its self-test), `link_check`, `doc_index_check`, `layer_check`,
+`list_scroll_check`, `claude_md_chart --check`, `wizard_rtf --check`,
+`site_legal_pages --check`, `site_llms_txt --check`, `indexnow --check`,
+`actions_pin_check`, and the self-tests of the release guard, the site gate, the web
+demo's placement and the AUR renderer clean.

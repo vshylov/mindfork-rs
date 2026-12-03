@@ -5,7 +5,7 @@
 # Rust" and keeps the project apart from an unrelated company of the same
 # name (docs/research/binary-rename.md §10).
 name = "mindfork"
-version = "0.29.0"
+version = "0.30.0"
 edition = "2024"
 # The one sentence that describes the app. The same words are in site/zola.toml,
 # packaging/nfpm.yaml and the README masthead — one description, four places that
@@ -136,8 +136,10 @@ image = { version = "0.25.9", default-features = false, features = [
 ] }
 # Rendering ```mermaid blocks in the feed as Unicode/ASCII graphics (flowchart/sequence,
 # a whitelist + a hard fallback to the source). Pure Rust (only ascii-dag is net-new);
-# ≥0.56.1 is mandatory — 0.56.0 panicked/corrupted labels on Cyrillic (our upstream fix,
-# leboiko/markdown-reader#29/#30). 0.57.0 closed our feature request #32 (max_width as a
+# ≥0.58.0 is mandatory — 0.56.0 panicked/corrupted labels on Cyrillic (our upstream fix,
+# leboiko/markdown-reader#29/#30), and up to 0.57.0 a flowchart box holding a lone `/` or `\`
+# panicked — the app does not catch it, so it closed (leboiko/markdown-reader#55; release
+# 0.30.0). 0.57.0 closed our feature request #32 (max_width as a
 # hard budget: RenderOptions::max_width_strict + Error::TooWide) — we do NOT use it,
 # our post-check via display_width is more accurate (see mermaid.rs). See docs/research/mermaid-ascii-rendering.md.
 mermaid-text = "0.58.0"
