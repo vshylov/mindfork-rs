@@ -531,6 +531,23 @@ effort tiers and Fabula — have all closed
   parse over ~300 ms. A cloud-history import would cross that line at once:
   one ChatGPT account of 2,808 conversations is 155 MB of JSON
   ([cloud-chat-import.md](research/cloud-chat-import.md) §5, F9).
+- **`mindfork import` takes a message without `text` as an empty one** — **on
+  demand**, found 2026-12-03 while preparing release 0.30.0
+  ([release.md](journal/release.md), "Release 0.30.0"). The format lists a
+  message's `text` as required ([import-format.md](import-format.md)), but
+  `ImMessage.text` is `#[serde(default)]`, and an unknown key is ignored by
+  design. So a converter that writes `content` — the spelling of OpenAI's chat
+  format, the likeliest source — gets every message stored empty. The command
+  still says *"Import complete: 1 profiles, 1 chats"* and exits 0 (measured on
+  0.30.0), and nothing shows the loss until the chat is opened. Two release
+  rubrics' seed files had this, and a missing `role` in the same file is a clear
+  refusal: *"chat c, message #0: unknown role"*. **The fix proposed:** treat a
+  missing `text` key as the same kind of structure error. Name the chat and the
+  message, and add a hint when the message carries `content` instead. An empty
+  `"text": ""` stays valid, and `/export json` always writes the key
+  (`to_import_json`), so the app's own files are not affected. This enforces what
+  the format already documents, so it needs no `version` bump. **The owner's
+  fork:** this refusal, or accepting `content` as a second spelling.
 - **`/export json` carries no tool calls and no sub-agent transcripts** —
   **deferred**. The `mindfork-import` v1 document has no place for them; every
   such export says so, and `md` keeps everything
