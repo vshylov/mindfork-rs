@@ -3642,3 +3642,14 @@ on the step it was 43. And size such a job from a run on the runner, not from th
 droplet: the same suite's run took 107 s there against 75 here, so a plan that fitted
 in ten minutes on paper took thirty.
 — *cargo-mutants — researched, probed, and not adopted as a job in CI*.
+
+**A bumped crate's "no longer panics" is a crash this app may have shipped — read the
+notes of what runs uncaught.** Dependabot's `mermaid-text` 0.58.0 merged green, its notes
+saying a flowchart box holding a lone `/` "no longer panics". `mermaid.rs` does not
+`catch_unwind` by design, so for us that panic was an exit: the published 0.29.0 exited
+with code 101 on opening a chat holding `A[/] --> B[\]` — at every start, since the last
+chat opens by itself. No test of ours had that diagram, and CI could not have seen it.
+**At a release, read each bump's notes for "panic" and "crash" where the crate runs on
+the drawing path, reproduce on the published binary, and pin the case with a test that
+calls our own wrapper** — that test, not the version number, is what keeps a later
+downgrade honest. — *release — Release 0.30.0*.

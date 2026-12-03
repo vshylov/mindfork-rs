@@ -9,9 +9,12 @@
 //! ([`Writer::end_codeblock`]) prints the source as a code block,
 //! byte-for-byte as with the toggle disabled. Worst case = previous behavior.
 //!
-//! Requires `mermaid-text` ≥ 0.56.1: 0.56.0 panicked and silently corrupted
+//! Requires `mermaid-text` ≥ 0.58.0: 0.56.0 panicked and silently corrupted
 //! labels on multibyte (Cyrillic) input — our upstream fix
-//! (leboiko/markdown-reader#29/#30). 0.57.0 closed our feature request #32 (a
+//! (leboiko/markdown-reader#29/#30) — and up to 0.57.0 a flowchart box holding
+//! a lone `/` or `\` (`A[/]`) panicked on a byte range, which closed the app
+//! whenever such a chat was shown (leboiko/markdown-reader#55; release 0.30.0,
+//! docs/journal/release.md). 0.57.0 closed our feature request #32 (a
 //! hard width budget via `RenderOptions::max_width_strict` →
 //! `Error::TooWide`); we deliberately do NOT use it — our post-check via
 //! [`wrap::display_width`] is more accurate (accounts for the double width of
@@ -113,6 +116,23 @@ mod tests {
             !joined.contains("[Доступ"),
             "a bracket leaked into a label: {joined}"
         );
+    }
+
+    #[test]
+    fn a_box_holding_a_lone_slash_is_drawn() {
+        // Up to mermaid-text 0.57.0 this panicked ("byte range starts at 2 but
+        // ends at 1"), and with no `catch_unwind` here that closed the app at
+        // every start that reopened the chat. 0.58.0 draws the slashes as labels.
+        let compat = Palette::for_theme(crate::shared::config::Theme::Auto).with_compat(true);
+        for palette in [Palette::default(), compat] {
+            let lines = render_mermaid_block("flowchart LR\n    A[/] --> B[\\]\n", 90, &palette)
+                .expect("should render");
+            let joined: String = lines
+                .iter()
+                .flat_map(|l| l.spans.iter().map(|s| s.content.as_ref()))
+                .collect();
+            assert!(joined.contains('/') && joined.contains('\\'), "{joined}");
+        }
     }
 
     #[test]

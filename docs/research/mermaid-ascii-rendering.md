@@ -12,6 +12,14 @@ soft hint (14/28 overflows) — closed by our own post-check, as planned. Below
 is the history of the 2026-07-14 spike (verdict NO-GO on 0.56.0) that led to
 the fix.
 
+**Update (2026-12-03, release 0.30.0):** the corpus missed one panic. Up to 0.57.0 a
+flowchart box holding a lone `/` or `\` (`A[/] --> B[\]`) panicked in the flowchart
+parser ("byte range starts at 2 but ends at 1",
+[issue #55](https://github.com/leboiko/markdown-reader/issues/55)); the published
+0.29.0 exited with code 101 on opening a chat holding one. 0.58.0 draws such a box as a
+literal label, the minimum is now 0.58.0, and `mermaid.rs` tests the diagram in both
+glyph sets ([release journal](../journal/release.md), "Release 0.30.0").
+
 Related documents: [ADR 0003](../decisions/0003-own-markdown-renderer.md) (our
 own markdown renderer — this is where diagram rendering would plug in),
 [spec §11.4](../../spec.md) (the feed and markdown),

@@ -4355,8 +4355,9 @@ Design record: [docs/history/in-feed-search.md](docs/history/in-feed-search.md).
   attribute names and values are markup and stay off screen. Not an HTML parser —
   no tree is built, so malformed markup degrades into text rather than an error.
 - **Mermaid diagrams** (` ```mermaid ` blocks) are rendered as text graphics
-  (the `mermaid-text` crate ≥ 0.56.1 — our own upstream multi-byte fix,
-  [research doc](docs/research/mermaid-ascii-rendering.md)) — the
+  (the `mermaid-text` crate ≥ 0.58.0 — 0.56.1 carries our own upstream multi-byte
+  fix, and up to 0.57.0 a flowchart box holding a lone `/` or `\` panicked, which
+  closed the app; [research doc](docs/research/mermaid-ascii-rendering.md)) — the
   `interface.render_mermaid` setting, a toggle in the "Interface" section, **on by
   default**. The rule is a **hard fallback rather than clipping** (a diagram with
   cut-off arrows is unreadable, unlike a clipped table): only a whitelist of
