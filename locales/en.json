@@ -2670,6 +2670,8 @@
   "import.err.dup_chat_key": "duplicate chat key: {key}",
   "import.err.unknown_profile_key": "chat {chat} references an unknown profile: profile_key = {profile_key} (the profile must be in the same file)",
   "import.err.bad_role": "chat {chat}, message #{index}: unknown role \"{role}\" (allowed: user/assistant/system)",
+  "import.err.no_text": "chat {chat}, message #{index}: no \"text\" field — a message's text goes in \"text\" (an empty one is \"text\": \"\")",
+  "import.err.text_as_content": "chat {chat}, message #{index}: the text is under \"content\", but this format names it \"text\" (see docs/import-format.md)",
   "import.card.png_no_card": "The picture holds no character card: none of its text chunks is one (an image host that re-encodes a card drops it — take the card from where it was made).",
   "import.card.png_truncated": "The PNG is cut short: its chunks end before the file says they do.",
   "import.card.png_unreadable": "The PNG carries a card chunk, but it cannot be read as a card.",
