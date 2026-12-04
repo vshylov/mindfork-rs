@@ -120,10 +120,41 @@ struct ImChat {
 struct ImMessage {
     #[serde(default)]
     role: String,
+    /// Required (docs/import-format.md): a message without it is refused, not
+    /// stored empty. An empty `""` is a message with no text, and stays valid.
+    text: Option<String>,
+    /// Never read as the text: it is here only so that a refusal can say the
+    /// file spelled the text `content`, as OpenAI's chat format does.
     #[serde(default)]
-    text: String,
+    content: Option<serde::de::IgnoredAny>,
     thoughts: Option<String>,
     timestamp: Option<String>,
+}
+
+impl ImMessage {
+    /// The message's text, or the refusal for a message that has none: a key
+    /// a converter misspelt would otherwise import every message empty, with
+    /// "Import complete" and nothing to show the loss (docs/journal/tools.md,
+    /// "`mindfork import` refuses a message without text").
+    fn text(&self, chat: &str, index: usize, loc: &Locale) -> Result<String> {
+        match (&self.text, &self.content) {
+            (Some(text), _) => Ok(text.clone()),
+            (None, Some(_)) => bail!(
+                "{}",
+                loc.tf(
+                    "import.err.text_as_content",
+                    &[("chat", chat), ("index", &index.to_string())]
+                )
+            ),
+            (None, None) => bail!(
+                "{}",
+                loc.tf(
+                    "import.err.no_text",
+                    &[("chat", chat), ("index", &index.to_string())]
+                )
+            ),
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -282,15 +313,11 @@ fn map_chat(c: &ImChat, profile_id: Uuid, loc: &Locale) -> Result<Chat> {
     let mut first_system: Option<String> = None;
     let mut messages = Vec::new();
     for (i, m) in c.messages.iter().enumerate() {
+        // `None` — a system message, which the history does not hold.
         let role = match m.role.to_ascii_lowercase().as_str() {
-            "user" => MessageRole::User,
-            "assistant" => MessageRole::Assistant,
-            "system" => {
-                if first_system.is_none() {
-                    first_system = Some(m.text.clone());
-                }
-                continue;
-            }
+            "user" => Some(MessageRole::User),
+            "assistant" => Some(MessageRole::Assistant),
+            "system" => None,
             other => bail!(
                 "{}",
                 loc.tf(
@@ -299,7 +326,14 @@ fn map_chat(c: &ImChat, profile_id: Uuid, loc: &Locale) -> Result<Chat> {
                 )
             ),
         };
-        let mut msg = Message::new(role, m.text.clone());
+        let text = m.text(&c.key, i, loc)?;
+        let Some(role) = role else {
+            if first_system.is_none() {
+                first_system = Some(text);
+            }
+            continue;
+        };
+        let mut msg = Message::new(role, text);
         msg.thoughts = m.thoughts.clone().filter(|t| !t.is_empty());
         if let Some(ts) = parse_time(m.timestamp.as_deref()) {
             msg.timestamp = ts;
@@ -577,6 +611,73 @@ mod tests {
                       "messages": [{ "role": "tool", "text": "x" }] }] }"#;
         let err = parse_import(json, ru()).unwrap_err().to_string();
         assert!(err.contains("c-9") && err.contains("tool"), "{err}");
+    }
+
+    /// A message without `text` is refused with its place, not stored empty —
+    /// and when it says `content` (OpenAI's spelling), the refusal names that.
+    #[test]
+    fn rejects_a_message_without_text_with_location() {
+        let file = |message: &str| {
+            format!(
+                r#"{{ "format": "mindfork-import", "version": 1,
+                  "profiles": [{{ "key": "p", "name": "P" }}],
+                  "chats": [{{ "key": "c-4", "profile_key": "p",
+                              "messages": [{{ "role": "user", "text": "Hi" }}, {message}] }}] }}"#
+            )
+        };
+        for lang in [Lang::Ru, Lang::En] {
+            let loc = locale(lang);
+            let content =
+                parse_import(&file(r#"{ "role": "assistant", "content": "Hello" }"#), loc)
+                    .unwrap_err()
+                    .to_string();
+            assert_eq!(
+                content,
+                loc.tf(
+                    "import.err.text_as_content",
+                    &[("chat", "c-4"), ("index", "1")]
+                ),
+            );
+            assert!(
+                content.contains("content") && content.contains("text"),
+                "{content}"
+            );
+            for message in [
+                r#"{ "role": "assistant" }"#,
+                r#"{ "role": "assistant", "text": null }"#,
+                r#"{ "role": "system", "thoughts": "x" }"#,
+            ] {
+                let err = parse_import(&file(message), loc).unwrap_err().to_string();
+                assert_eq!(
+                    err,
+                    loc.tf("import.err.no_text", &[("chat", "c-4"), ("index", "1")]),
+                    "{message}"
+                );
+            }
+        }
+        // An unknown role is still named first: the role says what the message is.
+        let err = parse_import(&file(r#"{ "role": "tool" }"#), ru())
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("tool"), "{err}");
+    }
+
+    /// An empty text is a message with no text — valid, kept as it is — and
+    /// `content` beside a `text` is an unknown field like any other.
+    #[test]
+    fn an_empty_text_is_a_message() {
+        let json = r#"{ "format": "mindfork-import", "version": 1,
+          "profiles": [{ "key": "p", "name": "P" }],
+          "chats": [{ "key": "c", "profile_key": "p", "messages": [
+            { "role": "user", "text": "" },
+            { "role": "assistant", "text": "Hello", "content": "ignored" } ] }] }"#;
+        let r = parse_import(json, ru()).unwrap();
+        let texts: Vec<_> = r.chats[0]
+            .messages
+            .iter()
+            .map(|m| m.text.as_str())
+            .collect();
+        assert_eq!(texts, ["", "Hello"]);
     }
 
     /// A leading BOM - what a Windows editor saves - is dropped.

@@ -14,6 +14,16 @@ split by subsystem.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`mindfork import` refuses a message without text instead of storing it empty.**
+  A file whose messages put their text under `content` — as OpenAI's chat format
+  does — imported every message empty, and the command still said *Import
+  complete*. Such a file is now refused before anything is written, with the chat
+  and the message named and a note that this format calls the field `text`. A
+  message with `"text": ""` is still imported, and files made by `/export json`
+  are not affected.
+
 ## [0.30.0] — 2026-12-03
 
 **The search finds what was said, and a diagram no longer closes the app.** A search by

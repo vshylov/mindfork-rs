@@ -34,8 +34,10 @@ mindfork-rs.
 - **Strict about structure, tolerant of extension.** Unknown fields are
   silently ignored (a compatible format extension doesn't require a version
   bump); a violation of the described structure (wrong `format`, duplicate
-  keys, a reference to a missing profile, an unknown role) is an error with
-  an explanation.
+  keys, a reference to a missing profile, an unknown role, a message without
+  `text`) is an error with an explanation. A message's text is `text`, not
+  `content` as in OpenAI's chat format: a file that says `content` is refused
+  with a note that says so, never imported as empty messages.
 - **Downgrade guard.** `version` newer than the app supports → refusal asking
   you to update the app (silent corruption is worse than a refusal).
 - The file is read as UTF-8; a leading BOM is allowed and stripped.
@@ -78,7 +80,7 @@ mindfork-rs.
       "messages": [
         {
           "role": "user",          // user | assistant | system (case-insensitive)
-          "text": "…",
+          "text": "…",             // required; "" is a message with no text
           "thoughts": null,        // opt.: the assistant's chain-of-thought (CoT) block
           "timestamp": "…"         // opt., RFC 3339
         }

@@ -2994,6 +2994,8 @@
   "import.err.dup_chat_key": "дублирующийся key чата: {key}",
   "import.err.unknown_profile_key": "чат {chat} ссылается на неизвестный профиль: profile_key = {profile_key} (профиль должен быть в этом же файле)",
   "import.err.bad_role": "чат {chat}, сообщение #{index}: неизвестная роль «{role}» (допустимы user/assistant/system)",
+  "import.err.no_text": "чат {chat}, сообщение #{index}: нет поля «text» — текст сообщения пишется в «text» (пустой — \"text\": \"\")",
+  "import.err.text_as_content": "чат {chat}, сообщение #{index}: текст лежит в поле «content», а в этом формате оно называется «text» (см. docs/import-format.md)",
   "import.card.png_no_card": "В картинке нет карточки персонажа: ни один её текстовый блок не карточка (хостинг картинок, который пережимает файл, её выбрасывает — возьмите карточку там, где её сделали).",
   "import.card.png_truncated": "PNG обрезан: его блоки кончаются раньше, чем говорит файл.",
   "import.card.png_unreadable": "В PNG есть блок карточки, но прочитать его как карточку не удаётся.",

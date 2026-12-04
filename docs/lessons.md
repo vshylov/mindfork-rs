@@ -2781,6 +2781,16 @@ Before opening such a pull request, search the policy for the folder, the log or
 the feature, and before a release read §2, §3, §6 and §7 against the changelog.
 — *Release 0.29.0* ([journal/release.md](journal/release.md)).
 
+**A format that ignores unknown keys has to refuse a missing required one.** The
+`mindfork-import` reader ignores unknown fields on purpose, and its message `text` was
+`#[serde(default)]`. Together they made a misspelt key silent: a file that said
+`content`, as OpenAI's format does, imported every message empty and reported *Import
+complete*. Two releases' rubric seeds had it, and nobody noticed until a third looked
+at the screen. Tolerance of extension is only safe if every field the format calls
+required is an `Option` the reader refuses when absent, with the place named, and, where
+a likely misspelling exists, a note naming it. — *tools — `mindfork import` refuses a
+message without text* ([journal/tools.md](journal/tools.md)).
+
 ## 9. Live runs and model behaviour
 
 **An address a model must repeat goes in a sentence, not inside `[… <address> …]`.**
