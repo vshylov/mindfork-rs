@@ -10,7 +10,7 @@ why, what was measured and what was rejected — the reasoning behind the code, 
 its current shape. For the current shape read the reference documents named above;
 for the traps that recur across areas read [lessons.md](../lessons.md).
 
-## Entries (117)
+## Entries (118)
 
 - Post-M9: managed — preflight model-file check (done)
 - Post-M9: `--no-mmap` flag + field hints in settings (done)
@@ -129,6 +129,7 @@ for the traps that recur across areas read [lessons.md](../lessons.md).
 - Post-M9: Gemini 4 takes thinking levels, and a text reply's signature is kept (done)
 - Post-M9: a reply Gemini discards as malformed (done)
 - Post-M9: Neon left its tools alone and Hydrogen did not, replayed with no defect found (done)
+- Post-M9: Qwen4-35B-A3B through OpenRouter, measured with no defect found (done)
 
 ### Post-M9: managed — preflight model-file check (done)
 - **Symptom**: in managed mode, with a missing/inaccessible GGUF, the app would hang for
@@ -7773,3 +7774,141 @@ off.
     sample.
 
   The investigation cost about 70 requests to the Gemini API.
+
+### Post-M9: Qwen4-35B-A3B through OpenRouter, measured with no defect found (done)
+
+- **Why.** On 2026-12-12 the owner asked how well the app works with
+  `qwen/qwen4-35b-a3b`, the open-weight Qwen4 that OpenRouter has served since
+  2026-12-03. No production code reads a Qwen model's name, so nothing in the app
+  had to learn this one. The question was what the gateway and the model do, and it
+  was answered by measuring. No code changed.
+- **What the gateway publishes.** `GET /model/qwen/qwen4-35b-a3b` says:
+  - a window of 1 048 576 tokens;
+  - text, image and video in, `tools` listed;
+  - reasoning on by default, `mandatory: false`, efforts `xhigh`, `high`, `low`,
+    `none`, default `high`;
+  - $0.024 and $0.144 per million tokens in and out, $0.0012 for a cache read.
+
+  Fourteen providers serve it, from int4 to bf16. Two have a smaller window
+  (Venice 500k, io.net 262k), and most cap a reply at 65 536 tokens. The app reads
+  the entry as it should: `a_variant_slug_has_its_models_facts_live` got the window
+  and the sampling list on the `:nitro` slug, and the account's list carries the
+  model with tools.
+- **Every provider, one at a time.** Each was pinned (`provider.only`, no
+  fallbacks) and asked two streamed questions, one to reason over and one that
+  takes a tool:
+  - 14 of 14 sent the thoughts in `delta.reasoning` and the answer in `content`,
+    with no `<think>` in the text;
+  - 14 of 14 returned the call with arguments that parse and
+    `finish_reason: tool_calls`.
+- **Efforts.** Three runs of each value on the default route:
+
+  | asked | reasoning tokens |
+  |---|---|
+  | nothing | 36, 35, 30 |
+  | `none` | 0, 0, 0 |
+  | `minimal` | 16, 19, 16 |
+  | `low` | 19, 19, 20 |
+  | `medium` | 16, 17, 16 |
+  | `high` | 38, 21, 29 |
+  | `xhigh` | 28, 35, 23 |
+  | `max` | 34, 25, 19 |
+  | `reasoning: {enabled: false}` | 0, 0, 0 |
+  | `reasoning: {enabled: true}` | 25, 29, 20 |
+  | `thinking: false` + `enable_thinking: false` | 24, 20, 23 |
+
+  The question is too short for the depths to come apart. What the table shows is
+  that no value was refused, the three the entry does not list included: the list
+  describes and does not validate, as
+  [openrouter-mode.md](../research/openrouter-mode.md) §11 found. Both spellings of
+  "off" read 0, so the silent turns and the thinking switch hold on this model.
+  llama.cpp's fields alone did not turn it off, which is why the gateway dialect
+  sends `reasoning`.
+- **The smokes.** All of these were green on the model:
+  - the mode's own client (`gateway_live_tests`), six of six: thoughts, answer and
+    who served; a tool round trip; a tool's image seen; the `:nitro` facts; the
+    key; the catalogues;
+  - on the production supervisor, `continue_in_the_mode_follows_the_route_table_live`
+    with this model as the arm that restarts;
+  - through `external` at the gateway: `simple_generation`,
+    `tool_call_is_emitted_and_parsed`,
+    `a_gateway_streams_thoughts_under_its_own_field_name`,
+    `a_gateway_stops_reasoning_when_the_switch_is_off` (0 reasoning tokens),
+    `a_gateways_catalogue_decides_whether_images_are_sent_live` (`supported`),
+    `auto_title_first_reply_e2e_live`, `continue_through_a_gateway_live`
+    (`gateway-refuses`).
+- **The whole `e2e_live` set**, 104 smokes, ran through `external` at the gateway
+  with the local bge-m3. It took 708 s and $0.073. 25 skipped: nine read
+  llama.cpp's slots, twelve need another cloud's key, three the sandbox, one a
+  managed `llama-server`. 71 were green and 8 red. Every turn of the green ones
+  ended `Stop`, with no re-ask and no arguments left unparsed.
+
+  | red smoke | why |
+  |---|---|
+  | `cached_tokens_e2e_live` | the llama.cpp arm: it asserts a slot's prefix; see the cache below |
+  | `llm_name_and_history_e2e_live` | it names the model from `/models`, which on a gateway lists hundreds |
+  | `summary_usage_e2e_live` | it asserts llama.cpp's `timings` |
+  | `mcp_filesystem_e2e_live` | no `npx` on the run's `PATH` |
+  | `fetched_page_is_searched_in_its_birth_turn_e2e_live` | the CPU embedder had indexed 288 of 1 579 fragments when the model searched; the model then said twice that it would read the pages and never called `attachment_read` |
+  | `code_edit_legacy_encoding_e2e_live` | it called `code_write` on the whole five-line file, not `code_edit`; the file stayed windows-1251, with no `EF BF BD` |
+  | `self_model_gate_en_e2e_live` | asked to "call add_insight", it called `update_user_model` |
+  | `self_model_graph_e2e_live` | the same, asked in Russian |
+
+  The last three were run three more times each: 9 of 9 green on Qwen4, and 9 of 9
+  on `qwen/qwen3.6-35b-a3b` as the control. So each missed once in four runs; that
+  is not a rule.
+- **`/continue` stays refused.** The route table lets only Anthropic up to 4.5 and
+  Google continue through a gateway (spec §6.4), so this model gets the note. Per
+  provider, with a trailing assistant `The capital of France` and reasoning off:
+  - 10 of 14 continued (` is Paris.`);
+  - 4 restarted: Chutes, Makora, Featherless and Morph.
+
+  The default route reaches Makora often, so a continuation would be glued to a
+  restart. The refusal is right.
+- **Video.** A YouTube link through this model is refused with
+  `400 "Missing Content-Length of multimodal url"`, as `qwen/qwen3.6-flash` was
+  refused in [openrouter-mode.md](../research/openrouter-mode.md) §4.5. The model
+  is in the video picker after the Gemini family. A list is ordered by that
+  measurement and never narrowed by it (spec §11.6).
+- **The prompt cache follows the route, and the route sticks only above about 20k
+  tokens.**
+  - What the smokes showed: the OpenRouter-mode cache smoke read 99 % on its first
+    run's second turn, and two more runs read 0 %, while the `external` arm read
+    0 % in all five of its runs. The mode's arm asserts only that the figure
+    reaches the counter, so it was green each time.
+  - What a recording proxy showed: placed between `cached_tokens_e2e_live` and the
+    gateway, it saw the two turns of a run go to two providers (Makora, then
+    DeepInfra; DeepInfra, then Makora), with the same system message.
+  - Outside the app: two turns sharing a prefix, `max_tokens` 50, reasoning off,
+    streamed as the app streams them (six of the ~21.3k runs were not). The table counts runs where the second turn reached the
+    provider of the first:
+
+  | prompt | runs that stayed on the first provider |
+  |---|---|
+  | ~10.6k | 5 of 14 |
+  | ~13.0k | 0 of 5 |
+  | ~15.4k | 2 of 5 |
+  | ~17.7k | 1 of 5 |
+  | ~18.9k | 2 of 5 |
+  | ~20.1k | 5 of 5 |
+  | ~21.3k | 34 of 34 |
+  | ~44.4k | 5 of 5 |
+
+  The ~21.3k row includes the two fields the app's body had and the probe's did
+  not (`thinking: false`, `max_tokens: 2048`), at 4 of 4 each. So this is the
+  gateway's routing. Below about 20k tokens, the turns of one conversation land
+  wherever the route sends them, and `cache 0%` on the counter early in a chat
+  means that. It was measured on this model only.
+- **The model's Russian.** In the 104 smokes, two Chinese words appeared inside
+  Russian replies: `宏` ("macro") in front of the Russian word for it, and
+  `相关信息` ("relevant information") in the middle of a sentence. One Russian word
+  was misspelt. These are the model's; they are worth knowing before it is
+  recommended for a Russian profile.
+- **Not measured.**
+  - The managed mode: a 35B model does not fit the 8 GB machine the checks ran
+    on. The llama.cpp built there the same day (`8ea3a8cca`) has a `qwen4exp`
+    architecture, but that this is the model's architecture was not checked.
+  - The story engine.
+  - The TUI by hand.
+- **No change.** No defect of the app was found and no code changed. Every probe
+  included, the gateway billed $0.13.

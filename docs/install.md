@@ -2328,11 +2328,20 @@ Without `MINDFORK_ENGINE_DIALECT`, `continue_in_prose_e2e_live` is the control o
 smokes, 121 of them multi-round end-to-end conversations written for a local
 stack where a token costs nothing and a 20k-token ballast is free: against a
 metered endpoint that is hours of wall clock and a real bill. Name the smokes
-you need, as above. One more thing follows from "written for a local stack":
+you need, as above. How real the bill is depends on the model: on
+`qwen/qwen4-35b-a3b`, at $0.024 per million tokens in, the 104 `e2e_live`
+smokes took 12 minutes and $0.07 (2026-12-12, [docs/journal/engine.md](journal/engine.md)). One more
+thing follows from "written for a local stack":
 some of those smokes assert **llama.cpp's** behaviour rather than an
 OpenAI-compatible server's — `accepts_creative_sampling_extensions` checks that
 the sampling *extensions* are accepted, which a gateway drops by design (§3).
 A red result there is a statement about the stack, not necessarily a defect.
+Three `e2e_live` smokes are red on a gateway for the same kind of reason:
+`cached_tokens_e2e_live` asserts a llama.cpp slot's prefix (the gateway has an
+arm of its own, `cached_tokens_openrouter_e2e_live`), `llm_name_and_history_e2e_live`
+names the model from a `/models` that lists one, and `summary_usage_e2e_live`
+asserts llama.cpp's `timings`. Nine more skip, saying the server reports no
+slots.
 (`auto_compaction_fires_without_the_command_live` used to be the other one: it
 leaves the window for the engine to report, and a gateway reported none. The
 catalogue answers that now, §3 — so on a gateway whose catalogue lists
