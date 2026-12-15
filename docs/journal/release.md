@@ -10,7 +10,7 @@ They record what was done, why, what was measured and what was rejected — the 
 behind the code, not its current shape. For the current shape read the reference documents
 named above; for the traps that recur across areas read [lessons.md](../lessons.md).
 
-## Entries (102)
+## Entries (103)
 
 - Post-M9: release engineering — stage 1 (CI pipeline + toolchain pin + license) (done)
 - Post-M9: release engineering — stage 2 (version 0.9.0 + CHANGELOG + showing the version) (done)
@@ -114,6 +114,7 @@ named above; for the traps that recur across areas read [lessons.md](../lessons.
 - Post-M9: the web demo's ALSA pin moved to 0.5 — a superseded build loses its mirrors (done)
 - Release 0.29.0 (prepared)
 - Release 0.30.0 (prepared)
+- Release 0.31.0 (prepared)
 
 ### Post-M9: release engineering — stage 1 (CI pipeline + toolchain pin + license) (done)
 - **The first stage of the "release engineering" track** (design plan
@@ -7802,3 +7803,102 @@ demo's placement and the AUR renderer clean.
     error.
   - Scoop and the Homebrew tap pick a release up within four and six hours; not looked
     at.
+
+### Release 0.31.0 (prepared)
+
+- **A release PR** per [AGENTS.md §6](../../AGENTS.md), on branch `chore/release-0.31.0`.
+  The owner asked for the next version's release on 2026-12-15, after 1041 had merged.
+  It contains:
+  - `Cargo.toml` `0.30.0 → 0.31.0`, one line of `Cargo.lock`, and the site's
+    `app_version`;
+  - `CHANGELOG.md`: `[Unreleased]` → `[0.31.0] — 2026-12-15`, under a lead paragraph on
+    the edit and the import, the sections in the file's order (*Added*, *Fixed*,
+    *Data*), the **Data** section rewritten from the release's measurement, a fresh
+    `[Unreleased]` and the comparison links;
+  - CLAUDE.md's status heading and test count;
+  - the release's post, and `/llms.txt` regenerated from it.
+
+  **What it ships.** Since `v0.30.0`:
+  - 1041: `/edit N`, a message edited in place in the input box's own mode
+    ([ui-input.md](ui-input.md), [message-edit.md](../research/message-edit.md));
+  - 1034: `mindfork import` refuses a message whose text is under `content`, found by
+    the 0.30.0 rubric ([storage.md](storage.md));
+  - 1035–1038 and 1040: Dependabot's bumps of pinned actions — `taiki-e/install-action`
+    2.90.11 → 2.90.19, `actions/setup-node` 7.2.0, `aws-actions/configure-aws-credentials`
+    6.3.2, `EmbarkStudios/cargo-deny-action` 2.1.5;
+  - 1032, 1033 and 1039: the 0.30.0 journal, a roadmap line, and Qwen4-35B-A3B through
+    OpenRouter measured with no defect found.
+- **A MINOR.** The changelog has *Added* and *Fixed* items. No crate changed: `Cargo.lock`
+  differs from `v0.30.0` only in the version line. No schema constant moved: settings 7,
+  profiles 1, chats 9, database 1, story 1, story calls 1, `cache.db` 3. No stored enum
+  gains a value. The privacy policy needs no change: an edit stores when it was made
+  and keeps no old text, and nothing new leaves the machine.
+- **The `Data` rubric, by measurement.**
+  - Over the storage paths, `git diff v0.30.0` holds one new stored thing:
+    `Message.edited_at`, an `Option` written only when set
+    (`skip_serializing_if`). The feature's PR claimed that an older build reads such a
+    chat and drops the mark on its next save; it had not been run against one.
+  - **Measured with the published 0.30.0**: its Linux archive downloaded from the
+    release, whose sha256 `50f057ba…` matches the release's `sha256sums.txt`, beside a
+    debug build of this branch. Each was pointed at one root by a `defaults.json` of
+    mode `path`, with every `MINDFORK_*`, `*_API_KEY` and `*_TOKEN` variable dropped.
+    The TUIs ran in a pty read by pyte, and the stored files were hashed before and
+    after every step, `logs/` and `backups/` left out. No model was needed: the edit
+    is the person's, and the chat stayed "not configured". The roots' interface was
+    Russian; the strings below are the English locale's.
+  - **The root**: 0.30.0's `mindfork import` of one profile and two chats. The person's
+    first message in "Pantry" says "marmalade". Both versions' `stats` gave fingerprint
+    `f773dedd0c3872c1`.
+
+    | Step | Version | What was done and seen | Written |
+    |---|---|---|---|
+    | 1 | 0.30.0 | `/search marmalade`: the person's message | `cache.db` (built, "indexed=2"), the first start's `settings.json`, the chat's `.bak` |
+    | 2 | 0.31.0 | `/edit 1`, "marmalade" → "quokkaberry", `Enter`: *edited* on #1's header, the `ui.edit.done` note | the chat file, with `edited_at`; `cache.db` |
+    | 3 | 0.30.0 | #1 shows "quokkaberry", unmarked; `/search quokkaberry` finds it, `/search marmalade` finds nothing | `cache.db`; the chat file, `edited_at` dropped |
+
+  - **What made 0.30.0 save** was the typed `/search`: a dirty draft is flushed and the
+    chat written (`handle_set_draft`). On a fresh root, edited by 0.31.0 the same way:
+    0.30.0 started, went to the list with `Esc` and back with `Enter`, and quit —
+    nothing written, the mark kept; 0.31.0 then drew *edited* and wrote nothing.
+    0.30.0 again, one letter typed, quit: the chat file written, `edited_at` gone, the
+    text still the edited one; 0.31.0 then drew #1 unmarked, the draft "x" in its box.
+    So the changelog says when the mark goes: at 0.30.0's first save of that chat, one
+    letter typed being enough.
+  - The index: 0.31.0's edit updated it, and 0.30.0's next start reconciled
+    "unchanged=2". Neither version rebuilds the other's.
+  - **Backups, encrypted**, from a third root holding an edited message (fingerprint
+    `0605c1ea20e1a637` before the edit, `b470479f69fd7a64` after, the same from both
+    versions). 0.30.0 restores 0.31.0's into an empty root and 0.31.0 restores 0.30.0's,
+    both exit 0 with no warning. Each restored chat holds `edited_at`, both versions'
+    `stats` give `b470479f69fd7a64`, and 0.31.0 on each draws *edited* over the new
+    text.
+  - **The import's fix, on both.** A file whose message has `"content"` and no `"text"`:
+    0.30.0 said "Import complete: 1 profiles, 1 chats." and stored the message as `""`;
+    0.31.0 exited 1 with `chat c, message #0: the text is under "content", but this
+    format names it "text" (see docs/import-format.md)`, and the root held only the
+    dictionaries' README every command lays down.
+  - Every TUI run exited 0, and no log of any root has a warning or an error.
+  - The roots and the scripts stay in the session's scratchpad; they hold only the
+    test's data.
+  - **Found along the way, not changed:** the import's refusals count from 0 ("message
+    #0", "chat #0"), while the feed numbers messages from #1. The new refusal follows
+    `bad_role`, `no_text` and the empty-key ones, which have done so since the format
+    was added.
+- **No rehearsal.** `git diff v0.30.0 -- packaging tools` is empty. Under `.github`,
+  six workflows changed only by Dependabot's bumps of pinned actions (above);
+  `release.yml` takes the `taiki-e/install-action` and `setup-node` bumps, as 0.27.0
+  took one.
+  - `release_guard.py --tag v0.31.0` accepts the tag, with the `[0.31.0]` section as its
+    notes (44 lines).
+  - Zola is not installed on the droplet, so the site's build is left to `site.yml` on
+    the pull request.
+- **Tests:** 5269 unit tests green, 328 ignored on this Linux build, as CLAUDE.md says
+  after 1041. The feature's live smoke ran on its own PR (live **GO**, Gemini); this
+  release adds no code, so no live smoke was run here.
+
+**Gates**: unit tests green; clippy `-D warnings`, fmt, rustdoc `-D warnings`,
+`cyrillic_scan` (and its self-test), `link_check`, `doc_index_check`, `layer_check`,
+`list_scroll_check`, `claude_md_chart --check`, `wizard_rtf --check`,
+`site_legal_pages --check`, `site_llms_txt --check`, `indexnow --check`,
+`actions_pin_check`, and the self-tests of the release guard, the site gate, the web
+demo's placement and the AUR renderer clean.

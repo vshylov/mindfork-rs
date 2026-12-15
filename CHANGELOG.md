@@ -14,6 +14,14 @@ split by subsystem.
 
 ## [Unreleased]
 
+## [0.31.0] — 2026-12-15
+
+**A message is corrected where it stands.** `/edit N` opens a message's text in the
+input box, and `Enter` keeps the change: nothing under the message is removed and no
+branch is made. `mindfork import` now refuses a file that puts the text under
+`content`, where it used to store every message empty. Nothing is migrated, and going
+back to 0.30.0 needs no backup restored.
+
 ### Added
 
 - **`/edit N` corrects a message where it stands.** The message's text opens in the
@@ -26,13 +34,6 @@ split by subsystem.
   message you edited already has a reply, the note says so: `Ctrl+R` writes the reply
   again for the new text.
 
-### Data
-
-- **One field is new, and nothing is migrated**: `edited_at` on a message of a chat,
-  when its text was last edited. It is written only for an edited message. The
-  settings stay at schema 7 and the chats at 9. A version before this one reads such a
-  chat and drops the mark the first time it saves it; nothing else changes.
-
 ### Fixed
 
 - **`mindfork import` refuses a message without text instead of storing it empty.**
@@ -42,6 +43,23 @@ split by subsystem.
   and the message named and a note that this format calls the field `text`. A
   message with `"text": ""` is still imported, and files made by `/export json`
   are not affected.
+
+### Data
+
+- **No data upgrade.** The settings stay at schema 7 and the chats at 9, and the
+  search index is not rebuilt.
+- **One new field**: `edited_at` on a message of a chat, the time its text was last
+  edited. It is written only for an edited message, so a chat with no edited message
+  is stored as before.
+- **Going back to 0.30.0 needs no backup restored.** This was checked with the
+  published 0.30.0 and this version, taking turns on one data folder:
+  - 0.30.0 opens a chat with an edited message and shows the new text, without the
+    *edited* mark. Its search finds the new text and not the old, from the index this
+    version updated.
+  - Opening and reading the chat writes nothing. The first time 0.30.0 saves that
+    chat — one letter typed in its input box is enough — it drops the mark, and this
+    version then shows the message unmarked. The edited text stays.
+  - Each version restores the other's backups with no warning, the mark included.
 
 ## [0.30.0] — 2026-12-03
 
@@ -4645,7 +4663,8 @@ history is in the [docs/journal/](docs/journal/) log).
   (notes/RAG/self-model, sqlite-vec, per-profile isolation). Schema format is
   v1; schema versioning and migrations are formalized in later releases.
 
-[Unreleased]: https://github.com/vshylov/mindfork-rs/compare/v0.30.0...HEAD
+[Unreleased]: https://github.com/vshylov/mindfork-rs/compare/v0.31.0...HEAD
+[0.31.0]: https://github.com/vshylov/mindfork-rs/compare/v0.30.0...v0.31.0
 [0.30.0]: https://github.com/vshylov/mindfork-rs/compare/v0.29.0...v0.30.0
 [0.29.0]: https://github.com/vshylov/mindfork-rs/compare/v0.28.2...v0.29.0
 [0.28.2]: https://github.com/vshylov/mindfork-rs/compare/v0.28.1...v0.28.2
