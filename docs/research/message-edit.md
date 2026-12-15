@@ -12,7 +12,8 @@ recommended**: `↑` in an empty box edits the person's last message. **Built** 
 same day (`feat/message-edit`): the six properties of §3.3 hold, each a test; live
 **GO** on Gemma 4 31B and Gemini 3.8 Flash; a pty run of the built binary found that
 an answer written to the feed is not seen while the mode stands on its message, and
-the answers moved to the status bar. §9 records where the build left the design.
+the answers moved to the status bar. §9 records where the build left the design. **The
+owner looked at it in Windows Terminal the same day**: everything works.
 
 ## 1. Summary
 

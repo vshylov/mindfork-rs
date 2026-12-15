@@ -3066,3 +3066,7 @@ and a copy's outcome keeps its time.
   the demo's draft back.
 - `/edit 2` opened the reply and `Esc` gave the empty box back.
 - At 60×9 the tag read `editing #3`.
+
+**The owner's look** in Windows Terminal (2026-12-15): `↑` in an empty box, a
+multi-line edit, `Ctrl+Z` in the mode and after it, `Ctrl+N` held, `Esc` over an
+unfinished draft — everything works.
