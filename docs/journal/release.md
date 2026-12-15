@@ -7815,10 +7815,14 @@ demo's placement and the AUR renderer clean.
     the edit and the import, the sections in the file's order (*Added*, *Fixed*,
     *Data*), the **Data** section rewritten from the release's measurement, a fresh
     `[Unreleased]` and the comparison links;
-  - CLAUDE.md's status heading and test count;
-  - the release's post, and `/llms.txt` regenerated from it.
+  - CLAUDE.md's status heading;
+  - the release's post, and `/llms.txt` regenerated from it;
+  - 1043 brought in by a merge commit, the release's *Security* item moved into
+    `[0.31.0]` (below).
 
   **What it ships.** Since `v0.30.0`:
+  - 1043: `serde_json` 1.0.157 past RUSTSEC-2026-0650, and `serde` 1.0.230 for a
+    yanked 1.0.229 ([ci.md](ci.md));
   - 1041: `/edit N`, a message edited in place in the input box's own mode
     ([ui-input.md](ui-input.md), [message-edit.md](../research/message-edit.md));
   - 1034: `mindfork import` refuses a message whose text is under `content`, found by
@@ -7828,8 +7832,9 @@ demo's placement and the AUR renderer clean.
     6.3.2, `EmbarkStudios/cargo-deny-action` 2.1.5;
   - 1032, 1033 and 1039: the 0.30.0 journal, a roadmap line, and Qwen4-35B-A3B through
     OpenRouter measured with no defect found.
-- **A MINOR.** The changelog has *Added* and *Fixed* items. No crate changed: `Cargo.lock`
-  differs from `v0.30.0` only in the version line. No schema constant moved: settings 7,
+- **A MINOR.** The changelog has *Added*, *Fixed* and *Security* items. Four crates
+  changed, all by 1043: `serde`, `serde_core` and `serde_derive` 1.0.230, `serde_json`
+  1.0.157. No schema constant moved: settings 7,
   profiles 1, chats 9, database 1, story 1, story calls 1, `cache.db` 3. No stored enum
   gains a value. The privacy policy needs no change: an edit stores when it was made
   and keeps no old text, and nothing new leaves the machine.
@@ -7884,16 +7889,28 @@ demo's placement and the AUR renderer clean.
     #0", "chat #0"), while the feed numbers messages from #1. The new refusal follows
     `bad_role`, `no_text` and the empty-key ones, which have done so since the format
     was added.
+- **A red `cargo-deny` on this PR, and `main` had it first.** The release PR's first
+  run was green but for `cargo-deny`: three advisories against `serde_json` 1.0.154,
+  published after 0.30.0, and `serde` 1.0.229 yanked. `main`'s weekly audit had failed
+  on them on 2026-12-14. One advisory reached mindfork. RUSTSEC-2026-0650's own
+  reproduction, built with the `raw_value` feature mindfork turns on, aborted 1.0.154
+  with a stack overflow (exit 134), and 1.0.157 refuses the same text.
+  - As with `url` in 0.28.2, the update is a pull request of its own (1043, reasoning
+    in [ci.md](ci.md)), since every pull request was red on it. This one takes it by a
+    merge commit, so 1043 merges first.
+  - **The `Data` rubric ran on the build before the merge.** The update is a patch
+    release of the JSON crates and moves no stored format; the unit tests, which hold
+    every schema's golden fixtures, pass on the merged lock.
 - **No rehearsal.** `git diff v0.30.0 -- packaging tools` is empty. Under `.github`,
   six workflows changed only by Dependabot's bumps of pinned actions (above);
   `release.yml` takes the `taiki-e/install-action` and `setup-node` bumps, as 0.27.0
   took one.
   - `release_guard.py --tag v0.31.0` accepts the tag, with the `[0.31.0]` section as its
-    notes (44 lines).
+    notes (57 lines, with the *Security* item).
   - Zola is not installed on the droplet, so the site's build is left to `site.yml` on
     the pull request.
 - **Tests:** 5269 unit tests green, 328 ignored on this Linux build, as CLAUDE.md says
-  after 1041. The feature's live smoke ran on its own PR (live **GO**, Gemini); this
+  after 1041, before the merge of 1043 and after it. The feature's live smoke ran on its own PR (live **GO**, Gemini); this
   release adds no code, so no live smoke was run here.
 
 **Gates**: unit tests green; clippy `-D warnings`, fmt, rustdoc `-D warnings`,
