@@ -161,7 +161,8 @@ a checkout with a recent stable Rust. On a rented GPU box or in a container, the
   (`/fork N`): what followed is kept as a branch of the same chat, not copied and
   not lost. A message that went more than one way says so — `‹2/3›` — and
   `/branch`, or a click, moves between them. The assistant reads only the
-  conversation in front of you.
+  conversation in front of you. A typo is corrected where it stands (`/edit N`,
+  or `↑` for your last message), in the input box, nothing under it removed.
 - **A real TUI.** Markdown with tables and LaTeX, Mermaid drawn as text
   graphics, streamed "thoughts" in a foldable block, images in and out, search
   across every conversation, spellcheck, emoji, mouse, themes — over your

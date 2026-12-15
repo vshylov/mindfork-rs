@@ -190,10 +190,10 @@ Backend selection: `MINDFORK_ENGINE_URL` (external, any OpenAI server) OR
 rented instead of hosted — `python tools/e2e_hf.py run`, see
 `docs/history/remote-e2e-hf.md`.
 
-## Status (2026-12-03, version 0.30.0)
+## Status (2026-12-15, version 0.30.0)
 
-The **M0–M9** plan is done, plus extensive post-M9 work — **5228 unit tests
-green, 334 `#[ignore]`** (live smokes + real-clipboard round trips + the
+The **M0–M9** plan is done, plus extensive post-M9 work — **5269 unit tests
+green, 328 `#[ignore]`** (live smokes + real-clipboard round trips + the
 screenshot-dump and demo-reel regenerators).
 
 **This list is pointers, not summaries.** One line per track, newest first: what
@@ -205,6 +205,12 @@ loaded in full at the start of every session and is capped at 30 000 bytes by
 being recent is dropped, not shortened.
 
 <!-- cyrillic-ok:start -->
+- **A message edited in place — `/edit N`** (2026-12-15): the input box becomes the
+  message's editor, the box being typed in set aside whole with its undo history; `↑`
+  in an empty box edits the last message; the person's messages and replies, nothing
+  under them removed, `edited` on the header. Live **GO**
+  ([docs/research/message-edit.md](docs/research/message-edit.md),
+  [docs/journal/ui-input.md](docs/journal/ui-input.md)).
 - **The person's search leaves tool results out** (2026-12-02): what a tool returned
   (role `tool` — a note read in every chat) is found only with *Search in tool
   results* on (off by default), opened at the calling round; the assistant's searches
@@ -302,17 +308,11 @@ being recent is dropped, not shortened.
   Live **GO**, Gemma 4 and Qwen 3.8
   ([docs/research/companion-platform.md](docs/research/companion-platform.md),
   [docs/journal/tools.md](docs/journal/tools.md)).
-- **The token counter on the feed's bottom border** (2026-10-19): out of the
-  status pill; its reasoning and cache notes are two settings, both on by default
-  ([docs/journal/ui-feed.md](docs/journal/ui-feed.md), spec §11.3).
 - **DeepSeek as a mode of its own — track complete** (2026-10-19, two stages):
   window and images from its list, the thinking switch typed from the first
   request, `/continue` by the beta prefix completion where `external` failed or
   doubled a reply; settings 6 → 7, chats 5 → 6. Live **GO**, both models
   ([docs/history/deepseek-mode.md](docs/history/deepseek-mode.md)).
-- **Observations picked by the chat's opening** (2026-10-18): the prompt's prefix
-  now holds on 8 of 8 turns, from 2 of 8. Live **GO**
-  ([docs/research/prompt-caching.md](docs/research/prompt-caching.md) §2.2).
 - **The cache share in the token counter** (2026-10-17): every wire's cache read
   reaches the bar as `cache 99%`, a miss as `0%`; Gemini omits a zero, Anthropic's
   prompt is summed. Live **GO** on every wire

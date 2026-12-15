@@ -324,6 +324,7 @@ pub struct Message {
     pub metadata: Option<MessageMetadata>,  // a snapshot of the applied generation parameters
     pub tool_call_id: Option<String>,       // for the Tool role
     pub tool_name: Option<String>,
+    pub edited_at: Option<DateTime<Utc>>,   // when the text was last edited (`/edit`, §11.7); additive
 }
 
 pub struct ToolCallRecord {                 // for rendering collapsible tool blocks
@@ -3949,6 +3950,13 @@ this?"*; this screen answers *"where exactly, and take me there."*
   unbolded**, like the "thoughts" pill: it answers an occasional question and
   must not compete with the role. A **stitched** bubble (§9.3 rounds merged into
   one block) keeps the first round's answer — one bubble, one header, one name.
+- **`edited` on the header of a message whose text was edited** (`/edit`, §11.7) —
+  read from `Message.edited_at` (§5.1), on the person's header and the assistant's
+  alike, a stitched bubble's when any of its rounds was edited. It is drawn muted
+  after the role, **ahead of** the model's name or a voice note's mark, joined by a
+  dot (`edited · gemma-4-31b-it`): the row's share below cuts the model's name first,
+  and the word that says the replies under it answered another text outlives it.
+  Chrome, like the model's name: a selection and a copy do not take it.
   The **live** bubble carries it from the turn's start:
   `AppEvent::GenerationStarted` names the model, resolved from the same single
   read that the finished message's metadata gets, so the header cannot change
@@ -3992,7 +4000,8 @@ this?"*; this screen answers *"where exactly, and take me there."*
     numbered note has no header: the number ends its own first row, and a first
     row its text fills is wrapped narrower to leave it room.
   - **The row is shared role-first:** the role's name is whole, the number has
-    its place, and the model's name (or a voice note's mark) gets what is left —
+    its place, and the model's name (or a voice note's mark, either behind
+    `edited`) gets what is left —
     whole, cut with its "…", or, with fewer than four columns, not drawn. A row
     the role's name fills has no number and is the header drawn before numbers
     existed; so is a note in a panel too narrow to leave its text eight columns
@@ -4022,7 +4031,7 @@ this?"*; this screen answers *"where exactly, and take me there."*
     switches the message to the neighbouring variant, and does nothing at
     either end of the variants; **a click on a number writes that number, and
     nothing else, into the command in the input box** when that command takes a
-    message's number (`UiCommand::takes_message_number` — `/fork`, `/branch`),
+    message's number (`UiCommand::takes_message_number` — `/fork`, `/branch`, `/edit`),
     as its first argument: where there is none, or in place of the one there.
     Nothing runs until `Enter`. With anything else in the box — nothing, a
     message being typed, another command — a number is not a control and the
@@ -4490,6 +4499,31 @@ Design record: [docs/history/in-feed-search.md](docs/history/in-feed-search.md).
     capture. `--output FILE` also writes the lines into a new file; an existing
     one is refused.
   - **No side effects.** It creates no data root and no log.
+- **The editing mode** (`/edit N`, `↑` in an empty box — §11.7;
+  [docs/research/message-edit.md](docs/research/message-edit.md)): the input box
+  becomes a message's editor, as in a messenger.
+  - **Two boxes, two histories.** The box being typed in is set aside whole — its
+    text, cursor, selection, undo and redo history — and the edit gets a box of its
+    own whose history starts at the message's text (`std::mem::replace`). `Ctrl+Z`
+    stops at that text; `Enter` (keep) and `Esc` (cancel) both give the set-aside box
+    back exactly. The message's text is never the chat's draft: the draft flush reads
+    the set-aside box, and what is typed while the editor is on its way stays the
+    draft's.
+  - **What says so.** The title reads `editing #N · {line break} newline · Enter keep
+    · Esc cancel` (`editing #N, the reply's last part` for a reply of several rounds);
+    a box drawn without a border shows the tag `editing #N`. The border and the title
+    are drawn in the accent colour, the feed marks the message's rail, and the status
+    bar's `Esc` hint reads *cancel edit*.
+  - **What is held.** A command typed in the mode is text. Keys that would leave the
+    chat or change it — `Ctrl+N`, `Ctrl+P`, `Ctrl+R`, `Ctrl+E`, `Ctrl+U`, `Ctrl+L`,
+    `F3`, `F4`, `F7`, `Alt+V`, a picture pasted, a click on a `chat://` reference or a
+    variant's `‹2/3›` — are answered on the status bar's transient chip (*finish the
+    edit first*), which the feed's position cannot hide; the bar leaves `Ctrl+N` and
+    `Ctrl+P` out of its hints meanwhile. A click on `#N` writes nothing. Quitting
+    quits, the edit not kept.
+  - **What ends it.** A turn that starts by itself (a follow-up, the messenger) leaves
+    the mode open and `Enter` says a reply is being written; another chat activated by
+    the app ends the mode first and gives the box back.
 
 ### 11.6. The settings screen
 
@@ -5202,7 +5236,7 @@ docs/history/external-api-key.md.
 | `Ctrl+X` | cut the selection to the clipboard |
 | `Ctrl+V` | paste from the clipboard (as one chunk, multiline, without sending); an image on the clipboard is staged instead (§9.10) |
 | `Alt+V` | stage the clipboard's image — `/image paste` by key, for terminals that keep `Ctrl+V` for their own paste (Windows Terminal; §9.10) |
-| `Esc` | go back: the chat-list overlay (the same key closes it) — or **the search results**, if the chat was opened from a hit (§11.2.1), or **the conversation a `chat://` reference was followed from** (§11.3); the status bar's hint says which · cancel generation |
+| `Esc` | go back: the chat-list overlay (the same key closes it) — or **the search results**, if the chat was opened from a hit (§11.2.1), or **the conversation a `chat://` reference was followed from** (§11.3); the status bar's hint says which · cancel generation · cancel a message's edit (§11.5) |
 | `Ctrl+Q` / `F10` | quit the application (also from the chat-list overlay) |
 | `/exit` / `/quit` | quit the application by typed command — the route no terminal can intercept (see below) |
 | `Ctrl+N` | new chat (profile picker) |
@@ -5216,6 +5250,7 @@ docs/history/external-api-key.md.
 | `Ctrl+R` | in a chat: regenerate the last response — the replaced one stays as a variant (§11.7); in the chat list: ask the model to title the selected chat (§11.2) |
 | `Ctrl+U` | write a message as the user (impersonation, §11.8) |
 | `Ctrl+E` | take back the last exchange: the text is returned to the input box, the exchange stays as a branch (§11.7) |
+| `↑` (empty input box) | edit the person's last message in place (`/edit N` for any other; §11.5, §11.7) |
 | `/tts [N\|all\|stop\|pause\|resume]` | speak the chat's messages / stop / pause / resume (§11.9) |
 | `Ctrl+K` | clear all text in the input box (undo it — `Ctrl+Z`) |
 | `Ctrl+Z` / `Ctrl+Y` | undo / redo an input-box edit (coalesced snapshots) |
@@ -5423,10 +5458,10 @@ crossterm sees them — VS Code's integrated terminal claims `Ctrl+P`, `Ctrl+E`,
 the last of which **closes the tab the session runs in**. Typing survives every
 host, so the interface is fully operable by commands plus the safe key subset
 (printable characters, `Enter`, `Esc`, `Backspace`/`Delete`, `Tab`, the arrows,
-`Home`/`End`, `PageUp`/`PageDown`, `Shift`+arrows). Thirty commands:
+`Home`/`End`, `PageUp`/`PageDown`, `Shift`+arrows). Thirty-one commands:
 `/settings` `/local` `/self` `/chats` `/changes` `/tasks [stop <kind>|all]` `/notes` `/help` · `/new [profile]`
 `/rename [title]` `/autotitle` `/clone` `/copy [first|last [N]]` `/regen`·`/retry` `/continue`
-`/takeback` `/fork [N]` `/branch [N K]` `/impersonate [text]` `/greeting [N]` `/system [text|reset|clear]` `/bridge [pair|unpair]` `/stop` · `/find [text]` `/search <text>`
+`/takeback` `/fork [N]` `/branch [N K]` `/edit [N]` `/impersonate [text]` `/greeting [N]` `/system [text|reset|clear]` `/bridge [pair|unpair]` `/stop` · `/find [text]` `/search <text>`
 `/links` · `/thoughts` `/toolcalls` `/subagents [expand|collapse|stop [n]]`
 `/emoji` (`/mouse` went with `Ctrl+W`, §11.3).
 Load-bearing properties:
@@ -5755,6 +5790,37 @@ same chat ([docs/research/chat-branches.md](docs/research/chat-branches.md)).
   it. A greeting is not swapped (`/greeting`) in a chat that has a branch.
 - **Ignored where a take-back is**: while a reply is being generated, while a
   messenger's turn holds the chat, and on a sub-agent transcript.
+
+**Editing a message in place (`/edit`).** A message's text is changed where it stands —
+nothing under it is removed and no branch is made
+([docs/research/message-edit.md](docs/research/message-edit.md)).
+
+- **`/edit N`** opens message N in the input box, which becomes its editor
+  ([11.5](#115-input-and-editing-spellcheck)); `/edit` bare lists the person's
+  messages and the replies with text, the person's last selected; `↑` in an empty box
+  opens the person's last message. The number is resolved on the screen, as `/fork`'s
+  is; the stored message is chosen by the orchestrator (`Chat::edit_target`): the
+  person's bubble edits its message, a reply **its last round that has text** — its
+  tool calls, results and thoughts are not part of an edit. A reply with no text and a
+  note row are refused.
+- **`Enter` keeps the text** (`Chat::edit_message`): trimmed, as a sent message is;
+  the same text and an empty one on a message without a picture write nothing and say
+  so. The message gets `edited_at` ([5.1](#51-core-entities-entities)) and the feed
+  marks its header ([11.3](#113-the-message-feed)); an assistant message loses its
+  `thought_signature`, which signed what the model wrote. The old text is not kept.
+  The feed is rebuilt landing on the message (`FeedLanding::Reveal`).
+- **The note says what the edit did not change**: that the reply under the person's
+  last message answered the earlier text (`Ctrl+R` writes it again, the old reply kept
+  as a variant), and that a message inside the part folded into the rolling summary
+  ([6.7](#67-history-compression-rolling-summary)) reaches the model through a summary
+  written before the edit. The summary is not rewritten.
+- **The request reads the line as it now stands**; nothing about an edit enters it.
+  The full-text index replaces the message's row.
+- **Ignored where a fork is**: while a reply is being generated, while a messenger's
+  turn holds the chat, on a sub-agent transcript. A turn that starts by itself while
+  the editor is open (a follow-up, the messenger) leaves it open; `Enter` then says a
+  reply is being written. A refusal that reaches the orchestrator after such a start
+  sends the text back, and the editor opens again on it.
 
 **Confirming `Ctrl+E`/`Ctrl+R` (configurable).** Both operations take what is
 written off the conversation — as a branch, so the question is about a key pressed

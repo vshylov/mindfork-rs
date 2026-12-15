@@ -47,6 +47,7 @@ mod impersonation;
 mod llm_history;
 mod local_servers;
 mod mcp;
+mod message_edit;
 mod model_name;
 mod notes_view;
 mod notify;
@@ -1080,6 +1081,8 @@ impl Orchestrator {
             AppCommand::DeleteLastExchange => self.handle_delete_last(),
             AppCommand::ForkAt { message } => self.handle_fork_at(message),
             AppCommand::SwitchBranch { first } => self.handle_switch_branch(first),
+            AppCommand::EditOpen { message } => self.handle_edit_open(message),
+            AppCommand::EditMessage { message, text } => self.handle_edit_message(message, text),
             AppCommand::NewChat { profile_id } => self.handle_new_chat(profile_id),
             AppCommand::SwitchChat(id) => self.handle_switch(id),
             AppCommand::OpenChat { chat, landing } => self.handle_open_chat(chat, landing),

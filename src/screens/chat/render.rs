@@ -151,6 +151,7 @@ impl ChatScreen {
             esc_target: self.esc_target,
             read_only: self.read_only(),
             background_run: self.background_run,
+            editing: self.edit.is_some(),
             copy: self.copy_outcome(),
         }
     }
@@ -345,6 +346,11 @@ impl ChatScreen {
     /// title — a `/…` that is not a command goes to the model as a message,
     /// so the slash alone does not answer it (spec §11.5, §11.6).
     fn input_title(&self, chrome: ChatChrome) -> String {
+        // The editing mode says what is edited and how it ends; a message in
+        // the box is never a command (docs/research/message-edit.md §3.2).
+        if let Some(title) = self.edit_title(chrome.input_border) {
+            return title;
+        }
         let command_word = (self.input_is_command() && self.palette.mono)
             .then(|| self.loc.t("ui.chat.input.command").to_string());
         if !chrome.input_border {
@@ -391,6 +397,7 @@ impl ChatScreen {
             command: self.input_is_command(),
             placeholder: self.loc.t("ui.chat.input.placeholder"),
             bare: !chrome.input_border,
+            accent: self.edit.is_some(),
         }
     }
 
@@ -446,6 +453,7 @@ impl ChatScreen {
                     command: false,
                     placeholder: self.loc.t("ui.chat.search.placeholder"),
                     bare: !chrome.input_border,
+                    accent: false,
                 },
                 &self.palette,
             );

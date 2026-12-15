@@ -177,6 +177,15 @@ pub struct Message {
     /// old chats read `None`, and a reply without one serializes as before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thought_signature: Option<String>,
+    /// When the person last changed this message's text where it stands
+    /// (`/edit N`, docs/research/message-edit.md F3): the feed marks the
+    /// header `edited`. Only the moment is kept — never the text it replaced,
+    /// so an edit that removes something pasted by mistake removes it from the
+    /// file. Additive (ADR 0006 F12): old chats read `None`, an older build
+    /// drops the mark on its next save and nothing else, and a message never
+    /// edited serializes as before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edited_at: Option<DateTime<Utc>>,
 }
 
 /// What is kept of a voice note: how long it was.
@@ -209,6 +218,7 @@ impl Message {
             followup: false,
             voice: None,
             thought_signature: None,
+            edited_at: None,
         }
     }
 

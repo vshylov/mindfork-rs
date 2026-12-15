@@ -27,6 +27,15 @@ impl ChatScreen {
         if let Some(handled) = self.route_modal_key(key) {
             return handled;
         }
+        // The editing mode answers its own keys and holds what would leave the
+        // chat or change it; the rest work as they do in the box
+        // (docs/research/message-edit.md §3.2).
+        if let Some(handled) = self.handle_edit_key(key) {
+            return handled;
+        }
+        if let Some(intent) = self.edit_last_on_up(key) {
+            return Some(intent);
+        }
         // Ctrl shortcuts are matched by the "physical" Latin key — so they
         // work under any layout (Russian JCUKEN gives `Ctrl+д` instead of
         // `Ctrl+l`). See shared::keys, spec §11.7.
@@ -412,6 +421,7 @@ impl ChatScreen {
             "/takeback",
             "/fork",
             "/branch",
+            "/edit",
             "/impersonate",
             "/clone",
         ];
@@ -825,6 +835,11 @@ impl ChatScreen {
                     return answer;
                 }
                 if let Some(chat) = self.feed_view.chat_link_at(col, row) {
+                    // A reference leaves the chat, which the editing mode
+                    // holds (docs/research/message-edit.md §3.2).
+                    if self.edit.is_some() {
+                        return self.hold_for_edit("ui.edit.held");
+                    }
                     // Clicking the conversation you are already in is not a
                     // switch — the picker's rule, and the same wording.
                     if self.active_chat == Some(chat) {
@@ -1058,7 +1073,12 @@ impl ChatScreen {
         // is on the screen at a time, and this one is the field's turn.
         self.feed_view.clear_selection();
         self.spell_dirty = true;
-        self.draft_dirty = true;
+        // The editing mode's box holds a stored message, never the draft: the
+        // draft is the box set aside, and it did not change
+        // (docs/research/message-edit.md §3.3, property 5).
+        if self.edit.is_none() {
+            self.draft_dirty = true;
+        }
         self.last_edit = Some(Instant::now());
         // The same class as in the feed (`mark_feed_changed`): an edit TO THE
         // LEFT of a VS16 emoji shifts it onto a foreign character's cell,
@@ -1083,7 +1103,9 @@ impl ChatScreen {
             return None;
         }
         self.draft_dirty = false;
-        Some(self.input.text())
+        // In the editing mode the draft is the box set aside: a change made
+        // before the mode opened is flushed as the draft's text.
+        Some(self.draft_box().text())
     }
 
     /// Rechecks the input's spelling once the debounce has elapsed. Returns
@@ -1135,7 +1157,9 @@ impl ChatScreen {
     /// do we parse the full text (an allocation via `text()` + parsing). For
     /// regular input (letters, Cyrillic) `text()` is never built.
     pub(super) fn input_is_command(&self) -> bool {
-        if self.input.first_non_whitespace() != Some('/') {
+        // A message being edited is text, whatever it starts with: `Enter`
+        // keeps it and never runs it (docs/research/message-edit.md §3.2).
+        if self.edit.is_some() || self.input.first_non_whitespace() != Some('/') {
             return false;
         }
         let text = self.input.text();

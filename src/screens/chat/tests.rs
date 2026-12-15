@@ -8629,3 +8629,625 @@ mod branch_commands {
         assert!(c.s.branch_popup.is_none());
     }
 }
+
+/// `/edit N` and its mode in the input box (docs/research/message-edit.md
+/// §3.1–§3.3, §5): the six properties of the boxes' swap, each on its own, and
+/// every reader of the box the mode answers for.
+mod message_edit {
+    use super::*;
+    use crate::entities::chat_edit::EditTarget;
+
+    /// `q1 a1 q2 a2`, opened from the list.
+    fn talk() -> (Cmd, Vec<Uuid>) {
+        let mut c = Cmd::new();
+        let messages = [
+            Message::user("q1"),
+            Message::assistant("a1"),
+            Message::user("q2"),
+            Message::assistant("a2"),
+        ];
+        let ids = messages.iter().map(|m| m.id).collect();
+        c.s.activate_chat(
+            c.chat,
+            "Про космос".into(),
+            &messages,
+            "",
+            FeedView::default(),
+            FeedLanding::Tail,
+            None,
+        );
+        (c, ids)
+    }
+
+    /// The orchestrator's answer to an `EditOpen` of bubble #3 (`q2`).
+    fn open_q2(c: &mut Cmd, ids: &[Uuid]) {
+        let chat = c.chat;
+        c.s.open_edit(
+            chat,
+            EditTarget {
+                message: ids[2],
+                number: 3,
+                text: "q2".into(),
+                part: false,
+            },
+        );
+    }
+
+    fn undo(c: &mut Cmd) -> String {
+        c.ctrl('z');
+        c.s.input.text()
+    }
+
+    fn redo(c: &mut Cmd) -> String {
+        c.ctrl('y');
+        c.s.input.text()
+    }
+
+    fn held(c: &Cmd) -> String {
+        c.s.loc.t("ui.edit.held").to_string()
+    }
+
+    /// What the status bar's chip says now — where a held key is answered.
+    fn chip(c: &Cmd) -> String {
+        c.s.copy_outcome()
+            .map(|(t, _)| t.to_string())
+            .unwrap_or_default()
+    }
+
+    /// `/edit N` asks for the message the bubble `#N` shows; the mode opens on
+    /// the orchestrator's answer, not before it. Refusals as `/fork`'s.
+    #[test]
+    fn edit_asks_for_the_message_its_number_shows() {
+        let (mut c, ids) = talk();
+        let loc = c.s.loc;
+        assert_eq!(c.run("/edit 3"), Some(ChatIntent::EditOpen(ids[2])));
+        assert_eq!(c.run("/edit 2"), Some(ChatIntent::EditOpen(ids[1])));
+        assert!(!c.s.is_editing(), "the mode opens on the answer");
+        assert_eq!(c.s.input.text(), "", "the command leaves the box");
+
+        assert_eq!(c.run("/edit 9"), None);
+        assert_eq!(
+            c.last_note(),
+            loc.tf("ui.branch.bad_number", &[("arg", "9"), ("last", "4")])
+        );
+        c.s.push_user_message("q3".into());
+        assert_eq!(c.run("/edit 5"), None);
+        assert_eq!(
+            c.last_note(),
+            loc.tf("ui.branch.not_stored", &[("number", "5")])
+        );
+
+        let mut bare = Cmd::bare();
+        assert_eq!(bare.run("/edit 1"), None);
+        assert_eq!(bare.last_note(), loc.t("ui.cmd.no_chat"));
+        let (mut c, _) = talk();
+        c.s.begin_generation(gen_id(), None);
+        assert_eq!(c.run("/edit 1"), None);
+        assert_eq!(
+            c.last_note(),
+            loc.tf("ui.cmd.generating", &[("cmd", "/edit")])
+        );
+    }
+
+    /// Bare `/edit` lists only what an edit takes — the person's bubbles and
+    /// the replies with text — on the person's last message.
+    #[test]
+    fn bare_edit_lists_what_an_edit_takes() {
+        let mut c = Cmd::new();
+        let mut silent = Message::assistant("");
+        silent.tool_calls = vec![crate::entities::message::ToolCallRecord {
+            id: "c1".into(),
+            name: "web_search".into(),
+            arguments: serde_json::json!({}),
+            result: Some("r".into()),
+            thought_signature: None,
+            images: 0,
+            subagent: None,
+        }];
+        let messages = [
+            Message::user("q1"),
+            Message::assistant("a1"),
+            Message::user("q2"),
+            silent,
+        ];
+        let ids: Vec<Uuid> = messages.iter().map(|m| m.id).collect();
+        c.s.activate_chat(
+            c.chat,
+            "t".into(),
+            &messages,
+            "",
+            FeedView::default(),
+            FeedLanding::Tail,
+            None,
+        );
+        assert_eq!(c.run("/edit"), None);
+        let popup = c.s.branch_popup.as_ref().expect("the list is open");
+        assert_eq!(popup.picks.len(), 3, "the reply with no text is left out");
+        assert_eq!(popup.picker.selected(), 2, "on the person's last message");
+        assert_eq!(c.key(KeyCode::Enter), Some(ChatIntent::EditOpen(ids[2])));
+        assert!(c.s.branch_popup.is_none());
+
+        c.run("/edit");
+        c.key(KeyCode::Up);
+        assert_eq!(c.key(KeyCode::Enter), Some(ChatIntent::EditOpen(ids[1])));
+    }
+
+    /// The answer opens the mode: the message's text in the box, the bubble
+    /// marked, the title and the status bar's `Esc` saying so. An answer for a
+    /// chat no longer open is dropped.
+    #[test]
+    fn the_answer_opens_the_mode_on_the_messages_text() {
+        let (mut c, ids) = talk();
+        c.s.open_edit(
+            Uuid::from_u128(999),
+            EditTarget {
+                message: ids[2],
+                number: 3,
+                text: "q2".into(),
+                part: false,
+            },
+        );
+        assert!(!c.s.is_editing(), "another chat's answer");
+
+        open_q2(&mut c, &ids);
+        assert!(c.s.is_editing());
+        assert_eq!(c.s.input.text(), "q2");
+        assert_eq!(c.s.feed_view.marker(), Some(2), "the bubble is marked");
+        let model = c.s.status_model(ChatChrome::at(40), None, None, None);
+        assert!(model.editing);
+        let loc = c.s.loc;
+        let rows = screen_rows(&mut c.s, 100, 24).join("\n");
+        let tag = loc.tf("ui.chat.input.editing_tag", &[("number", "3")]);
+        assert!(rows.contains(&tag), "{rows}");
+        assert!(
+            rows.contains(loc.t("ui.status.hotkey.cancel_edit")),
+            "{rows}"
+        );
+
+        c.key(KeyCode::Esc);
+        assert!(!c.s.is_editing());
+        assert_eq!(c.s.feed_view.marker(), None, "the mark goes with the mode");
+    }
+
+    /// Property 1: undo in the mode stops at the message's text — the draft,
+    /// or the command that opened the mode, never comes into the box.
+    #[test]
+    fn undo_in_the_mode_stops_at_the_messages_text() {
+        let (mut c, ids) = talk();
+        type_str(&mut c.s, "my draft");
+        open_q2(&mut c, &ids);
+        type_str(&mut c.s, " and more words");
+        for _ in 0..10 {
+            undo(&mut c);
+        }
+        assert_eq!(c.s.input.text(), "q2");
+        assert_eq!(undo(&mut c), "q2");
+    }
+
+    /// Two screens fed the same keys, one of them through an edit in between.
+    fn twins() -> (Cmd, Cmd, Vec<Uuid>) {
+        let (mut a, ids) = talk();
+        let (mut b, ids_b) = talk();
+        // The same ids, so the screens are the same screen.
+        b.s.activate_chat(
+            b.chat,
+            "Про космос".into(),
+            &[],
+            "",
+            FeedView::default(),
+            FeedLanding::Tail,
+            None,
+        );
+        let _ = ids_b;
+        for s in [&mut a.s, &mut b.s] {
+            type_str(s, "alpha beta gamma");
+            s.handle_key(KeyEvent::new(KeyCode::Left, KeyModifiers::NONE));
+        }
+        (a, b, ids)
+    }
+
+    /// Property 2: `Esc` gives the box back exactly — text, cursor, and the
+    /// history: the undo after it undoes the draft's own last change.
+    #[test]
+    fn esc_gives_the_box_back_with_its_history() {
+        let (mut a, mut b, ids) = twins();
+        open_q2(&mut a, &ids);
+        type_str(&mut a.s, " edited");
+        undo(&mut a);
+        a.key(KeyCode::Esc);
+        assert_eq!(a.s.input.text(), b.s.input.text());
+        assert_eq!(a.s.input.cursor(), b.s.input.cursor());
+        for _ in 0..4 {
+            assert_eq!(undo(&mut a), undo(&mut b));
+        }
+        for _ in 0..4 {
+            assert_eq!(redo(&mut a), redo(&mut b));
+        }
+    }
+
+    /// Property 3: `Enter` does the same, and the kept text is in neither
+    /// history: no undo after it brings the edited text into the box.
+    #[test]
+    fn enter_keeps_the_text_out_of_the_drafts_history() {
+        let (mut a, mut b, ids) = twins();
+        open_q2(&mut a, &ids);
+        type_str(&mut a.s, " fixed");
+        assert_eq!(
+            a.key(KeyCode::Enter),
+            Some(ChatIntent::EditMessage {
+                message: ids[2],
+                text: "q2 fixed".into(),
+            })
+        );
+        assert!(!a.s.is_editing());
+        assert_eq!(a.s.input.text(), b.s.input.text());
+        for _ in 0..5 {
+            let (x, y) = (undo(&mut a), undo(&mut b));
+            assert_eq!(x, y);
+            assert!(!x.contains("q2"), "{x:?}");
+        }
+    }
+
+    /// Property 4: each box's redo is its own — a redo after the mode redoes
+    /// only the draft's undone change.
+    #[test]
+    fn redo_is_each_boxs_own() {
+        let (mut a, mut b, ids) = twins();
+        undo(&mut a);
+        undo(&mut b);
+        open_q2(&mut a, &ids);
+        type_str(&mut a.s, " x");
+        undo(&mut a);
+        redo(&mut a);
+        undo(&mut a);
+        a.key(KeyCode::Esc);
+        assert_eq!(redo(&mut a), redo(&mut b));
+        assert_eq!(a.s.input.text(), "alpha beta gamma");
+    }
+
+    /// Property 5: the message's text is never the chat's draft. A draft
+    /// change waiting to be flushed when the mode opened is flushed as the
+    /// draft's text; what is typed in the mode is never flushed.
+    #[test]
+    fn the_message_is_never_the_draft() {
+        let (mut c, ids) = talk();
+        type_str(&mut c.s, "my draft");
+        open_q2(&mut c, &ids);
+        assert_eq!(c.s.take_dirty_draft().as_deref(), Some("my draft"));
+        type_str(&mut c.s, " edited");
+        assert_eq!(c.s.take_dirty_draft(), None);
+        c.key(KeyCode::Esc);
+        assert_eq!(c.s.take_dirty_draft(), None, "the draft did not change");
+    }
+
+    /// Property 6: what is typed while the answer is on its way is the
+    /// draft's, and comes back with it.
+    #[test]
+    fn what_is_typed_before_the_answer_stays_the_drafts() {
+        let (mut c, ids) = talk();
+        assert_eq!(c.run("/edit 3"), Some(ChatIntent::EditOpen(ids[2])));
+        type_str(&mut c.s, "late");
+        open_q2(&mut c, &ids);
+        assert_eq!(c.s.input.text(), "q2");
+        c.key(KeyCode::Esc);
+        assert_eq!(c.s.input.text(), "late");
+    }
+
+    /// A message in the box is text: `Enter` keeps a `/command` as the
+    /// message's words, and the box is neither coloured nor spell-skipped as
+    /// a command.
+    #[test]
+    fn a_command_in_the_mode_is_text() {
+        let (mut c, ids) = talk();
+        open_q2(&mut c, &ids);
+        c.ctrl('a');
+        type_str(&mut c.s, "/regen");
+        assert!(!c.s.input_is_command());
+        assert_eq!(
+            c.key(KeyCode::Enter),
+            Some(ChatIntent::EditMessage {
+                message: ids[2],
+                text: "/regen".into(),
+            })
+        );
+    }
+
+    /// A click on a message's number writes nothing into a message; a click
+    /// on a variants arrow, which would change the line, is held.
+    #[test]
+    fn a_number_click_writes_nothing_and_an_arrow_is_held() {
+        let (mut c, ids) = talk();
+        open_q2(&mut c, &ids);
+        assert_eq!(c.s.tapped(Tap::Number(1)), None);
+        assert_eq!(c.s.input.text(), "q2");
+        assert_eq!(
+            c.s.tapped(Tap::Variant {
+                message: ids[2],
+                step: 1
+            }),
+            Some(None)
+        );
+        assert_eq!(chip(&c), held(&c));
+    }
+
+    /// The mode's answer on the status bar goes when the mode ends: *finish
+    /// the edit first* over the draft's box would say what is no longer true
+    /// (found by the pty run: it stood four seconds after `Esc`).
+    #[test]
+    fn the_modes_answer_goes_with_the_mode_and_a_copys_stays() {
+        let (mut c, ids) = talk();
+        open_q2(&mut c, &ids);
+        c.ctrl('n');
+        assert_eq!(chip(&c), held(&c));
+        c.key(KeyCode::Esc);
+        assert!(!c.s.is_editing());
+        assert_eq!(
+            c.s.copy_outcome(),
+            None,
+            "finish the edit first, over the draft's box"
+        );
+
+        // A copy's outcome is not the mode's: it keeps its few seconds.
+        open_q2(&mut c, &ids);
+        c.s.show_copy_outcome("copied".into(), false);
+        c.key(KeyCode::Esc);
+        assert_eq!(c.s.copy_outcome(), Some(("copied", false)));
+    }
+
+    /// What would leave the chat or change it is held, answered on the status
+    /// bar with both ways out — never in the feed, whose end the view is away
+    /// from; the box and the mode stay as they were.
+    #[test]
+    fn what_would_leave_or_change_the_chat_is_held() {
+        let (mut c, ids) = talk();
+        open_q2(&mut c, &ids);
+        for chord in ['p', 'n', 'r', 'e', 'u', 'l'] {
+            let before = c.s.feed.len();
+            c.s.copy_chip = None;
+            assert_eq!(c.ctrl(chord), None, "Ctrl+{chord}");
+            assert_eq!(c.s.feed.len(), before, "Ctrl+{chord}: not in the feed");
+            assert_eq!(chip(&c), held(&c), "Ctrl+{chord}");
+            assert!(c.s.is_editing(), "Ctrl+{chord}");
+            assert!(c.s.confirm.is_none() && c.s.profile_overlay.is_none());
+            assert!(c.s.chat_links.is_none());
+        }
+        for f in [3, 4, 7] {
+            c.s.copy_chip = None;
+            assert_eq!(c.key(KeyCode::F(f)), None, "F{f}");
+            assert_eq!(chip(&c), held(&c), "F{f}");
+        }
+        let alt_v = KeyEvent::new(KeyCode::Char('v'), KeyModifiers::ALT);
+        assert_eq!(c.s.handle_key(alt_v), None);
+        assert_eq!(chip(&c), c.s.loc.t("ui.edit.no_picture"));
+        assert_eq!(c.s.input.text(), "q2");
+        assert!(c.s.is_editing());
+
+        // What works as ever: a fold, the feed's search, quitting.
+        assert!(matches!(c.ctrl('t'), Some(ChatIntent::SetFeedView(_))));
+        c.ctrl('f');
+        assert!(c.s.search.is_some());
+        c.key(KeyCode::Esc);
+        assert!(
+            c.s.search.is_none() && c.s.is_editing(),
+            "Esc closed the search"
+        );
+        assert_eq!(c.ctrl('q'), Some(ChatIntent::Quit));
+    }
+
+    /// Every chord the chat claims is either held in the mode or works as
+    /// ever — a new chord does not pass until it is one or the other.
+    #[test]
+    fn every_chord_of_the_chat_is_classified_for_the_mode() {
+        const WORKS: &[char] = &['q', 'c', 'x', 'v', 'f', 'g', 'b', 't', 'o'];
+        for chord in 'a'..='z' {
+            let (mut probe, _) = talk();
+            if probe.s.handle_ctrl_shortcut(chord).is_none() || WORKS.contains(&chord) {
+                continue;
+            }
+            let (mut c, ids) = talk();
+            open_q2(&mut c, &ids);
+            c.ctrl(chord);
+            assert_eq!(
+                chip(&c),
+                held(&c),
+                "Ctrl+{chord} is neither held nor listed"
+            );
+        }
+    }
+
+    /// A turn that starts in the chat while the mode is open (a follow-up, a
+    /// turn from the phone) does not end it: `Enter` waits, the title says
+    /// why, and nothing is pushed into the feed under the reply.
+    #[test]
+    fn a_turn_keeps_the_mode_and_enter_waits() {
+        let (mut c, ids) = talk();
+        open_q2(&mut c, &ids);
+        c.s.begin_woken_generation(gen_id(), None);
+        type_str(&mut c.s, "!");
+        assert_eq!(c.key(KeyCode::Enter), None);
+        assert!(c.s.is_editing());
+        assert_eq!(c.s.input.text(), "q2!");
+        let feed = c.s.feed.len();
+        c.ctrl('n');
+        assert_eq!(c.s.feed.len(), feed, "a note would split the reply");
+        assert_eq!(chip(&c), held(&c), "answered on the status bar");
+        let title = c.s.edit_title(true).unwrap();
+        assert!(
+            title.contains(c.s.loc.t("ui.chat.input.editing_busy")),
+            "{title}"
+        );
+        let model = c.s.status_model(ChatChrome::at(40), None, None, None);
+        assert!(model.generating && model.editing);
+        assert_eq!(
+            c.key(KeyCode::Esc),
+            None,
+            "Esc cancels the edit, not the turn"
+        );
+        assert!(!c.s.is_editing());
+    }
+
+    /// Another chat activated ends the mode first and loads that chat's draft
+    /// into the person's box; the open chat rebuilt keeps the mode and its mark.
+    #[test]
+    fn an_activation_ends_or_keeps_the_mode() {
+        let (mut c, ids) = talk();
+        type_str(&mut c.s, "mine");
+        open_q2(&mut c, &ids);
+        let messages = [
+            Message::user("q1"),
+            Message::assistant("a1"),
+            Message::user("q2"),
+            Message::assistant("a2"),
+        ];
+        // The open chat, rebuilt with a landing: the mode and its mark stay.
+        let mut same = messages.clone();
+        for (m, id) in same.iter_mut().zip(&ids) {
+            m.id = *id;
+        }
+        let chat = c.chat;
+        c.s.activate_chat(
+            chat,
+            "Про космос".into(),
+            &same,
+            "ignored",
+            FeedView::default(),
+            FeedLanding::Reveal { message: ids[0] },
+            None,
+        );
+        assert!(c.s.is_editing());
+        assert_eq!(c.s.input.text(), "q2");
+        assert_eq!(c.s.feed_view.marker(), Some(2));
+
+        c.s.activate_chat(
+            Uuid::from_u128(500),
+            "другой".into(),
+            &messages,
+            "theirs",
+            FeedView::default(),
+            FeedLanding::Tail,
+            None,
+        );
+        assert!(!c.s.is_editing());
+        assert_eq!(c.s.input.text(), "theirs");
+    }
+
+    /// Text returned to the box while the mode is open goes to the draft.
+    #[test]
+    fn restored_text_goes_to_the_draft() {
+        let (mut c, ids) = talk();
+        type_str(&mut c.s, "draft");
+        c.s.take_dirty_draft();
+        open_q2(&mut c, &ids);
+        c.s.restore_input("back".into());
+        assert_eq!(c.s.input.text(), "q2");
+        assert_eq!(
+            c.s.take_dirty_draft().as_deref(),
+            Some("back\n\ndraft"),
+            "the draft changed, and is flushed"
+        );
+        c.key(KeyCode::Esc);
+        assert_eq!(c.s.input.text(), "back\n\ndraft");
+    }
+
+    /// `↑` in an empty box opens the person's last message, where the box is
+    /// the chat's, nothing is open over it and no reply is being written.
+    #[test]
+    fn up_in_an_empty_box_edits_the_persons_last_message() {
+        let (mut c, ids) = talk();
+        assert_eq!(c.key(KeyCode::Up), Some(ChatIntent::EditOpen(ids[2])));
+
+        // Not with anything in the box, a space included.
+        type_str(&mut c.s, " ");
+        assert_eq!(c.key(KeyCode::Up), None);
+        c.key(KeyCode::Backspace);
+
+        // Not with a modifier: Shift+↑ selects.
+        let shift_up = KeyEvent::new(KeyCode::Up, KeyModifiers::SHIFT);
+        assert_eq!(c.s.handle_key(shift_up), None);
+
+        // Not over a list: the key moves its selection.
+        c.run("/fork");
+        assert_eq!(c.key(KeyCode::Up), None);
+        assert!(c.s.branch_popup.is_some());
+        c.key(KeyCode::Esc);
+
+        // Not in the mode: the key is the box's.
+        open_q2(&mut c, &ids);
+        assert_eq!(c.key(KeyCode::Up), None);
+        c.key(KeyCode::Esc);
+
+        // Not while a reply is being written.
+        c.s.begin_generation(gen_id(), None);
+        assert_eq!(c.key(KeyCode::Up), None);
+    }
+
+    /// A read-only transcript refuses `/edit`, opens no mode on `↑`, and drops
+    /// an answer that would open one.
+    #[test]
+    fn a_transcript_takes_no_edit() {
+        let (mut c, ids) = talk();
+        let child = Uuid::from_u128(77);
+        c.s.set_child_view(Some(crate::entities::subagent::ChildView {
+            parent: c.chat,
+            parent_title: "Про космос".into(),
+            system_message: "Ты — критик.".into(),
+        }));
+        c.s.activate_chat(
+            child,
+            "Критик".into(),
+            &[Message::user("Оцени X."), Message::assistant("X слаб.")],
+            "",
+            FeedView::default(),
+            FeedLanding::Tail,
+            None,
+        );
+        c.chat = child;
+        assert_eq!(c.run("/edit 1"), None);
+        assert!(c.last_note().contains("/edit"), "{}", c.last_note());
+        assert_eq!(c.key(KeyCode::Up), None);
+        open_q2(&mut c, &ids);
+        assert!(!c.s.is_editing());
+    }
+
+    /// The title says a reply's part, and a box drawn without a border says
+    /// the mode in its tag.
+    #[test]
+    fn the_title_says_a_part_and_the_bare_tag_says_the_mode() {
+        let (mut c, ids) = talk();
+        let chat = c.chat;
+        c.s.open_edit(
+            chat,
+            EditTarget {
+                message: ids[3],
+                number: 4,
+                text: "a2".into(),
+                part: true,
+            },
+        );
+        let loc = c.s.loc;
+        let title = c.s.edit_title(true).unwrap();
+        assert!(
+            title.starts_with(&loc.tf("ui.chat.input.editing_part", &[("number", "4")])),
+            "{title}"
+        );
+        assert_eq!(
+            c.s.edit_title(false).unwrap(),
+            loc.tf("ui.chat.input.editing_tag", &[("number", "4")])
+        );
+        // The border is drawn in the accent colour.
+        use ratatui::Terminal;
+        use ratatui::backend::TestBackend;
+        let mut term = Terminal::new(TestBackend::new(100, 24)).unwrap();
+        term.draw(|f| c.s.render(f)).unwrap();
+        let buf = term.backend().buffer().clone();
+        let row = (0..24)
+            .find(|&y| {
+                (0..100)
+                    .map(|x| buf[(x, y)].symbol())
+                    .collect::<String>()
+                    .contains(&loc.tf("ui.chat.input.editing_tag", &[("number", "4")]))
+            })
+            .expect("the title is drawn");
+        assert_eq!(buf[(0, row)].fg, c.s.palette.accent, "the border's corner");
+    }
+}

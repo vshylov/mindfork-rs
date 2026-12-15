@@ -100,6 +100,16 @@ pub enum AppCommand {
     /// (`/branch N K`, a click on a variants mark; research §3.6–§3.7):
     /// `first` is the variant's first message, which names it.
     SwitchBranch { first: Uuid },
+    /// Open the editing mode on the bubble that shows `message` (`/edit N`,
+    /// `↑` in an empty box; docs/research/message-edit.md §3.4): the
+    /// orchestrator picks the stored message the bubble's text lives in and
+    /// answers [`AppEvent::OpenEdit`] with its text, or a notice saying why
+    /// the bubble is not edited. Reads only.
+    EditOpen { message: Uuid },
+    /// Replace the text of the line's message `message` where it stands
+    /// (research §3.5): nothing is cut or parked, and the feed is rebuilt on
+    /// the message.
+    EditMessage { message: Uuid, text: String },
     /// Cancel the current generation.
     Cancel,
     /// Write a message on the user's behalf (impersonation, `Ctrl+U`). `seed` —
@@ -421,6 +431,7 @@ impl AppCommand {
             | AppCommand::DeleteLastExchange
             | AppCommand::ForkAt { .. }
             | AppCommand::SwitchBranch { .. }
+            | AppCommand::EditMessage { .. }
             | AppCommand::SwapGreeting { .. }
             // Ends a background run: its record lands as cancelled.
             | AppCommand::StopSubagentRun { .. }
@@ -458,6 +469,9 @@ impl AppCommand {
             // setting a command slot.
             | AppCommand::ProjectStatus
             | AppCommand::OpenChanges
+            // Opening the editing mode reads a message's text; the edit
+            // itself is the other side.
+            | AppCommand::EditOpen { .. }
             | AppCommand::ConfirmTool { .. }
             | AppCommand::SetDraft(_)
             | AppCommand::SetFeedView(_)
@@ -682,6 +696,16 @@ pub enum AppEvent {
     /// existing input isn't overwritten — the text is prepended to it (UI), with a
     /// separating space when neither boundary has its own.
     RestoreInput(String),
+    /// Open the input box's editing mode in the chat `chat` on `target`
+    /// (docs/research/message-edit.md §3.2–§3.4): the answer to
+    /// [`AppCommand::EditOpen`], and to an [`AppCommand::EditMessage`] the
+    /// orchestrator could not take at that moment — then `target.text` is
+    /// what the person wrote, so a race with a turn loses none of it. The
+    /// screen opens the mode only while `chat` is the open one.
+    OpenEdit {
+        chat: Uuid,
+        target: crate::entities::chat_edit::EditTarget,
+    },
     /// The engine said what model it is running, or stopped being able to say.
     ///
     /// Only the **discovered** name travels: the screen already holds the

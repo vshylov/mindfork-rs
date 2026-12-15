@@ -10,7 +10,7 @@ why, what was measured and what was rejected — the reasoning behind the code, 
 its current shape. For the current shape read the reference documents named above;
 for the traps that recur across areas read [lessons.md](../lessons.md).
 
-## Entries (52)
+## Entries (53)
 
 - Post-M9: fast multiline clipboard paste (done)
 - Post-M9: `↑/↓` navigation by visual row of a wrapped line (done)
@@ -64,6 +64,7 @@ for the traps that recur across areas read [lessons.md](../lessons.md).
 - Post-M9: the mouse on every screen (done)
 - Post-M9: a selection in read-only text — the mouse track complete (done)
 - Post-M9: `/copy first N` and `/copy last N`; one label per reply (done)
+- Post-M9: `/edit N` — a message edited in place, in the input box's own mode (done)
 
 ### Post-M9: fast multiline clipboard paste (done)
 - **Symptom**: a large clipboard paste lagged in Windows Terminal, and a line break
@@ -2969,3 +2970,103 @@ thoughts, text and calls follow in the order the round made them.
 - `/copy` kept the title, with one label for each of the two replies.
 
 No live run in the AGENTS.md §3 sense: the engine is not touched.
+
+### Post-M9: `/edit N` — a message edited in place, in the input box's own mode (done)
+
+**What.** [docs/research/message-edit.md](../research/message-edit.md), on
+`feat/message-edit`; the owner's idea of 2026-11-18 (chat-branches.md §5.2, F2). A
+message's text is changed where it stands, for a typo: nothing under it is cut, parked
+or regenerated, and no branch is made. `/edit N` (or `/edit` for a list) opens message
+N in the input box, in an editing mode as messengers have it (F1). `↑` in an empty box
+opens the person's last message (F5). `Enter` keeps the text, `Esc` gives the box back.
+The person's messages and the assistant's replies can be edited; a reply of several
+rounds edits its last round that has text, and a note row is refused (F2). The old text
+is not kept; the header says `edited` (F3). A message inside the part folded into the
+summary is edited, and the note says the summary still holds what it said before (F4).
+
+**The owner's condition on F1 — the undo history.** The mode does not put text into the
+person's box: it **swaps boxes**. `std::mem::replace` sets the person's `InputBox` aside
+whole, with its text, cursor, selection and both histories, and the edit gets a new box
+whose history starts at the message's text. The swap back on `Enter` and on `Esc`
+returns it unchanged. Every reader of `self.input` therefore acts on the edit while the
+mode is open and on the draft when it is not, without a branch of its own. The design
+named six properties of the swap. Each is a test, run on twin screens, one that edited
+and one that did not:
+`Ctrl+Z` stops at the message's text, `Esc` and `Enter` give back the draft and its
+history exactly, the redo stacks do not meet, the message's text never becomes the
+chat's draft (`mark_input_changed` leaves `draft_dirty` alone in the mode,
+`take_dirty_draft` reads the set-aside box), and what is typed while the orchestrator's
+answer is on its way stays the draft's.
+
+**How.**
+- **Entity.** `Message.edited_at: Option<DateTime<Utc>>` is additive
+  (`skip_serializing_if`, ADR 0006): an older build drops the mark and nothing else, so
+  no schema step. `entities/chat_edit.rs` holds `Chat::edit_target` (which stored message
+  a bubble's edit changes) and `Chat::edit_message`. `edit_message` trims the text as a
+  sent message is trimmed, refuses the same text and an empty one on a message with no
+  picture, and clears an assistant message's `thought_signature`, which signed what the
+  model wrote.
+- **Orchestrator** (`app/orchestrator/message_edit.rs`). `EditOpen` answers
+  `AppEvent::OpenEdit { chat, target }`, or a note: gone, a note row, no text. It is
+  silent while a turn runs or a messenger holds the seat. `EditMessage` writes, marks
+  the chat dirty and re-lands the feed with `FeedLanding::Reveal`. The note follows,
+  with its two clauses where they apply: under the summary, and "the reply under it
+  answered the earlier text — `Ctrl+R` writes it again". A refusal that arrives after a
+  turn has started sends the person's text back, and the mode opens again on it.
+- **Screen** (`screens/chat/edit.rs`). The mode is `Option<MessageEdit { message,
+  number, part, draft }>`. The title says `editing #N · … · Esc cancel`; a bare box shows
+  the tag `editing #N`. The border is drawn in the accent colour
+  (`RenderOpts.accent`), the feed marks the message's rail, and the bar's `Esc` reads
+  *cancel edit*. A command typed in the mode is text. Keys that would leave the chat or
+  change it are held: `Ctrl+N/P/R/E/U/L`, `F3`, `F4`, `F7`, `Alt+V`, a picture pasted,
+  a click on a `chat://` reference or a variant's `‹2/3›`. A turn started by something
+  else (a follow-up, the messenger) keeps the mode, and `Enter` waits for it to end.
+  Another chat activated by the app ends the mode first.
+- **The feed's mark** stands before the model's name: `edited · gemma-4-31b-it`. On a
+  narrow row the model's name is cut first.
+
+**Found by the pty run.** The held keys' answer was a feed note, appended at the
+feed's end. In the mode the feed stands on the edited message, seldom the last, so the
+note was written out of sight and `Ctrl+N` seemed to do nothing. The answers moved to
+the status bar's transient chip, the copy's. The run also showed the bar still
+offering `Ctrl+N new` and `Ctrl+P settings`, keys the mode holds. `HELD_IN_EDIT`
+leaves them out of the hints while the mode is open, and the width they free goes to
+the hints that stay (docs/lessons.md §4, deriving a label). A second run showed the
+chip still saying *finish the edit first* for its four seconds after `Esc`, over the
+draft's box: a chip the mode put up (`CopyChip::of_edit`) now goes when the mode ends,
+and a copy's outcome keeps its time.
+
+**Tests.**
+- The entity on every arm: each role, several rounds and none, the same text, a trailing
+  newline counted as the same, empty with and without a picture, gone, the signature,
+  the mark on disk.
+- The orchestrator's conditions and notes, the summary and `Ctrl+R` clauses, the busy
+  refusal returning the text, and the full-text index holding the new text, not the old.
+- The screen: the six swap properties, the list and the numbers, read-only, each
+  condition of `↑`, the title, the part and the bare tag, the accent border. Every
+  `Ctrl+letter` is classified as held or working. A turn keeps the mode, an activation
+  ends it, the restored message lands in the draft.
+- The runtime's paste: a picture refused, text pasted, the draft untouched.
+- The feed's mark and its width order; the bar's `Esc` and its hidden hints.
+
+**5269 green, 328 ignored.**
+
+**Live GO** — `an_edited_message_is_what_the_model_reads_e2e_live`, Gemini API key:
+- `gemma-4-31b-it` (16 s) and `gemini-3.8-flash` (12 s) both answered the control with
+  `HERON-17`, the edited message's code with `ZANZIBAR-42` (the old one absent), and
+  the edited reply's colour with *vermilion*.
+- On Gemini 3.8 Flash the reply carried a thought signature, which the edit cleared;
+  the next turn was accepted.
+
+**The pty run** (`mindfork demo`, 120×40 and 60×9):
+- `↑` opened #3 with the accent border and *cancel edit* on the bar.
+- Six `Ctrl+Z` stayed on the message's text.
+- `Ctrl+N` answered on the bar and kept the mode.
+- A two-line edit was kept and the header read `YOU  edited`. `Ctrl+Z` after it brought
+  the demo's draft back.
+- `/edit 2` opened the reply and `Esc` gave the empty box back.
+- At 60×9 the tag read `editing #3`.
+
+**The owner's look** in Windows Terminal (2026-12-15): `↑` in an empty box, a
+multi-line edit, `Ctrl+Z` in the mode and after it, `Ctrl+N` held, `Esc` over an
+unfinished draft — everything works.

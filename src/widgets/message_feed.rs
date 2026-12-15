@@ -134,6 +134,10 @@ pub struct FeedMessage {
     /// the messenger (`Message::voice`, ADR 0013 stage C): drawn beside the
     /// role header.
     pub voice: Option<u32>,
+    /// The text was edited after it was written (`Message::edited_at`,
+    /// docs/research/message-edit.md §3.6): drawn as a muted `edited` beside
+    /// the role header. A reply's bubble is edited when any of its rounds is.
+    pub edited: bool,
 }
 
 impl FeedMessage {
@@ -150,6 +154,7 @@ impl FeedMessage {
             message_ids: Vec::new(),
             model: None,
             voice: None,
+            edited: false,
         }
     }
 
@@ -164,6 +169,7 @@ impl FeedMessage {
             message_ids: Vec::new(),
             model: None,
             voice: None,
+            edited: false,
         }
     }
 
@@ -239,6 +245,7 @@ impl FeedMessage {
                 .and_then(|meta| meta.model.clone())
                 .filter(|m| !m.is_empty()),
             voice: msg.voice.map(|v| v.seconds),
+            edited: msg.edited_at.is_some(),
         })
     }
 
@@ -302,6 +309,7 @@ impl FeedMessage {
         if last.model.is_none() {
             last.model = fm.model.take();
         }
+        last.edited |= fm.edited;
     }
 }
 
@@ -1529,6 +1537,25 @@ impl MessageFeed {
         }
     }
 
+    /// Marks the bubble holding `id` with the accent rail, and only that: the
+    /// view is not moved and nothing inside it is highlighted — the editing
+    /// mode's mark on the message in the box (docs/research/message-edit.md
+    /// §3.2). A jump's highlight was the jump's and goes; an in-feed search's
+    /// stays. `false` when the feed does not show the message.
+    pub fn mark_message(&mut self, messages: &[FeedMessage], id: Uuid) -> bool {
+        self.remark(messages, Some(id));
+        if self.highlight_scope == HighlightScope::MarkedOnly {
+            self.highlight = None;
+        }
+        self.marker.is_some()
+    }
+
+    /// Takes the mark off, and a jump's highlight with it; the view stays
+    /// where it is ([`Self::mark_message`]).
+    pub fn unmark(&mut self) {
+        self.remark(&[], None);
+    }
+
     /// Test accessor: the current scroll offset in visual rows.
     #[cfg(test)]
     pub(crate) fn scroll_row(&self) -> usize {
@@ -2405,6 +2432,7 @@ fn build_message_block(
     match item.role {
         FeedRole::User => {
             let voice = item.voice.map(|s| voice_mark(s, loc));
+            let note = header_note(item.edited, voice.as_deref(), loc);
             let role = format!(
                 "{} {}",
                 glyphs.user_icon,
@@ -2414,7 +2442,7 @@ fn build_message_block(
                 &mut body,
                 &role,
                 palette.user_soft,
-                voice.as_deref(),
+                note.as_deref(),
                 palette,
                 header_room(&role, inner, reserved),
             );
@@ -2427,11 +2455,16 @@ fn build_message_block(
                 glyphs.assistant_icon,
                 role_name(names.assistant_name(), "ui.feed.role.assistant", loc)
             );
+            let note = header_note(
+                item.edited,
+                item.model.as_deref().filter(|_| show_model),
+                loc,
+            );
             push_header(
                 &mut body,
                 &role,
                 palette.assistant_soft,
-                item.model.as_deref().filter(|_| show_model),
+                note.as_deref(),
                 palette,
                 header_room(&role, inner, reserved),
             );
@@ -3027,6 +3060,7 @@ fn message_fingerprint(item: &FeedMessage) -> u64 {
     // streaming one, on the next activation) has to be rebuilt.
     item.model.hash(&mut h);
     item.voice.hash(&mut h);
+    item.edited.hash(&mut h);
     item.tools.len().hash(&mut h);
     for tc in &item.tools {
         tc.name.hash(&mut h);
@@ -3052,6 +3086,21 @@ fn role_name(custom: Option<&str>, key: &str, loc: &'static Locale) -> String {
 fn voice_mark(seconds: u32, loc: &'static Locale) -> String {
     let time = format!("{}:{:02}", seconds / 60, seconds % 60);
     loc.tf("ui.feed.voice", &[("time", &time)])
+}
+
+/// The muted text after a role's name on its header: `edited` when the text
+/// was (docs/research/message-edit.md §3.6), then `detail` — the model's name
+/// or a voice note's mark — joined by a dot. `edited` goes first so that a
+/// row short of columns cuts the model's name, the longer and the less
+/// needed, and keeps the word that says the replies under it answered
+/// another text.
+fn header_note(edited: bool, detail: Option<&str>, loc: &'static Locale) -> Option<String> {
+    let detail = detail.filter(|d| !d.is_empty());
+    match (edited, detail) {
+        (false, detail) => detail.map(str::to_string),
+        (true, None) => Some(loc.t("ui.feed.edited").to_string()),
+        (true, Some(detail)) => Some(format!("{} · {detail}", loc.t("ui.feed.edited"))),
+    }
 }
 
 /// A role-header line: icon + name in caps, colored with the role's "soft"
@@ -4013,6 +4062,7 @@ mod tests {
             message_ids: vec![Uuid::new_v4()],
             model: None,
             voice: None,
+            edited: false,
         }
     }
 
@@ -4187,6 +4237,75 @@ mod tests {
         let typed = FeedMessage::from_message(&m).unwrap();
         let all = joined(&feed.build_lines(&[typed], &Palette::default(), 80, en));
         assert!(!all.contains("voice message"), "{all}");
+    }
+
+    /// An edited message says so on its header, muted, before the model's
+    /// name — which a short row cuts first — and before a voice note's mark
+    /// (docs/research/message-edit.md §3.6). The mark is part of the block's
+    /// fingerprint: a bubble edited under a warm cache is drawn again.
+    #[test]
+    fn an_edited_message_says_so_on_its_header_before_the_model() {
+        let en = crate::shared::i18n::locale(crate::shared::i18n::Lang::En);
+        let header = |feed: &mut MessageFeed, item: &FeedMessage, width: usize, role: &str| {
+            let lines =
+                feed.build_lines(std::slice::from_ref(item), &Palette::default(), width, en);
+            lines
+                .iter()
+                .map(|l| joined(std::slice::from_ref(l)))
+                .find(|l| l.contains(role))
+                .unwrap()
+        };
+        let mut feed = MessageFeed::new();
+        feed.set_show_model_name(true);
+        let mut reply = msg(FeedRole::Assistant, "answer", "");
+        reply.model = Some("gemma-4-31b-it".into());
+        let plain = header(&mut feed, &reply, 80, "ASSISTANT");
+        assert!(!plain.contains("edited"), "{plain}");
+
+        // The same feed, its cache warm: the mark alone redraws the block.
+        reply.edited = true;
+        let wide = header(&mut feed, &reply, 80, "ASSISTANT");
+        assert!(wide.contains("edited · gemma-4-31b-it"), "{wide}");
+        let narrow = header(&mut feed, &reply, 30, "ASSISTANT");
+        assert!(narrow.contains("edited"), "{narrow}");
+        assert!(
+            !narrow.contains("31b"),
+            "the model's name is cut first: {narrow}"
+        );
+
+        let mut mine = msg(FeedRole::User, "question", "");
+        mine.edited = true;
+        assert!(header(&mut feed, &mine, 80, "YOU").contains("edited"));
+        mine.voice = Some(75);
+        let voiced = header(&mut feed, &mine, 80, "YOU");
+        assert!(voiced.contains("edited · voice message 1:15"), "{voiced}");
+    }
+
+    /// The mark comes from the stored message, and a reply's bubble is edited
+    /// when any of its rounds is.
+    #[test]
+    fn the_edited_mark_is_read_and_survives_round_stitching() {
+        let mut first = Message::assistant("looking it up");
+        first.tool_calls = vec![crate::entities::message::ToolCallRecord {
+            id: "c1".into(),
+            name: "web_search".into(),
+            arguments: serde_json::json!({}),
+            result: Some("ok".into()),
+            thought_signature: None,
+            images: 0,
+            subagent: None,
+        }];
+        let tool = {
+            let mut m = Message::new(MessageRole::Tool, "ok");
+            m.tool_call_id = Some("c1".into());
+            m
+        };
+        let mut last = Message::assistant("found it");
+        last.edited_at = Some(chrono::Utc::now());
+        let feed = FeedMessage::from_messages(&[Message::user("q"), first, tool, last]);
+        assert_eq!(feed.len(), 2);
+        assert!(!feed[0].edited);
+        assert!(feed[1].edited, "the last round's mark is the bubble's");
     }
 
     #[test]
