@@ -10,7 +10,7 @@ They record what was done, why, what was measured and what was rejected — the 
 behind the code, not its current shape. For the current shape read the reference documents
 named above; for the traps that recur across areas read [lessons.md](../lessons.md).
 
-## Entries (32)
+## Entries (33)
 
 - Post-M9: cutting GitHub Actions minutes (done)
 - Post-M9: skipping the test job for docs-only pull requests (done)
@@ -45,6 +45,7 @@ named above; for the traps that recur across areas read [lessons.md](../lessons.
 - Post-M9: the test job's ceilings, re-measured (done)
 - Post-M9: why the Windows tests were slow (done)
 - Post-M9: cargo-deny 0.22, and an advisory against `url` (done)
+- Post-M9: `serde_json` past RUSTSEC-2026-0650, and a withdrawn `serde` (done)
 
 ### Post-M9: cutting GitHub Actions minutes (done)
 - **Trigger**: the `v0.9.4` release run was refused by GitHub with *"The job was
@@ -2072,4 +2073,47 @@ brings cargo-deny 0.22.0. Its `cargo-deny` job was red, and not because of the b
 
 **Gates**: 5174 unit tests green on the new lock, 323 ignored; clippy `-D warnings`, fmt, `actionlint`,
 `actions_pin_check.py`, `doc_index_check.py`, `link_check.py` and `cyrillic_scan.py`
+clean.
+
+### Post-M9: `serde_json` past RUSTSEC-2026-0650, and a withdrawn `serde` (done)
+
+The release PR for 0.31.0 (1042) had its `cargo-deny` job red, and not because of the
+release.
+
+- **The red was RustSec's, and `main` had it first.** `main`'s weekly audit (run
+  49227762552, 2026-12-14 06:32Z) failed on it; the run of 2026-12-07 was green. Six
+  errors:
+  - three advisories against `serde_json` 1.0.154: RUSTSEC-2026-0649, -0650 (fixed in
+    1.0.157) and -0659 (fixed in 1.0.156);
+  - `serde`, `serde_core` and `serde_derive` 1.0.229 yanked.
+
+  `cargo update -p serde_json -p serde` moves those four crates, to 1.0.157 and 1.0.230,
+  and nothing else.
+- **RUSTSEC-2026-0650 reached mindfork.** A JSON text that nests the key
+  `$serde_json::private::RawValue` gets past the parser's depth limit of 128.
+  - The key is recognised only with the `raw_value` feature, which `Cargo.toml` turns on
+    for the request schemas (`contract.rs` and the wire types).
+  - The advisory's own reproduction, built against each version with that feature, on
+    the main thread: 400 layers (1.7 MB) aborted 1.0.154 with "has overflowed its stack",
+    exit 134; 1.0.157 refused the same text with "unsupported nesting of RawValue", exit
+    0. Two layers parsed on 1.0.154 and are refused on 1.0.157.
+  - An overflow is an abort, not a panic, so the panic hook that restores the terminal
+    does not run. mindfork parses `serde_json::Value`, directly or inside typed
+    messages, from the providers' replies, MCP servers, the messenger, the model's tool
+    arguments and imported files. Any of those could have ended it this way.
+- **The other two do not reach mindfork.**
+  - RUSTSEC-2026-0649 is about a `RawValue` deserialized from a `Map`; `src/` builds its
+    `RawValue`s only with `RawValue::from_string`.
+  - RUSTSEC-2026-0659 is about a map typed with `bool` keys; `src/` has none.
+- **The About dialog's versions moved with them.** `credits.rs` lists `serde` and
+  `serde_json`, and `component_versions_match_cargo_lock` failed on the new lock until
+  they said 1.0.230 and 1.0.157; both licenses are still `MIT OR Apache-2.0`.
+- **No test of the app's own was added.** The fault is the dependency's, and
+  `cargo-deny` keeps the lock off the affected versions.
+- **Verified on the pull request's own run.** cargo-deny is not installed on the
+  droplet, so the green `cargo-deny` job on this commit is the check, and the red run of
+  1042 is the control.
+
+**Gates**: 5269 unit tests green on the new lock, 328 ignored; clippy `-D warnings`, fmt,
+rustdoc `-D warnings`, `doc_index_check.py`, `link_check.py` and `cyrillic_scan.py`
 clean.

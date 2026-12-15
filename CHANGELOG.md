@@ -43,6 +43,18 @@ split by subsystem.
   message with `"text": ""` is still imported, and files made by `/export json`
   are not affected.
 
+### Security
+
+- **The JSON parser is updated** (`serde_json` 1.0.157), past three advisories
+  published after 0.30.0. One of them applied to mindfork: RUSTSEC-2026-0650. A JSON
+  text that nests serde_json's private raw-value key could get past the parser's depth
+  limit and overflow the stack, which ends the program at once, without the usual
+  restoring of the terminal. mindfork reads JSON from the providers, MCP servers, the
+  messenger and the files you import, so any of them could have closed it this way. The
+  other two, RUSTSEC-2026-0649 (a raw value read from a map) and RUSTSEC-2026-0659 (a
+  map with `bool` keys), describe code mindfork does not have. `serde` 1.0.229, which
+  the build used, was withdrawn by its authors and is replaced by 1.0.230.
+
 ## [0.30.0] — 2026-12-03
 
 **The search finds what was said, and a diagram no longer closes the app.** A search by
