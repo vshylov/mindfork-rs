@@ -148,8 +148,8 @@ not take it.
 **Branches.** `/fork N` continues the conversation from message N and keeps what
 followed as a branch of the same chat. At a reply of the assistant the
 conversation goes on after it; at your own message its text returns to the box,
-so you can write it again — the way to change a message in the middle. `/fork`
-alone lists the messages to pick from.
+so you can write it again and go on from there. `/fork` alone lists the messages
+to pick from.
 
 A message that has other variants shows which one it is before its number:
 `‹2/3› #11` is the second of three ways the conversation went from there.
@@ -167,6 +167,20 @@ the old one: the new reply is `‹2/2›`, and `‹` brings the first back. An
 exchange you took back with `Ctrl+E` stays in the chat as a branch, and the
 note under the conversation names the command that returns to it. Nothing
 either key removes is lost.
+
+**Correcting a message.** `/edit N` fixes a typo where it stands, with nothing
+under the message removed and no branch made. The message's text opens in the
+input box, which turns into its editor: the title says `editing #N` and the
+border takes the accent colour. `Enter` keeps the change, `Esc` cancels it, and
+either way the box comes back as you left it, with the text you were typing and
+its undo history. `↑` in an empty box opens your last message; `/edit` alone
+lists the messages to pick from. Your messages and the assistant's replies can
+both be edited — a reply that called tools edits its last part with text. The
+header of an edited message says *edited*; the old text is not kept. When the
+message you corrected already has a reply, the note says so, and `Ctrl+R`
+writes the reply again for the new text. While the editor is open the keys that
+would leave the conversation — `Ctrl+N`, `Ctrl+P`, `Ctrl+R` and the like — wait,
+and the status bar says why.
 
 A fork changes the conversation and nothing else. Notes the assistant saved,
 files it wrote and changes it made to your project stay as they are; `F4` still
@@ -930,7 +944,7 @@ things on different screens. The highlights:
 | Key | Action |
 |---|---|
 | `Enter` / `Shift+Enter` | send / line break (`Alt+Enter` — the same break for terminals without the kitty protocol, KDE Konsole among them; `Ctrl+J` works in every terminal, macOS's Terminal.app included; the input box's footer names the one your terminal can deliver, or the one chosen in *Settings → Interface → Line break key* — `Ctrl+Enter` among them) |
-| `Esc` | stop a running generation; otherwise back — to the chat list, or to the search results or the conversation you came from (the status bar says which) |
+| `Esc` | stop a running generation; cancel a message's edit; otherwise back — to the chat list, or to the search results or the conversation you came from (the status bar says which) |
 | `Ctrl+Q` / `F10` | quit (or type `/exit`) |
 | `F1` | help and about |
 | `Ctrl+P` | settings |
@@ -940,6 +954,7 @@ things on different screens. The highlights:
 | `Ctrl+R` | regenerate the last reply; the old one stays as a variant (`‹1/2›`) |
 | `Ctrl+E` | take back the last exchange: your text returns to the input box, the exchange stays as a branch |
 | `Ctrl+U` | impersonation: the model writes your next message |
+| `↑` in an empty input box | edit your last message in place (`/edit N` for another): `Enter` keeps it, `Esc` cancels |
 | `F5` | copy the conversation to the clipboard |
 | `F6` | on an open background subagent transcript: stop that run |
 | `Ctrl+F` | find in this conversation; in the chat list — switch search between titles and message content |
@@ -1087,6 +1102,7 @@ the keys for itself:
 | `/regen` · `/retry` · `/takeback` | `Ctrl+R` · `Ctrl+E` | regenerate the last reply / take back the last exchange; what either takes off the conversation stays as a branch |
 | `/fork [N]` | — | continue the conversation from message N, keeping what followed as a branch; alone, a list of the messages to pick from |
 | `/branch [N K]` | click `‹` `›` | switch message N to its variant K; alone, the list of the chat's branches |
+| `/edit [N]` | `↑` in an empty box (your last message) | correct message N in place, in the input box: `Enter` keeps it, `Esc` cancels; alone, a list of the messages to pick from |
 | `/continue` | — | resume the last interrupted reply from where it stopped — local and external engines, Gemini, and Claude up to the 4.5 generation; DeepSeek in the `deepseek` mode, in a conversation without tool calls; through OpenRouter or another gateway, only Gemini models and Claude up to 4.5 |
 | `/impersonate [text]` | `Ctrl+U` | the model writes your next message, continuing the text you give it |
 | `/greeting [N]` | — | in a chat that holds only its greeting: the profile's next greeting, or the `N`th — a character card's other openings |

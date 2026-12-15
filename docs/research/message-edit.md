@@ -8,7 +8,11 @@ where it stands — nothing under it is removed and no branch is made; for a typ
 recommendation — the input box's own editing mode, as messengers have it, *provided
 its undo history holds up*, which §2.4 and §3.3 examine; F2–F4 as recommended. Fork
 F5 (§4), which that decision raised, **decided by the owner the same day, as
-recommended**: `↑` in an empty box edits the person's last message.
+recommended**: `↑` in an empty box edits the person's last message. **Built** the
+same day (`feat/message-edit`): the six properties of §3.3 hold, each a test; live
+**GO** on Gemma 4 31B and Gemini 3.8 Flash; a pty run of the built binary found that
+an answer written to the feed is not seen while the mode stands on its message, and
+the answers moved to the status bar. §9 records where the build left the design.
 
 ## 1. Summary
 
@@ -155,10 +159,11 @@ The input box stands where it stands and becomes the editor, as in a messenger:
   text; `Esc` cancels. A command typed in the mode is text: `Enter` never runs one,
   and the box is not coloured or spell-skipped as a command.
 - **What would leave the chat or change it is held** — `Ctrl+N`, `Ctrl+R`,
-  `Ctrl+E`, `Ctrl+U`, `Ctrl+L` and a click on a `chat://` reference, `Ctrl+P`, `F2`,
-  `F3`, `F4`, `F7`, `Alt+V`, and a picture pasted with `Ctrl+V` — each answered with a
-  note: *finish the edit first — `Enter` keeps it, `Esc` cancels it* (a picture: *an
-  edit changes the text; the picture can go with the next message*). A click on
+  `Ctrl+E`, `Ctrl+U`, `Ctrl+L` and a click on a `chat://` reference or a variant's
+  `‹2/3›`, `Ctrl+P`, `F3`, `F4`, `F7`, `Alt+V`, and a picture pasted with `Ctrl+V` —
+  each answered on the status bar (§9): *finish the edit first — `Enter` keeps it,
+  `Esc` cancels it* (a picture: *an edit changes the text; the picture can go with
+  the next message*). A click on
   `#N` writes nothing: the box holds a message, not a command. Quitting quits; the
   edit is not kept, as `Esc` would not keep it.
 - **A turn that starts in the chat while the mode is open** (a follow-up coming due,
@@ -235,7 +240,8 @@ bubble's range of stored messages, and picks the target:
   at all (its rounds only called tools) is refused: there is nothing to edit;
 - a note row — refused (F2): it is the app's record of what happened.
 
-It answers `AppEvent::EditMessage { message, number, text, part }` — the target's
+It answers `AppEvent::OpenEdit { chat, target }`, the target an
+`entities::chat_edit::EditTarget { message, number, text, part }` — the target's
 id, its text, and whether it is a part of a longer reply, which the title then
 says. The text comes from the chat, not from the feed: what the feed shows is a
 projection, and the chat is the truth. The screen opens the mode on that answer if
@@ -244,11 +250,12 @@ the chat it names is still the open one.
 ### 3.5 The edit
 
 `AppCommand::EditMessage { message, text }`, handled in
-`app/orchestrator/branches.rs` beside the fork, under the same conditions (idle, no
+`app/orchestrator/message_edit.rs` (beside the fork's module), under the fork's conditions (idle, no
 messenger seat on the chat, a chat of the list). In `entities::chat`, one operation
 `Chat::edit_message(id, text, now) -> Result<Edited, EditError>`:
 
 - the message is found on the line by id; gone — `EditError::Gone`;
+- the text is trimmed, as a sent message is;
 - the same text — `EditError::Unchanged`: nothing is written;
 - a text left empty on a message with no image — `EditError::Empty` (§3.7);
 - otherwise the text is replaced, `edited_at` set (F3), and on an assistant
@@ -431,3 +438,51 @@ input box.
 - Editing a parked tail's message in place.
 - Keeping a draft that a typed command replaces — true of every command today
   (§3.3).
+
+## 9. As built (2026-12-15)
+
+Where the build left the design, and why:
+
+- **The answers to a held key go to the status bar** (§3.2 said a note). The pty run
+  found the note unseen: while the mode is open the feed stands on the edited
+  message, which is seldom the last, and a note is appended at the feed's end, out of
+  sight. The answer is the bar's transient chip, the one a copy's outcome uses; it is
+  on the screen whatever the feed shows. A picture pasted in the mode is answered the
+  same way. The mode's answer goes when the mode ends; a second pty run had found it
+  standing its four seconds after `Esc`, over the draft's box.
+- **The bar offers none of the keys the mode holds.** `Ctrl+N` and `Ctrl+P` leave its
+  hints while the mode is open, and the width they free goes to the hints that stay
+  (`HELD_IN_EDIT` in `widgets/status_bar.rs`). A hint for a key that answers "finish
+  the edit first" is the derived-label trap of docs/lessons.md §4.
+- **`F2` is not in the held list.** It is not a key of the chat screen.
+- **The mark stands before the model's name** (§3.6 said after the role, as the
+  model's name is). The model's name is the longer and the first to be cut on a narrow
+  row, so `edited` is drawn ahead of it and outlives it: `ASSISTANT  edited ·
+  gemma-4-31b-it`.
+- **The outcome notes are written at the feed's end**, as a variant switch's is
+  (feed-landing.md §3.3), with the feed landed on the message (`Reveal`); an empty
+  edit's refusal names the message's number.
+- **The handler has a module of its own**, `app/orchestrator/message_edit.rs`, and
+  the entity's operations `entities/chat_edit.rs`; the fork's files were long enough.
+
+**The live smoke** `an_edited_message_is_what_the_model_reads_e2e_live`
+(`MINDFORK_EDIT_LIVE=1`, the Gemini key; `MINDFORK_EDIT_GEMINI_MODEL` picks the model):
+
+| Model | Control | Person's message edited | Reply edited, then asked | Time |
+|---|---|---|---|---|
+| `gemma-4-31b-it` | `HERON-17` | `ZANZIBAR-42`, `HERON-17` absent | `Blue` → `Vermilion.` → *vermilion* | 16 s |
+| `gemini-3.8-flash` | `HERON-17` | `ZANZIBAR-42`, `HERON-17` absent | `Blue` → `Vermilion.` → *vermilion* | 12 s |
+
+On Gemini 3.8 Flash the reply `Blue` carried a thought signature; the edit cleared it
+and the next turn was accepted. The cache share was 0 on every turn of both runs: the
+prompts are far below the provider's implicit-cache minimum, so the run says nothing
+about the prefix (§2.3) either way.
+
+**The pty run** (`mindfork demo`, 120×40 and 60×9): `↑` in the empty box opened
+`editing #3 · … · Esc cancel` on the message's text, the border in the accent colour,
+the bar's `Esc` reading *cancel edit*, and the feed moved only because #3's first row
+was off the screen; six `Ctrl+Z` stayed on the message's text; `Ctrl+N` answered on
+the bar and kept the mode; a two-line edit was kept and the header read `YOU  edited`;
+the box came back empty and `Ctrl+Z` brought the demo's draft back; `/edit 2` opened
+the reply and `Esc` gave the empty box back. At 60×9 the box has no border and its tag
+read `editing #3`.

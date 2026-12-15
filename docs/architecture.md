@@ -224,6 +224,10 @@ src/
 │  │  │                     runs and follow-ups cancelled; `emit_branches` with
 │  │  │                     every activation, `refresh_branches` when the line
 │  │  │                     grows or a turn ends with nothing landed
+│  │  ├─ message_edit.rs    a message's text edited in place (`/edit`): EditOpen
+│  │  │                     answers OpenEdit with the target, EditMessage writes,
+│  │  │                     re-lands the feed (`Reveal`) and says what the edit
+│  │  │                     did not change; a busy refusal sends the text back
 │  │  ├─ compaction.rs      history compression (`/compact` and the automatic
 │  │  │                     trigger): one single-turn roll (the title.rs shape —
 │  │  │                     its text comes back on a typed channel), the boundary
@@ -444,6 +448,10 @@ src/
 │  │  │                     HELP_SECTION table (the help dialog itself is
 │  │  │                     widgets/help_dialog.rs, drawn by the runtime)
 │  │  ├─ impersonation.rs   preview of the reply written on the user's behalf (Ctrl+U)
+│  │  ├─ edit.rs            the input box as a message's editor (`/edit`, `↑`): the
+│  │  │                     person's box set aside whole (`std::mem::replace`) and
+│  │  │                     given back on Enter/Esc — two undo histories that never
+│  │  │                     meet; the keys the mode holds, the title and its tag
 │  │  ├─ rag.rs             RAG indexing progress banner (RagBanner: before/name/location/after,
 │  │  │                     fitted to the row at render time — location dropped, name elided)
 │  │  └─ render.rs          screen rendering; input_height: the input row grows with its
@@ -922,6 +930,10 @@ src/
 │  │                        (pure), `park_tail` (the cut `Ctrl+R`/`Ctrl+E` share with
 │  │                        a fork, under their own cause), `branch_view` → BranchView
 │  │                        (the line's variants marks, the parked tails in tree order)
+│  ├─ chat_edit.rs          EditTarget/Edited — `Chat::edit_target` (the stored message a
+│  │                        bubble's edit changes: a reply's last round with text) and
+│  │                        `Chat::edit_message` (trimmed; `edited_at` set, a reply's
+│  │                        thought signature cleared; same/empty text refused)
 │  ├─ chat_file.rs          ChatFile/FileOrigin — a file stored with a chat (bytes in
 │  │                        data/files/<chat-id>/): a call's output, one adopted at
 │  │                        startup, an original /file attach kept, or a picture
@@ -4535,6 +4547,24 @@ made: `copy_text`, then the chip. A screen without the chat's status bar gets th
 chip from `compose_frame`, at the right end of the frame's last row
 (`ui::render_copy_chip`) — the chat list too, whose notice line words a whole
 conversation's copy (`deliver_clipboard`).
+
+**The input box as a message's editor** (`screens/chat/edit.rs`, spec §11.5,
+[research/message-edit.md](research/message-edit.md)). The editing mode is a second
+meaning of `self.input`, and it is made by **swapping boxes**, not by a flag every
+reader would have to ask: `open_edit` puts a new `InputBox` holding the message's
+text in `self.input` and keeps the person's in `MessageEdit::draft`; `close_edit`
+swaps it back on `Enter` and `Esc` alike. Every reader that acts on `self.input` —
+the suggestions, the emoji, the paste, the mouse, the cursor — so acts on the edit
+while the mode is open, without a branch of its own; the readers that send or store
+are the ones that ask: `handle_edit_key` (first in `handle_key`, after a modal), the
+draft flush (`mark_input_changed` leaves `draft_dirty` alone, `take_dirty_draft`
+reads `draft_box()`), `input_is_command`, the clicks on `#N`, a variant and a
+`chat://` reference, and the runtime's picture paste (`refused_in_edit`). Their
+answers to a held key go to the status bar's chip (`show_copy_outcome`): the feed
+stands on the edited message, so a note at its end would not be seen; such a chip is
+marked (`CopyChip::of_edit`) and `close_edit` drops it. The title,
+the accent border (`RenderOpts.accent`) and the bar's `Esc` hint and hidden hints
+(`StatusModel::editing`) are derived from the same `Option<MessageEdit>`.
 
 **The mouse on every screen** (research §5.8, spec §11.3). `process_input_batch`
 hands a report to `handle_mouse_event`: the help dialog takes the wheel and nothing

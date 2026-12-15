@@ -146,6 +146,7 @@ impl ChatScreen {
             UiCommand::Regen | UiCommand::Takeback => self.typed_destructive(command, alias),
             UiCommand::Fork => self.typed_fork(&argument, alias),
             UiCommand::Branch => self.typed_branch(&argument, alias),
+            UiCommand::Edit => self.typed_edit(&argument, alias),
             UiCommand::Continue => self.typed_continue(alias),
             UiCommand::Impersonate => self.typed_impersonate(argument, alias),
             UiCommand::Greeting => self.typed_greeting(&argument),
@@ -475,8 +476,15 @@ impl ChatScreen {
 
     /// The fork at the message that shows `#number`.
     pub(super) fn fork_at_number(&mut self, number: u32) -> Option<ChatIntent> {
+        self.numbered_message(number).map(ChatIntent::ForkAt)
+    }
+
+    /// The stored message the bubble that shows `#number` starts with — what
+    /// a command that names a message by its number acts on. A refusal is
+    /// said here: no such number, or a bubble not in the chat yet.
+    fn numbered_message(&mut self, number: u32) -> Option<Uuid> {
         match numbered_item(&self.feed, number).map(|m| m.message_ids.first().copied()) {
-            Some(Some(message)) => Some(ChatIntent::ForkAt(message)),
+            Some(Some(message)) => Some(message),
             // Drawn, and not in the chat yet: the echo of a message being
             // answered, a reply that was not kept.
             Some(None) => {
@@ -486,8 +494,35 @@ impl ChatScreen {
                 self.push_note(&text);
                 None
             }
-            None => self.no_such_message(&number.to_string()),
+            None => {
+                self.no_such_message(&number.to_string());
+                None
+            }
         }
+    }
+
+    /// `/edit [N]` (docs/research/message-edit.md §3.1): bare, the list of the line's messages an
+    /// edit takes; N, the mode on message N. The number is resolved against
+    /// the feed as drawn, as `/fork`'s is; which stored message the bubble's
+    /// edit changes is the orchestrator's to say (§3.4).
+    fn typed_edit(&mut self, argument: &str, alias: &'static str) -> Option<ChatIntent> {
+        if self.generating {
+            return self.busy_note(alias);
+        }
+        if self.active_chat.is_none() {
+            return self.note("ui.cmd.no_chat");
+        }
+        if argument.is_empty() {
+            self.open_edit_picker();
+            return None;
+        }
+        let number = self.message_number(argument)?;
+        self.edit_at_number(number)
+    }
+
+    /// The editing mode on the message that shows `#number`.
+    pub(super) fn edit_at_number(&mut self, number: u32) -> Option<ChatIntent> {
+        self.numbered_message(number).map(ChatIntent::EditOpen)
     }
 
     /// A message's number as typed: 1 or more, and one the feed shows. A
@@ -602,7 +637,10 @@ impl ChatScreen {
     pub(super) fn tapped(&mut self, tap: Tap) -> Option<Option<ChatIntent>> {
         match tap {
             Tap::Number(number) => {
-                if self.impersonation.is_some() {
+                // The editing mode's box holds a message, not a command: a
+                // number written into it would be text
+                // (docs/research/message-edit.md §3.2).
+                if self.impersonation.is_some() || self.edit.is_some() {
                     return None;
                 }
                 let text = ui_command::with_message_number(&self.input.text(), number)?;
@@ -611,6 +649,9 @@ impl ChatScreen {
                 Some(None)
             }
             Tap::Variant { message, step } => {
+                if self.edit.is_some() {
+                    return Some(self.hold_for_edit("ui.edit.held"));
+                }
                 if self.generating {
                     return Some(self.busy_note("/branch"));
                 }

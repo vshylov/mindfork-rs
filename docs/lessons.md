@@ -1633,6 +1633,16 @@ it?) has to be read before the code that creates it runs, or the answer is `fals
 forever.
 — *a launch that finds chats but no `data.db` says so*.
 
+**A note at the feed's end speaks only to a feed that stands at its end.** The
+editing mode answered a held key (`Ctrl+N`: *finish the edit first*) with a note,
+and every unit test saw the note arrive. In the pty run `Ctrl+N` did nothing at all:
+the mode stands the feed on the edited message, seldom the last, and `push_note`
+appends below the view. A test that reads the feed's items proves a note was
+written, not that it was seen. Before an answer goes to the feed, ask where the feed
+stands when the key is pressed; where it may stand anywhere, the answer belongs to a
+surface the scroll cannot move — the status bar's chip.
+— *`/edit N` — a message edited in place*.
+
 **A flag that means two things is right until a second thing arrives, and then every
 hint derived from it lies.** The chat screen's `generating` meant *this feed is
 streaming*, and three surfaces read it as *your turn is running*: the status bar's

@@ -80,6 +80,9 @@ pub(crate) static HELP_SECTION: HelpSection = HelpSection {
         ("Ctrl+R", "ui.help.regenerate"),
         ("Ctrl+E", "ui.help.delete_exchange"),
         ("Ctrl+U", "ui.help.impersonate"),
+        // The editing mode's key (docs/research/message-edit.md F5): `/edit N`
+        // is the typed route, on the "Commands" tab.
+        ("ui.help.k.up_empty", "ui.help.edit_last"),
         ("Ctrl+K", "ui.help.clear_input"),
         ("Ctrl+Z / Ctrl+Y", "ui.help.undo_redo"),
         ("Ctrl/Alt+←/→", "ui.help.word_move"),
@@ -137,6 +140,9 @@ struct BranchPopup {
 enum BranchPick {
     /// Fork at the message that shows this number.
     Fork(u32),
+    /// Edit the message that shows this number (`/edit` bare,
+    /// docs/research/message-edit.md §3.1).
+    Edit(u32),
     /// Switch to the parked variant that starts with this message.
     Switch(Uuid),
 }
@@ -157,6 +163,14 @@ pub enum ChatIntent {
     /// Put the parked variant that starts with this message on the line
     /// (`/branch N K`, a click on a variants mark; research §3.6–§3.7).
     SwitchBranch(Uuid),
+    /// Open the editing mode on the bubble that shows this message (`/edit N`,
+    /// `↑` in an empty box; docs/research/message-edit.md §3.1).
+    EditOpen(Uuid),
+    /// Keep an edit: the stored message `message` gets `text` (research §3.5).
+    EditMessage {
+        message: Uuid,
+        text: String,
+    },
     Cancel,
     /// Write a message on the user's behalf (impersonation, `Ctrl+U`). `seed` —
     /// text already typed (the model continues it). See spec §11.8.
@@ -590,6 +604,9 @@ pub const COPY_CHIP_FOR: Duration = Duration::from_secs(4);
 struct CopyChip {
     text: String,
     failed: bool,
+    /// An answer of a message's editing mode (`edit::hold_for_edit`): it goes
+    /// when the mode ends, where *finish the edit first* would no longer be true.
+    of_edit: bool,
     /// When it goes ([`ChatScreen::expire_copy_chip`]).
     until: Instant,
 }
@@ -643,6 +660,11 @@ pub struct ChatScreen {
     /// The open profile-picker overlay.
     profile_overlay: Option<ProfileListState>,
     input: InputBox,
+    /// The editing mode (`/edit N`, `↑` in an empty box): a stored message's
+    /// text stands in `input`, and the draft's box is set aside in it whole
+    /// (docs/research/message-edit.md §3.2–§3.3). `None` — the box is the
+    /// draft's.
+    edit: Option<edit::MessageEdit>,
     /// A snapshot of every server's status (chat/embeddings/impersonation) for
     /// the status bar. See spec §11.1.
     statuses: ServerStatuses,
@@ -877,6 +899,7 @@ impl ChatScreen {
             profiles: Vec::new(),
             profile_overlay: None,
             input: InputBox::new(),
+            edit: None,
             statuses: ServerStatuses {
                 chat: ServerStatus::Connecting,
                 embed: ServerStatus::NotConfigured,
@@ -984,6 +1007,7 @@ impl ChatScreen {
         self.copy_chip = Some(CopyChip {
             text,
             failed,
+            of_edit: false,
             until: now + COPY_CHIP_FOR,
         });
     }
@@ -1487,6 +1511,7 @@ impl ChatScreen {
 
 mod attachments;
 mod commands;
+mod edit;
 mod feed;
 mod images;
 mod impersonation;

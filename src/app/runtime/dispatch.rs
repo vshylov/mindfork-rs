@@ -129,6 +129,7 @@ pub(super) fn apply_event(
         }
         AppEvent::UserMessage { text, id } => screen.echo_user_message(text, id),
         AppEvent::RestoreInput(text) => screen.restore_input(text),
+        AppEvent::OpenEdit { chat, target } => screen.open_edit(chat, target),
         AppEvent::Branches(view) => screen.set_branches(*view),
         AppEvent::GenerationStarted {
             generation_id,
@@ -832,6 +833,8 @@ pub(super) fn dispatch(
         ChatIntent::DeleteLastExchange => AppCommand::DeleteLastExchange,
         ChatIntent::ForkAt(message) => AppCommand::ForkAt { message },
         ChatIntent::SwitchBranch(first) => AppCommand::SwitchBranch { first },
+        ChatIntent::EditOpen(message) => AppCommand::EditOpen { message },
+        ChatIntent::EditMessage { message, text } => AppCommand::EditMessage { message, text },
         ChatIntent::Cancel => AppCommand::Cancel,
         ChatIntent::Impersonate { seed } => AppCommand::Impersonate { seed },
         ChatIntent::CancelImpersonation => AppCommand::CancelImpersonation,

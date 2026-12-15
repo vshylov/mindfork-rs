@@ -14,6 +14,25 @@ split by subsystem.
 
 ## [Unreleased]
 
+### Added
+
+- **`/edit N` corrects a message where it stands.** The message's text opens in the
+  input box, which becomes its editor: `Enter` keeps the change, `Esc` gives the box
+  back as it was, the text you were typing and its undo history included. Nothing under
+  the message is removed and no branch is made. `/edit` alone lists the messages, and
+  `↑` in an empty box opens your last one. Both your messages and the assistant's
+  replies can be edited; a reply that called tools edits its last part with text. An
+  edited message says *edited* on its header, and the old text is not kept. When the
+  message you edited already has a reply, the note says so: `Ctrl+R` writes the reply
+  again for the new text.
+
+### Data
+
+- **One field is new, and nothing is migrated**: `edited_at` on a message of a chat,
+  when its text was last edited. It is written only for an edited message. The
+  settings stay at schema 7 and the chats at 9. A version before this one reads such a
+  chat and drops the mark the first time it saves it; nothing else changes.
+
 ### Fixed
 
 - **`mindfork import` refuses a message without text instead of storing it empty.**

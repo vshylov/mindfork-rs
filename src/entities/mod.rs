@@ -3,6 +3,7 @@
 pub mod attachment;
 pub mod chat;
 pub mod chat_branch;
+pub mod chat_edit;
 pub mod chat_file;
 pub mod feed_landing;
 pub mod followup;

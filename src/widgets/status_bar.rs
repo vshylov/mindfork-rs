@@ -92,7 +92,11 @@ fn esc_hint_key(model: &StatusModel) -> &'static str {
     // A background run's transcript streams under no turn: `Esc` leaves it
     // and the run stays out (`F6` is the stop), so the hint is the navigation
     // one even while the feed says *generating*.
-    if model.generating && !model.background_run {
+    // The editing mode takes `Esc` before a turn does: it cancels the edit,
+    // whatever is streaming (docs/research/message-edit.md §3.2).
+    if model.editing {
+        "ui.status.hotkey.cancel_edit"
+    } else if model.generating && !model.background_run {
         "ui.status.hotkey.cancel"
     } else {
         model.esc_target.hint_key()
@@ -139,6 +143,10 @@ pub struct StatusModel<'a> {
     /// for `Esc` to cancel — it goes back, and the bar says so — and `F6`
     /// stops the run, a hint shown only while the key works (spec §11.2).
     pub background_run: bool,
+    /// The input box holds a stored message being edited, not the draft
+    /// (docs/research/message-edit.md §3.2): `Esc` cancels the edit, in a
+    /// turn or out of one, and the hint says so ([`esc_hint_key`]).
+    pub editing: bool,
     /// The outcome of the last copy, for a few seconds — what it says, and
     /// whether it failed (drawn in the error colour). Never a note in the
     /// feed, which would scroll the feed and split a reply being streamed
@@ -173,6 +181,7 @@ impl<'a> StatusModel<'a> {
             esc_target,
             read_only,
             background_run,
+            editing,
             copy: _,
         } = *self;
         StatusModel {
@@ -186,6 +195,7 @@ impl<'a> StatusModel<'a> {
             esc_target,
             read_only,
             background_run,
+            editing,
             copy: None,
         }
     }
@@ -300,7 +310,7 @@ fn lines_within(
     let cell_w = ui::hint_cell_widths(&hotkeys);
 
     let avail = width.saturating_sub(state_w + ui::HINT_GAP);
-    let kept = trim_to_fit(&cell_w, avail, max_rows);
+    let kept = trim_to_fit(&cell_w, avail, max_rows, model.editing);
     if !kept.is_empty() {
         let sub: Vec<(&str, &str, bool)> = kept.iter().map(|&i| hotkeys[i]).collect();
         let sub_w: Vec<usize> = kept.iter().map(|&i| cell_w[i]).collect();
@@ -350,6 +360,16 @@ const HELP_IDX: usize = 0;
 /// one hint that comes and goes with the state ([`StatusModel::background_run`]).
 const STOP_KEY: &str = "F6";
 
+/// `Ctrl+N` and `Ctrl+P`'s indices in [`hotkey_list`]'s order.
+/// `keep_order_matches_the_hotkey_list` pins them.
+const NEW_IDX: usize = 2;
+const SETTINGS_IDX: usize = 3;
+
+/// The hints a message's edit holds (docs/research/message-edit.md §3.2): a new
+/// chat and the settings answer "finish the edit first" there, so the bar does
+/// not offer them while [`StatusModel::editing`].
+const HELD_IN_EDIT: [usize; 2] = [NEW_IDX, SETTINGS_IDX];
+
 /// [`STOP_KEY`]'s index in [`hotkey_list`]'s order when it is present: after
 /// the five fixed hotkeys. `keep_order_matches_the_hotkey_list` pins it.
 const STOP_IDX: usize = 5;
@@ -368,7 +388,7 @@ const STOP_IDX: usize = 5;
 /// Values index [`hotkey_list`]'s order; `keep_order_matches_the_hotkey_list`
 /// pins the mapping.
 fn keep_order(with_stop: bool) -> Vec<usize> {
-    let mut order: Vec<usize> = vec![HELP_IDX, 1, 4, 3, 2];
+    let mut order: Vec<usize> = vec![HELP_IDX, 1, 4, SETTINGS_IDX, NEW_IDX];
     if with_stop {
         let after_help = order.iter().position(|&i| i == HELP_IDX).unwrap_or(0) + 1;
         order.insert(after_help, STOP_IDX);
@@ -385,9 +405,13 @@ fn keep_order(with_stop: bool) -> Vec<usize> {
 /// widths, not a priority — and the caller falls back to the `F1`-below row.
 /// Within a turn the pill only grows (the generation chip; the token counter,
 /// where the pill carries it), so hints shed monotonically — no flicker — and
-/// return when the turn's chips leave.
-fn trim_to_fit(cell_w: &[usize], avail: usize, max_rows: usize) -> Vec<usize> {
-    let order = keep_order(cell_w.len() > STOP_IDX);
+/// return when the turn's chips leave. While `editing` the keys the edit holds
+/// ([`HELD_IN_EDIT`]) are left out, and the width they free goes to the rest.
+fn trim_to_fit(cell_w: &[usize], avail: usize, max_rows: usize, editing: bool) -> Vec<usize> {
+    let mut order = keep_order(cell_w.len() > STOP_IDX);
+    if editing {
+        order.retain(|i| !HELD_IN_EDIT.contains(i));
+    }
     let kept = ui::keep_hints(cell_w, avail, max_rows, order);
     if !kept.contains(&HELP_IDX) {
         return Vec::new();
@@ -681,6 +705,7 @@ mod tests {
             esc_target: EscTarget::default(),
             read_only: false,
             background_run: false,
+            editing: false,
             copy: None,
         }
     }
@@ -779,6 +804,7 @@ mod tests {
                 esc_target: EscTarget::default(),
                 read_only: false,
                 background_run: false,
+                editing: false,
                 copy: None,
             };
             lines(200, &m, &compat, ru())
@@ -992,20 +1018,20 @@ mod tests {
         // widths, and shouldn't be re-measured against wording.
         let cells = [12, 10, 14, 18, 14];
         // Room for one row — everything stays, as one row of five.
-        assert_eq!(trim_to_fit(&cells, 80, 2), vec![0, 1, 2, 3, 4]);
+        assert_eq!(trim_to_fit(&cells, 80, 2, false), vec![0, 1, 2, 3, 4]);
         assert_eq!(ui::capped_hint_grid(&cells, 80, 2), Some(5));
         // Two rows' worth — everything stays, as a 3×2 grid.
-        assert_eq!(trim_to_fit(&cells, 50, 2), vec![0, 1, 2, 3, 4]);
+        assert_eq!(trim_to_fit(&cells, 50, 2, false), vec![0, 1, 2, 3, 4]);
         assert_eq!(ui::capped_hint_grid(&cells, 50, 2), Some(3));
         // A column short of that — new-chat sheds first.
-        assert_eq!(trim_to_fit(&cells, 49, 2), vec![0, 1, 3, 4]);
+        assert_eq!(trim_to_fit(&cells, 49, 2, false), vec![0, 1, 3, 4]);
         // Tighter still — the wide settings cell sheds too, and new-chat comes
         // back in its place: a too-wide cell is passed over, not a lock-out.
-        assert_eq!(trim_to_fit(&cells, 34, 2), vec![0, 1, 2, 4]);
+        assert_eq!(trim_to_fit(&cells, 34, 2, false), vec![0, 1, 2, 4]);
         // Barely a corner: F1 anchors a one-column block, then nothing — a
         // block that cannot hold F1 is refused even when Esc alone would fit.
-        assert_eq!(trim_to_fit(&cells, 12, 2), vec![0, 1]);
-        assert!(trim_to_fit(&cells, 11, 2).is_empty());
+        assert_eq!(trim_to_fit(&cells, 12, 2, false), vec![0, 1]);
+        assert!(trim_to_fit(&cells, 11, 2, false).is_empty());
     }
 
     /// `keep_order` addresses hints by index into `hotkey_list`'s order — this
@@ -1017,6 +1043,8 @@ mod tests {
         let m = model(&statuses, false, 0, None, false);
         let keys: Vec<&str> = hotkey_list(&m, ru()).iter().map(|(k, _, _)| *k).collect();
         assert_eq!(keys[HELP_IDX], HELP_KEY);
+        assert_eq!(keys[NEW_IDX], "Ctrl+N");
+        assert_eq!(keys[SETTINGS_IDX], "Ctrl+P");
         assert_eq!(
             keys.len(),
             STOP_IDX,
@@ -1293,6 +1321,7 @@ mod tests {
             esc_target: EscTarget::SearchResults,
             read_only: false,
             background_run: false,
+            editing: false,
             copy: None,
         };
         term.draw(|f| render(f, f.area(), &m, &Palette::default(), ru()))
@@ -1403,6 +1432,53 @@ mod tests {
             ru().t("ui.chat.input.generating").contains(cancel),
             "the bar and the input box must not use two words for one key"
         );
+    }
+
+    /// The editing mode takes `Esc` before a turn does, and the hint says so
+    /// in a turn or out of one (docs/research/message-edit.md §3.2). The
+    /// mark is standing: the bar at rest keeps it.
+    #[test]
+    fn esc_hint_says_cancel_the_edit_in_the_editing_mode() {
+        let statuses = ready();
+        let cancel_edit = ru().t("ui.status.hotkey.cancel_edit");
+        for generating in [false, true] {
+            let mut m = model(&statuses, generating, 0, None, false);
+            m.editing = true;
+            let text = rows_of(120, &m).join(" ");
+            assert!(text.contains(cancel_edit), "{generating}: {text}");
+            assert!(m.at_rest().editing);
+        }
+        assert!(
+            ru().t("ui.chat.input.editing").contains("Esc"),
+            "the input box's title names the same key"
+        );
+    }
+
+    /// The bar offers no key the editing mode holds (docs/research/message-edit.md
+    /// §3.2): `Ctrl+N` and `Ctrl+P` answer "finish the edit first" there, so they
+    /// leave the hints while the mode is open and return when it ends. The width
+    /// they free keeps a hint a narrower bar would have shed.
+    #[test]
+    fn the_editing_mode_hides_the_keys_it_holds() {
+        let statuses = ready();
+        let mut m = model(&statuses, false, 0, None, false);
+        let plain = rows_of(120, &m).join(" ");
+        assert!(
+            plain.contains("Ctrl+N") && plain.contains("Ctrl+P"),
+            "{plain}"
+        );
+        m.editing = true;
+        let editing = rows_of(120, &m).join(" ");
+        assert!(!editing.contains("Ctrl+N"), "{editing}");
+        assert!(!editing.contains("Ctrl+P"), "{editing}");
+        for key in ["F1", "Esc", "Ctrl+Q"] {
+            assert!(editing.contains(key), "{key}: {editing}");
+        }
+        // Order-level: what the corner keeps is the plain order without the
+        // held pair, at any width.
+        let cells = [8, 10, 12, 14, 10];
+        assert_eq!(trim_to_fit(&cells, 80, 2, true), vec![0, 1, 4]);
+        assert_eq!(trim_to_fit(&cells, 80, 2, false), vec![0, 1, 2, 3, 4]);
     }
 
     /// The pill fitted to the row (spec §11.1): a row too narrow for every

@@ -400,13 +400,11 @@ effort tiers and Fabula — have all closed
   a tool's card ([multimodal-images.md §5](research/multimodal-images.md),
   spec §9.10). Image generation would make it worth more
   ([image-generation.md](history/image-generation.md) F8).
-- **Editing a message in place (`/edit N`)** — **idea** (the owner's,
-  2026-11-18). A message's text is changed where it stands: nothing under it is
-  removed and no branch is made — for a typo. Not the fork above, which writes
-  the message again and keeps what followed as a branch. It needs that track's
-  message numbers. Unexamined: what an edit under existing replies does to the
-  request's cached prefix, to the search index and to a summary that covers the
-  message.
+- **`/edit` — leftovers** ([message-edit.md](research/message-edit.md) §8; the
+  track is closed) — **idea**: an edit's history to browse and an earlier text
+  restored; an edit made from the messenger; a parked tail's message edited where
+  it stands (today: switch to it first); every reply under an edited message
+  written again (today `Ctrl+R` does the last, `/fork N` the rest).
 - **Regeneration with variations** — **idea**. Not just `Ctrl+R`/`/regen` with
   the same request: different sampling, or several response variants generated
   at once. The replaced reply is kept as a variant to return to already (`‹1/2›`,
@@ -781,6 +779,15 @@ down.
 An index, newest first — one line per track, with the release that shipped it
 and where its story is told. What a track left open is a bullet above, under
 its area.
+
+- **Editing a message in place (`/edit N`)** — unreleased (2026-12-15), one stage.
+  The owner's idea of 2026-11-18: a message's text, the person's or a reply's, is
+  corrected where it stands, nothing under it removed and no branch made. The input
+  box becomes the message's editor — the box being typed in set aside whole, with
+  its undo history, the owner's condition; `↑` in an empty box edits the last
+  message. Live GO, Gemma 4 31B and Gemini 3.8 Flash
+  ([message-edit.md](research/message-edit.md),
+  [journal/ui-input.md](journal/ui-input.md)).
 
 - **Branches inside a chat** — unreleased (2026-11-19), research and four stages. A
   fork at a chosen message as a tree inside the chat: the chat stays a line, with

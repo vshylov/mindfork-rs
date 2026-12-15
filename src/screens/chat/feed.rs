@@ -76,6 +76,12 @@ impl ChatScreen {
         // an open list, the input box (research §3.6). Everything below that
         // belongs to *arriving in* a chat is skipped for it.
         let refresh = same_chat && landing == FeedLanding::Hold;
+        // The editing mode is the open chat's: another chat's activation ends
+        // it first, the draft's box given back, so the draft loaded below
+        // lands in the person's box (docs/research/message-edit.md §3.2).
+        if !same_chat {
+            self.close_edit();
+        }
         // A jump's mark is a feed index, and a rebuild drops the feed's notes:
         // the message it is on is read here and found again below.
         let marked = refresh.then(|| self.feed_view.marked(&self.feed)).flatten();
@@ -188,6 +194,11 @@ impl ChatScreen {
         if !landed {
             self.feed_view.scroll_to_bottom();
         }
+        // The open chat rebuilt under the editing mode: the mark on the
+        // message in the box was the old feed's (a refresh keeps it above).
+        if let Some(message) = self.editing_message() {
+            self.feed_view.mark_message(&self.feed, message);
+        }
         // Load the chat's saved draft into the input box (empty for a new chat)
         // — **when the chat changes**. The box is where the open chat's draft is
         // written, and the stored copy is that text sent a tick earlier: loading
@@ -230,10 +241,12 @@ impl ChatScreen {
     /// not a continuation of what is being typed, so the halves must read as two
     /// paragraphs instead of fusing into one. See spec §11.7.
     pub fn restore_input(&mut self, text: String) {
-        let existing = self.input.text();
+        // The draft's box, wherever it is: in the editing mode, the one set
+        // aside (docs/research/message-edit.md §3.3).
+        let existing = self.draft_box().text();
         if existing.is_empty() {
-            self.input.set_text(&text);
-            self.mark_input_changed();
+            self.draft_box_mut().set_text(&text);
+            self.mark_draft_changed();
             return;
         }
         let restored = text.trim_end();
@@ -246,8 +259,8 @@ impl ChatScreen {
             let draft = existing.trim_start_matches(['\n', '\r']);
             format!("{restored}\n\n{draft}")
         };
-        self.input.set_text(&combined);
-        self.mark_input_changed();
+        self.draft_box_mut().set_text(&combined);
+        self.mark_draft_changed();
     }
 
     /// The echo of a message with no stored one behind it — what a test of
@@ -272,6 +285,7 @@ impl ChatScreen {
             // A user message has no model behind it, in the feed or on disk.
             model: None,
             voice: None,
+            edited: false,
         });
         self.mark_feed_changed();
         // User-initiated: you sent it, you want to see it (§4).
@@ -310,6 +324,7 @@ impl ChatScreen {
             message_ids: Vec::new(),
             model: self.gen_model.clone(),
             voice: None,
+            edited: false,
         });
         self.mark_feed_changed();
     }
@@ -332,6 +347,7 @@ impl ChatScreen {
                 message_ids: Vec::new(),
                 model: self.gen_model.clone(),
                 voice: None,
+                edited: false,
             });
         }
         self.mark_feed_changed();
@@ -478,6 +494,7 @@ impl ChatScreen {
             // own metadata will carry once it is stored.
             model: self.gen_model.clone(),
             voice: None,
+            edited: false,
         });
         self.mark_feed_changed();
         // Arrives on its own (the model chose to write another message) — §4.
@@ -524,6 +541,7 @@ impl ChatScreen {
                 message_ids: Vec::new(),
                 model: self.gen_model.clone(),
                 voice: None,
+                edited: false,
             });
         }
     }
@@ -900,6 +918,13 @@ impl ChatScreen {
     #[cfg(test)]
     pub(crate) fn feed_texts(&self) -> Vec<&str> {
         self.feed.iter().map(|m| m.text.as_str()).collect()
+    }
+
+    /// What the input box holds — the draft, or in the editing mode the
+    /// message being edited — for a test outside the screen.
+    #[cfg(test)]
+    pub(crate) fn input_text(&self) -> String {
+        self.input.text()
     }
 
     /// Appends a neutral note to the feed (e.g. a confirmation of a chat-list

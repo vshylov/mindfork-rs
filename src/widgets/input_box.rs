@@ -349,6 +349,10 @@ pub struct RenderOpts<'a> {
     /// prompt, the way the chat draws it in a window with no rows to spare
     /// for a frame (spec §11.1.1).
     pub bare: bool,
+    /// The border and the title — or, `bare`, the tag — drawn in the accent
+    /// colour: the box is not the person's draft but a stored message being
+    /// edited (docs/research/message-edit.md §3.2), seen before it is read.
+    pub accent: bool,
 }
 
 impl<'a> RenderOpts<'a> {
@@ -363,6 +367,7 @@ impl<'a> RenderOpts<'a> {
             command: false,
             placeholder: "",
             bare: false,
+            accent: false,
         }
     }
 
@@ -1678,11 +1683,16 @@ impl InputBox {
             // The title fitted to the border by whole parts, never cut at
             // the corner (`ui::fit_title`): two corners and a space either side.
             let title = fit_title(opts.title, usize::from(area.width.saturating_sub(4)));
+            let (border, caption) = if opts.accent {
+                (palette.accent_style(), palette.accent_style())
+            } else {
+                (palette.border_style(opts.focused), palette.muted_style())
+            };
             let block = Block::default()
                 .borders(Borders::ALL)
                 .border_type(palette.glyphs().border)
-                .border_style(palette.border_style(opts.focused))
-                .title(Span::styled(format!(" {title} "), palette.muted_style()));
+                .border_style(border)
+                .title(Span::styled(format!(" {title} "), caption));
             frame.render_widget(&block, area);
             block.inner(area)
         };
@@ -1828,8 +1838,13 @@ impl InputBox {
             height: 1,
             ..area
         };
+        let style = if opts.accent {
+            palette.accent_style()
+        } else {
+            palette.muted_style()
+        };
         frame.render_widget(
-            Paragraph::new(Span::styled(opts.title.to_string(), palette.muted_style())),
+            Paragraph::new(Span::styled(opts.title.to_string(), style)),
             tag,
         );
         Rect {
@@ -2584,6 +2599,7 @@ mod tests {
             command: false,
             placeholder: "",
             bare: true,
+            accent: false,
         };
         // 20 columns: the prompt's two, the tag's three and its space — 14
         // for text, so the draft wraps into two rows.
@@ -3972,6 +3988,7 @@ mod tests {
                     command: false,
                     placeholder: "",
                     bare: false,
+                    accent: false,
                 },
                 &pal,
             )
@@ -4032,6 +4049,7 @@ mod tests {
                         command: false,
                         placeholder: "type a message…",
                         bare: false,
+                        accent: false,
                     },
                     palette,
                 )
@@ -4363,6 +4381,7 @@ mod tests {
                         command: false,
                         placeholder: ph,
                         bare: false,
+                        accent: false,
                     },
                     &Palette::default(),
                 )

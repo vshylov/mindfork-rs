@@ -439,6 +439,17 @@ fn run_intent(
     }
 }
 
+/// A picture pasted while the input box holds a message being edited: an edit
+/// changes the text, and the picture can go with the next message — said, and
+/// nothing staged (docs/research/message-edit.md §3.2). Text pastes as ever.
+fn refused_in_edit(screen: &mut ChatScreen) -> bool {
+    if !screen.is_editing() {
+        return false;
+    }
+    screen.refuse_picture_in_edit();
+    true
+}
+
 /// Stages the clipboard's image, or falls back per `text_fallback` (see
 /// [`ChatIntent::PasteImage`]).
 ///
@@ -461,6 +472,9 @@ pub(super) fn paste_from_clipboard(
     clipboard: &mut impl PasteSource,
 ) {
     if let Some((width, height, rgba)) = clipboard.image() {
+        if refused_in_edit(screen) {
+            return;
+        }
         let _ = cmd_tx.send(AppCommand::ImagePaste(Box::new(ClipboardImage {
             width,
             height,
@@ -471,6 +485,9 @@ pub(super) fn paste_from_clipboard(
     }
     let (images, others) = split_copied_files(clipboard.files());
     if !images.is_empty() {
+        if refused_in_edit(screen) {
+            return;
+        }
         // The rest of a mixed selection is named once, here, rather than each file
         // refused at staging: they are not pictures, and nobody asked to stage them.
         if !others.is_empty() {

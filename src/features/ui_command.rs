@@ -80,6 +80,11 @@ pub enum UiCommand {
     /// The chat's branches: bare — the list of them; `N K` — message N
     /// switched to its variant K (research §3.6).
     Branch,
+    /// Message N's text edited where it stands, in the input box's editing
+    /// mode (docs/research/message-edit.md §3.1). Bare — a list of the
+    /// messages an edit takes. Its key is `↑` in an empty box, which opens the
+    /// person's last message.
+    Edit,
     /// Write a message as the user; the argument seeds it (`Ctrl+U`).
     Impersonate,
     /// The open chat's greeting swapped for the profile's next one, or its
@@ -123,7 +128,7 @@ impl UiCommand {
     /// (docs/research/chat-branches.md §3.7, F4), so a command that takes one
     /// says so here, beside its row, and joins by that.
     pub fn takes_message_number(self) -> bool {
-        matches!(self, UiCommand::Fork | UiCommand::Branch)
+        matches!(self, UiCommand::Fork | UiCommand::Branch | UiCommand::Edit)
     }
 }
 
@@ -264,6 +269,7 @@ pub const COMMANDS: &[Spec] = &[
     row(&["/takeback"], UiCommand::Takeback, Arity::None, "/takeback", "ui.help.cmd_takeback"),
     row(&["/fork"], UiCommand::Fork, Arity::Optional, "ui.help.k.fork", "ui.help.cmd_fork"),
     row(&["/branch"], UiCommand::Branch, Arity::Optional, "ui.help.k.branch", "ui.help.cmd_branch"),
+    row(&["/edit"], UiCommand::Edit, Arity::Optional, "ui.help.k.edit", "ui.help.cmd_edit"),
     row(&["/impersonate"], UiCommand::Impersonate, Arity::Optional, "ui.help.k.impersonate", "ui.help.cmd_impersonate"),
     row(&["/greeting"], UiCommand::Greeting, Arity::Optional, "ui.help.k.greeting", "ui.help.cmd_greeting"),
     row(&["/system"], UiCommand::System, Arity::Optional, "ui.help.k.system", "ui.help.cmd_system"),
@@ -386,7 +392,7 @@ mod tests {
             .filter(|s| s.command.takes_message_number())
             .map(|s| s.aliases[0])
             .collect();
-        assert_eq!(taking, ["/fork", "/branch"]);
+        assert_eq!(taking, ["/fork", "/branch", "/edit"]);
     }
 
     /// Every spelling of every command, with the padding and letter case a real

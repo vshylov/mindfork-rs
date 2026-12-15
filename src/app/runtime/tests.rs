@@ -3345,6 +3345,66 @@ fn ctrl_v_over_files_that_are_not_pictures_still_pastes_text() {
     );
 }
 
+/// A message being edited is text: a picture pasted into it — pixels or picture
+/// files — is not staged, and the note says where it can go; text pastes into the
+/// edit, as ever (docs/research/message-edit.md §3.2).
+#[test]
+fn a_picture_pasted_into_an_edit_is_refused_and_text_pastes() {
+    use crate::entities::chat_edit::EditTarget;
+    use crate::entities::message::Message;
+    let mut h = Harness::new();
+    let chat = Uuid::from_u128(1);
+    let q = Message::user("q");
+    let id = q.id;
+    h.screen.activate_chat(
+        chat,
+        "t".into(),
+        &[q],
+        "draft",
+        FeedView::default(),
+        FeedLanding::Tail,
+        None,
+    );
+    h.screen.open_edit(
+        chat,
+        EditTarget {
+            message: id,
+            number: 1,
+            text: "q".into(),
+            part: false,
+        },
+    );
+    let refusal = h.screen.loc().t("ui.edit.no_picture").to_string();
+    for mut clip in [
+        FakeClipboard {
+            image: Some((2, 1, vec![0; 8])),
+            ..Default::default()
+        },
+        FakeClipboard {
+            files: paths(&["a.png"]),
+            ..Default::default()
+        },
+    ] {
+        h.paste(&mut clip, true);
+        assert!(h.next_command().is_none(), "nothing staged");
+        assert_eq!(
+            h.screen.copy_outcome().map(|(t, _)| t),
+            Some(refusal.as_str()),
+            "said on the status bar"
+        );
+    }
+    let mut clip = FakeClipboard {
+        text: Some("!".into()),
+        ..Default::default()
+    };
+    h.paste(&mut clip, true);
+    assert_eq!(h.screen.input_text(), "q!");
+    assert!(
+        h.screen.take_dirty_draft().is_none(),
+        "the edit is not the draft"
+    );
+}
+
 /// A typed `/image paste` that finds nothing says why: files that are not pictures by
 /// name, a clipboard on another machine by the distance, an empty one as before. Text
 /// is never read for it.

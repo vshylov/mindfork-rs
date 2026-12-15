@@ -266,6 +266,50 @@ impl ChatScreen {
         });
     }
 
+    /// `/edit` typed bare: the line's bubbles an edit takes — the person's,
+    /// and the replies that have text (docs/research/message-edit.md F2) — so
+    /// a pick is never refused. The selection is on the person's last message:
+    /// the commonest slip is in what was just sent.
+    pub(super) fn open_edit_picker(&mut self) {
+        let glyphs = self.palette.glyphs();
+        let mut rows: Vec<PickerRow> = Vec::new();
+        let mut picks: Vec<BranchPick> = Vec::new();
+        let mut selected = None;
+        for number in 1..=last_number(&self.feed) {
+            let Some(item) = numbered_item(&self.feed, number) else {
+                continue;
+            };
+            let who = match item.role {
+                FeedRole::User => glyphs.user_icon,
+                FeedRole::Assistant if !item.text.trim().is_empty() => glyphs.assistant_icon,
+                _ => continue,
+            };
+            if item.role == FeedRole::User {
+                selected = Some(rows.len());
+            }
+            rows.push(PickerRow {
+                lead: format!("#{number} {who}"),
+                text: first_line(&item.text).unwrap_or("…").to_string(),
+                trail: String::new(),
+            });
+            picks.push(BranchPick::Edit(number));
+        }
+        if rows.is_empty() {
+            self.push_note(self.loc.t("ui.branch.no_messages"));
+            return;
+        }
+        let selected = selected.unwrap_or(rows.len() - 1);
+        self.branch_popup = Some(BranchPopup {
+            picker: RowPickerState::new(
+                self.loc.t("ui.edit.pick.title").to_string(),
+                "ui.edit.pick.footer",
+                rows,
+                selected,
+            ),
+            picks,
+        });
+    }
+
     /// `/branch` typed bare (research §3.6): the chat's parked tails in tree
     /// order — a tail, then the tails that continue from inside it, indented —
     /// each with the number and the variant it would have on the line, its
@@ -331,6 +375,7 @@ impl ChatScreen {
                 self.branch_popup = None;
                 match pick? {
                     BranchPick::Fork(number) => self.fork_at_number(number),
+                    BranchPick::Edit(number) => self.edit_at_number(number),
                     BranchPick::Switch(first) => Some(ChatIntent::SwitchBranch(first)),
                 }
             }
