@@ -7919,3 +7919,81 @@ demo's placement and the AUR renderer clean.
 `site_legal_pages --check`, `site_llms_txt --check`, `indexnow --check`,
 `actions_pin_check`, and the self-tests of the release guard, the site gate, the web
 demo's placement and the AUR renderer clean.
+
+**The draft, checked before anyone else could see it** (§6 step 5).
+- The owner merged 1043 (10:52:51Z), then 1042 (10:53:05Z), and set `v0.31.0` on the
+  merge commit `b724244c`, which was `origin/main`. `site.yml` held its deploy, as it
+  should: the gate passed and the build and deploy were skipped (run 49523309744).
+- **The run.** `release.yml` (run 49523492888) was green in all ten jobs in **19 min
+  10 s** (10:54:09 → 11:13:19Z). Windows took the longest at 17 min 45 s, then macOS
+  15 min 43 s, Linux 11 min 40 s, the demo for the browser 10 min 36 s and the
+  animation 4 min 39 s. **Both non-gate jobs succeeded.**
+- **The draft** was not a prerelease and held sixteen assets, 0.30.0's set. All fifteen
+  files in `sha256sums.txt` match. The notes are the `[0.31.0]` section with the
+  workflow's footer below.
+- **`install.sh` and the six animation files are 0.30.0's byte for byte** (`cmp`
+  against the files of 0.30.0's release): the reel does not show the edit.
+- **The archives** hold 0.30.0's file names: Windows 48 entries, Linux 49, macOS 49.
+- **Attestations** verify for the three archives, the installer, the `.deb`, `install.sh`
+  and `mindfork-webdemo.tar`, and fail on a scratch file (exit 1).
+- **The released Linux binary on a copy of the dev root**: 324 MB without `backups/`
+  and `logs/`, 291 chats. It says 0.31.0.
+  - The copy was made quiet first, as for 0.30.0: `api_keys` emptied (three stored
+    keys, the OpenAI engine), and every `MINDFORK_*`, `*_API_KEY` and `*_TOKEN` variable
+    dropped.
+  - The TUI exited 0, and `F1` drew the About window titled "mindfork v0.31.0" (the
+    root's interface is Russian). `stats` gave `145c3acb61ea86fe` before and after,
+    the fingerprint of 0.30.0's check. No stored file changed, and the log has no
+    warning or error from the run.
+  - Its encrypted backup holds 628 entries. It restored it into an empty root with the
+    same fingerprint: only `data.db` (compacted) and `cache.db` (never packed) differ,
+    and 627 of 627 files are dated as their sources to the second. The copies were
+    deleted.
+- **The release's changes, on the released binary.**
+  - `/edit 1` on a fresh import: the box titled for the edit of #1, the header's
+    *edited* mark, the `ui.edit.done` note; the chat file holds the new text and
+    `edited_at`.
+  - The import of a file whose message has only `"content"`: exit 1 with the
+    refusal naming the chat and message, and nothing but the dictionaries' README
+    written.
+  - **RUSTSEC-2026-0650 through the app itself.** A local stdio script registered as
+    an MCP server answers the first request with the advisory's payload, 400 layers on
+    one line. The published **0.30.0 died** at its start: "thread 'tokio-rt-worker' has
+    overflowed its stack", SIGABRT. The released **0.31.0 logged** "MCP: non-JSON line
+    on stdout, skipped" and ran on, and quit with exit 0. 1043's claim that a server
+    could close the app this way is now measured on the app, not only on the library.
+- **The demo for the browser.** Its manifest says format 2, application 0.31.0, commit
+  `b724244c`, and its 33 files match their hashes. It was served locally on port 8790,
+  free by `ss -ltn`, and `curl` read that manifest back before the browser opened it.
+  - The browser toolchain is now installed for good, at the owner's request:
+    `playwright` 1.66.0 in `~/.venv`, the headless Chromium, the eleven libraries it
+    lacks and `webdemo_check.py` in `~/work/third-party/playwright/`.
+  - **Start** gave a machine ready 0.1 s after the click and the page shown at 0.9 s,
+    the WebGL renderer. `F1` drew "About · mindfork v0.31.0", read from the xterm
+    buffer.
+  - 18 requests went out, none to another origin, and there was no console error. The
+    server was stopped after the check.
+- Not checked: the Windows and macOS binaries run (no such host here); this release's
+  packages installed.
+- **Published, and what followed** (the owner, 11:34:06Z; immutable).
+  - `crates-io.yml` (run 49530561367) published the crate in 3 min 33 s. `mindfork
+    0.31.0` was on the registry at 11:37:35Z (5 601 480 bytes), 3 min 29 s after the
+    publication; crates.io's newest version is 0.31.0.
+  - `aur.yml` (run 49530561235) built, installed and ran `mindfork-rs-bin` 0.31.0 on
+    Arch (`installed: mindfork 0.31.0`). It stopped before the push, since
+    `AUR_SSH_PRIVATE_KEY` is not set — as with 0.30.0.
+  - The deploy (run 49531185708, `workflow_run`) started two seconds after crates.io
+    completed. Its gate found 0.31.0 published, and "Deploy to mindfork.io" succeeded
+    at 11:38:33Z, **4 min 27 s after the publication**.
+  - From outside:
+    - the post answers 200 at `/blog/mindfork-0-31-0/`, and the blog, the home page,
+      `/llms.txt` and the sitemap link it;
+    - the home and install pages say `"softwareVersion": "0.31.0"`;
+    - `releases/latest` resolves to `v0.31.0`;
+    - `mindfork.io/demo/mindfork-demo-dark-en.gif` is the release's, byte for byte.
+  - mindfork.io/try/ loads `webdemo/v0.31.0/`, whose manifest names commit `b724244c`.
+    In the headless Chromium it was shown 2.3 s after **Start**, `F1` said "About ·
+    mindfork v0.31.0", and 22 requests went out, all to mindfork.io, with no console
+    error.
+  - Scoop and the Homebrew tap pick a release up within four and six hours; not looked
+    at.
