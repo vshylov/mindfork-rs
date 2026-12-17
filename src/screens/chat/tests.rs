@@ -888,6 +888,14 @@ fn a_viewed_file_is_read_from_its_first_row() {
         .iter()
         .position(|r| r.contains("глава 1.md") && r.contains("20.0 KB"));
     assert_eq!(header, Some(1), "right under the panel's border: {rows:?}");
+    // The block's header and the text's own heading are two things: a row between them.
+    let inside = |row: &str| row.chars().filter(|c| c.is_alphanumeric()).count();
+    assert_eq!(
+        inside(&rows[2]),
+        0,
+        "a blank row under the header: {rows:?}"
+    );
+    assert!(rows[3].contains("Жёлтый пуховик"), "{rows:?}");
     assert!(
         rows.iter()
             .any(|r| r.contains("Дождь шёл") && !r.contains('*')),
@@ -967,7 +975,7 @@ fn a_viewed_file_survives_a_refresh_and_leaves_with_the_chat() {
     s.show_file(second);
     s.show_file(chapter());
     screen_rows(&mut s, 40, 14);
-    s.feed_view.scroll_down(9);
+    s.feed_view.scroll_down(10);
     let reading = feed_body(&mut s);
     assert!(
         reading.iter().any(|r| r.contains("Абзац-5")),

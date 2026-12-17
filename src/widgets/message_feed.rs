@@ -2557,12 +2557,15 @@ fn build_message_block(
             content_from = body.len();
             push_body(&mut body, item, palette, inner, opts);
         }
-        // Headed by its own name, which is a file's and keeps its case.
+        // Headed by its own name, which is a file's and keeps its case. A blank row
+        // under it: the text opens with a heading of its own as often as not, in the
+        // same colour, and the two read as one.
         FeedRole::File => {
             if let Some(viewed) = item.viewed.as_deref() {
                 let name = format!("{} {}", glyphs.chats_icon, viewed.name);
                 let detail = Some(viewed.detail.as_str()).filter(|d| !d.is_empty());
                 push_header(&mut body, &name, palette.accent, detail, palette, None);
+                body.push(Line::default());
                 content_from = body.len();
                 push_viewed(&mut body, &item.text, viewed, palette, inner, opts, loc);
             }

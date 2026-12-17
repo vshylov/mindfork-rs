@@ -4098,3 +4098,7 @@ rows to shift, and the refresh test has one now. The built binary in a hidden co
 (`mindfork demo`): a 55 KB text attached, viewed from its first row, paged, saved byte for
 byte with `saved: …` on the bar, the second save refused in view. 5306 tests green. The
 commands are the person's and reach no model: no live run is due for this half.
+
+**The owner's look** (Windows Terminal, 2026-12-17, the real story): both commands work. One
+change asked for and made: a blank row under the block's header, which ran together with
+the heading the text itself opens with.

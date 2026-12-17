@@ -254,3 +254,6 @@ the real chat's copy, through the built binary.
 - **A chapter's notification names `/file view`.** The note *attached* is wiped by the
   refresh that shows the notification, so the notification is where the way to read a
   chapter is said.
+- **A blank row under the block's header** (the owner's look in Windows Terminal,
+  2026-12-17; the rest works as designed). A chapter opens with a heading of its own in the
+  header's colour, and the two read as one.

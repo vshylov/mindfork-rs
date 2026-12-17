@@ -1452,9 +1452,9 @@ across its readers.
   §3.1). What is text can be viewed: an attachment's snapshot, the text the model reads,
   and a stored file that decodes as text, in its own encoding. A picture or a binary is
   refused with `/file open` and `/file save` named. The text is a block of the feed with
-  a header — its name and size — drawn by its name's extension: markdown rendered, a
-  language the highlighter knows highlighted, the rest plain; the text of a document that
-  kept its original is always plain. It is the **screen's**: not stored, not sent, not
+  a header — its name and size — and a blank row under it, drawn by its name's extension:
+  markdown rendered, a language the highlighter knows highlighted, the rest plain; the
+  text of a document that kept its original is always plain. It is the **screen's**: not stored, not sent, not
   numbered, not in a copy of the conversation. The view stands on the block's first row;
   while a reply is being written the block goes above it, since under it the reply would
   be split in two; viewing the same file again moves its block. It lasts until the chat
