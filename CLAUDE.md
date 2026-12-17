@@ -192,7 +192,7 @@ rented instead of hosted — `python tools/e2e_hf.py run`, see
 
 ## Status (2026-12-17, version 0.31.0)
 
-The **M0–M9** plan is done, plus extensive post-M9 work — **5306 unit tests
+The **M0–M9** plan is done, plus extensive post-M9 work — **5349 unit tests
 green, 336 `#[ignore]`** (live smokes + real-clipboard round trips + the
 screenshot-dump and demo-reel regenerators).
 
@@ -205,6 +205,12 @@ loaded in full at the start of every session and is capped at 30 000 bytes by
 being recent is dropped, not shortened.
 
 <!-- cyrillic-ok:start -->
+- **Completing a command while it is typed — stage 1** (2026-12-17): `/` opens a list
+  over the box, `Enter` completes a line that is not whole and runs one that is; one
+  catalogue (`features/command_catalog.rs`) for the list and the help tab. Open: the
+  values a command takes, disk paths
+  ([docs/research/command-completion.md](docs/research/command-completion.md),
+  [docs/journal/ui-input.md](docs/journal/ui-input.md)).
 - **A chat's file read and saved, a story as one text** (2026-12-17): `/file view` in the
   feed, the screen's alone; `/file save`, never over a file; `/story view|save` join the
   chapters, the database filling those detached. Live **GO**
@@ -390,12 +396,6 @@ being recent is dropped, not shortened.
   `xhigh`/`max`; xAI's top is `xhigh`. Live **GO**, controls red
   ([docs/research/effort-tiers.md](docs/research/effort-tiers.md), spec §8.1,
   [docs/journal/engine.md](docs/journal/engine.md)).
-- **A settings file the typed parse refuses ends the start, not the settings** —
-  one misspelt value reset the whole config, which the first save wrote over the
-  file. The gate parses typed, no reader falls back to the defaults, a backup
-  reads its password from the raw JSON
-  ([docs/research/settings-typed-parse.md](docs/research/settings-typed-parse.md),
-  spec §12.2, [docs/journal/storage.md](docs/journal/storage.md)).
 - **A headless launch (no TTY) exits with code 2** and a one-line reason — the
   TUI cannot be run from an agent's shell; how it *looks* needs a real terminal
   and a person. What a console *holds* can be measured on Windows:

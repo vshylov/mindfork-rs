@@ -458,6 +458,8 @@ src/
 │  │  │                     person's box set aside whole (`std::mem::replace`) and
 │  │  │                     given back on Enter/Esc — two undo histories that never
 │  │  │                     meet; the keys the mode holds, the title and its tag
+│  │  ├─ completion.rs      completing a command while it is typed: the highlight, the
+│  │  │                     six keys, the mouse, two keys read in one batch (spec §11.5)
 │  │  ├─ rag.rs             RAG indexing progress banner (RagBanner: before/name/location/after,
 │  │  │                     fitted to the row at render time — location dropped, name elided)
 │  │  └─ render.rs          screen rendering; input_height: the input row grows with its
@@ -556,6 +558,8 @@ src/
 │  │                        the cells painted, the text copied, a word and a line
 │  │                        (`FeedRows` — tested on rows without drawing them)
 │  ├─ chat_link_picker.rs   the Ctrl+L overlay over a chat's `chat://` references
+│  ├─ command_list.rs       the commands that fit while one is typed, on the feed's
+│  │                        last rows: not a popup — no keys, no focus, no dimming
 │  ├─ row_picker.rs         a list of one-line rows to pick one from: what `/fork`
 │  │                        and `/branch` open bare — the conversation's messages,
 │  │                        the chat's parked branches (spec §11.7)
@@ -4586,6 +4590,24 @@ marked (`CopyChip::of_edit`) and `close_edit` drops it. The title,
 the accent border (`RenderOpts.accent`) and the bar's `Esc` hint and hidden hints
 (`StatusModel::editing`) are derived from the same `Option<MessageEdit>`.
 
+**Completing a command** (`screens/chat/completion.rs`, spec §11.5,
+[research/command-completion.md](research/command-completion.md)). Three layers: the
+catalogue (`features/command_catalog.rs`) says what the commands are and, in `classify`,
+asks every parser what a line is — one pure list for the box's colour
+(`input_is_command`), the spellcheck and the completion, beside the dispatch chain
+(`COMMAND_PARSERS`), which clears the box and pushes notes and so cannot be asked;
+`features/command_completion.rs` turns a line and a cursor into an `Offer` — rows with
+`whole`, a free-text argument, an unknown word; `widgets/command_list.rs` draws it on the
+feed's rectangle. The screen keeps only what the person did — `dismissed`, and a moved
+highlight with the text it was moved over — and **asks for the offer whenever it needs
+it**: it is a function of the box and of what stands before it, and a stored copy would
+have to be dropped wherever either changes. `handle_completion_key` sits in `handle_key`
+after the modals and the editing mode and before the chords, and answers `None` for what
+is not the list's — `Enter` on a whole line among it, so running a command still has one
+route, `handle_enter`. The list is not in `popup_needs`: it never raises the minimum
+window. `completion_moves` (in `take_full_redraw`, asked before the draw) compares the
+rows the list will take with the ones it took, since it covers and uncovers wide glyphs.
+
 **The mouse on every screen** (research §5.8, spec §11.3). `process_input_batch`
 hands a report to `handle_mouse_event`: the help dialog takes the wheel and nothing
 else reaches under it; otherwise `ActiveScreen::handle_mouse` gives it to the screen
@@ -4660,9 +4682,10 @@ exactly this) or the chord's own intent — which is what keeps one behaviour
 behind two routes; what the command adds is a localized note wherever a
 precondition blocks it. Three intents are new (`RenameChat`, `CloneChat`,
 `SearchMessages`), all mapping onto `AppCommand`s the chat list already used.
-The help dialog's "Commands" tab is **composed** (`popups::command_rows`) from
-the parser-owning commands, then the registry, then the way out — deriving the
-middle section is what makes a command discoverable by construction. A
+The help dialog's "Commands" tab is drawn from the **catalogue**
+(`features/command_catalog.rs`, `help_dialog::command_rows`): the parser-owning
+commands, then the registry read from `COMMANDS`, then the way out — so a command is
+discoverable by construction. A
 closed-set word may carry **one token** behind it — `/subagents stop 2`,
 `/tasks stop reflection` — which the runner reads: `typed_tasks_stop` resolves
 the word against `TASK_KINDS` (four protocol words, never localized) and the

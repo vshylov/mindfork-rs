@@ -3535,7 +3535,7 @@ fn rag_command_intercepted_on_enter() {
 fn invalid_rag_command_shows_note_and_does_not_send() {
     let mut s = ChatScreen::new();
     s.set_server_status(ready_statuses());
-    type_str(&mut s, "/rag");
+    type_str(&mut s, "/rag nonsense");
     let intent = s.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
     assert_eq!(intent, None, "an invalid command isn't sent");
     assert!(s.feed.iter().any(|m| m.role == FeedRole::Note));
@@ -3586,7 +3586,8 @@ fn file_command_intercepted_on_enter() {
 fn invalid_file_command_shows_note_and_does_not_send() {
     let mut s = ChatScreen::new();
     s.set_server_status(ready_statuses());
-    type_str(&mut s, "/file attach");
+    // The space: without it the first `Enter` writes one and waits for the path.
+    type_str(&mut s, "/file attach ");
     let intent = s.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
     assert_eq!(intent, None, "an invalid command isn't sent as a message");
     // Errors go into the feed as a service note (there is no separate error role).
@@ -3946,7 +3947,8 @@ fn image_paste_is_recognized_as_a_command_while_typing() {
 fn invalid_image_command_shows_note_and_does_not_send() {
     let mut s = ChatScreen::new();
     s.set_server_status(ready_statuses());
-    type_str(&mut s, "/image attach");
+    // The space: without it the first `Enter` writes one and waits for the path.
+    type_str(&mut s, "/image attach ");
     let intent = s.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
     assert_eq!(intent, None, "an invalid command isn't sent as a message");
     // Errors go into the feed as a service note (there is no separate error role).
@@ -5052,7 +5054,7 @@ fn a_mistyped_quit_command_notes_and_does_not_send() {
 /// command that merely starts with one is not a quit command either.
 #[test]
 fn text_that_only_resembles_a_quit_command_is_sent() {
-    for text in ["exit", "how do I quit vim?", "/exits"] {
+    for text in ["exit", "how do I quit vim?", "/exits are closed"] {
         let mut s = ChatScreen::new();
         type_str(&mut s, text);
         assert_eq!(
@@ -5690,7 +5692,7 @@ fn search_asks_the_orchestrator_and_bare_search_teaches_the_syntax() {
     );
 
     let mut c = Cmd::new();
-    assert_eq!(c.run("/search"), None);
+    assert_eq!(c.run("/search "), None);
     assert!(
         c.last_note().contains("/search"),
         "the usage line: {}",

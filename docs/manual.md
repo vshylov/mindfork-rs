@@ -960,7 +960,8 @@ things on different screens. The highlights:
 | Key | Action |
 |---|---|
 | `Enter` / `Shift+Enter` | send / line break (`Alt+Enter` — the same break for terminals without the kitty protocol, KDE Konsole among them; `Ctrl+J` works in every terminal, macOS's Terminal.app included; the input box's footer names the one your terminal can deliver, or the one chosen in *Settings → Interface → Line break key* — `Ctrl+Enter` among them) |
-| `Esc` | stop a running generation; cancel a message's edit; otherwise back — to the chat list, or to the search results or the conversation you came from (the status bar says which) |
+| `Tab` while a command is typed | complete it from the list over the box (`Enter` completes too, and runs the command once it is whole; [Commands](#10-commands)) |
+| `Esc` | stop a running generation; cancel a message's edit; close the list of commands; otherwise back — to the chat list, or to the search results or the conversation you came from (the status bar says which) |
 | `Ctrl+Q` / `F10` | quit (or type `/exit`) |
 | `F1` | help and about |
 | `Ctrl+P` | settings |
@@ -1081,7 +1082,19 @@ things on different screens. The highlights:
 
 ## 10. Commands
 
-Typed straight into the input box.
+Typed straight into the input box. `/` opens the list of them over it, and typing
+narrows the list; `↑`/`↓` choose another row.
+
+- `Enter` writes the highlighted command out, and the next `Enter` runs it. The list's
+  bottom line says which of the two the key will do. A command you typed whole runs at
+  once.
+- `Tab` completes as well, and never runs anything.
+- `Esc` closes the list. That is also the way to send a message that begins like a
+  command: close the list, then `Enter`.
+
+A command is found by its beginning, by a part of its name (`/title` → `/autotitle`), with
+a letter left out, by a word of its description in the language of the interface, and
+with the Russian keyboard layout left on.
 
 | Command | What it does |
 |---|---|

@@ -16,6 +16,15 @@ split by subsystem.
 
 ### Added
 
+- **A command completes while you type it.** `/` in the message box opens the list of
+  commands over it, with what each does, and the rest of the highlighted one stands
+  after the cursor. Typing narrows it, `↑`/`↓` choose, and `Enter` writes the command
+  out; the next `Enter` runs it. `Tab` completes too and never runs anything, `Esc`
+  closes the list. Subcommands are completed the same way (`/file`, `/project`,
+  `/tasks stop`). A command is also found by a part of its name, with a letter left out,
+  by a word of its description in your language, and with the Russian layout left on. A
+  command typed whole runs on one press, as before. A word that is no command says so
+  before it is sent to the model.
 - **A file of the chat is read in the feed, and saved to disk.** `/file view <name|#N>`
   shows its text from the first line — markdown rendered, code highlighted — as a block
   that is not part of the conversation and goes when the chat is opened again.

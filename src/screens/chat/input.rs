@@ -36,6 +36,11 @@ impl ChatScreen {
         if let Some(intent) = self.edit_last_on_up(key) {
             return Some(intent);
         }
+        // A command being typed has a list over the box: six plain keys are the list's
+        // while it is open, and the rest go on (docs/research/command-completion.md §3.3).
+        if let Some(handled) = self.handle_completion_key(key) {
+            return handled;
+        }
         // Ctrl shortcuts are matched by the "physical" Latin key — so they
         // work under any layout (Russian JCUKEN gives `Ctrl+д` instead of
         // `Ctrl+l`). See shared::keys, spec §11.7.
@@ -411,25 +416,9 @@ impl ChatScreen {
         if !self.read_only() {
             return None;
         }
-        const BLOCKED: &[&str] = &[
-            "/compact",
-            "/continue",
-            "/file",
-            "/image",
-            "/project",
-            "/story",
-            "/regen",
-            "/retry",
-            "/takeback",
-            "/fork",
-            "/branch",
-            "/edit",
-            "/impersonate",
-            "/clone",
-        ];
         let head = text.split_whitespace().next()?;
         let head = head.to_ascii_lowercase();
-        if !BLOCKED.contains(&head.as_str()) {
+        if !crate::features::command_catalog::refused_in_transcript(&head) {
             return None;
         }
         self.input.clear();
@@ -793,6 +782,9 @@ impl ChatScreen {
         if let Some(taken) = self.popup_mouse(mouse, unit) {
             return taken;
         }
+        if let Some(taken) = self.completion_mouse(mouse, unit) {
+            return taken;
+        }
         match mouse.kind {
             MouseEventKind::ScrollUp => self.feed_view.scroll_up(WHEEL_ROWS),
             MouseEventKind::ScrollDown => self.feed_view.scroll_down(WHEEL_ROWS),
@@ -1084,7 +1076,7 @@ impl ChatScreen {
         // regardless of the second request.
         let scrolled = self.take_feed_scrolled();
         let requested = std::mem::take(&mut self.full_redraw);
-        scrolled || requested
+        scrolled || requested || self.completion_moves()
     }
 
     /// Marks the input as changed (starts the spellcheck-recheck debounce and
@@ -1093,6 +1085,7 @@ impl ChatScreen {
         // Typed text ends the feed's selection (research F6): one selection
         // is on the screen at a time, and this one is the field's turn.
         self.feed_view.clear_selection();
+        self.completion_follows_the_box();
         self.spell_dirty = true;
         // The editing mode's box holds a stored message, never the draft: the
         // draft is the box set aside, and it did not change
@@ -1142,8 +1135,9 @@ impl ChatScreen {
             return false;
         }
         // Commands (`/rag …`) and file paths aren't spellchecked — clear any
-        // underlines (they're highlighted yellow as a whole when rendered).
-        if self.input_is_command() {
+        // underlines (they're highlighted yellow as a whole when rendered). Nor is a
+        // command's beginning while the list completes it.
+        if self.line_is_command() {
             self.input.set_misspelled(Vec::new());
             self.spell_dirty = false;
             return true;
@@ -1169,10 +1163,13 @@ impl ChatScreen {
     /// typed-route registry). Such text is highlighted yellow and isn't
     /// spellchecked. See spec §11.5.
     ///
-    /// The arms below are the same parsers, in the same order, as the dispatch
-    /// chain in `submit` — the box and `Enter` have to agree about what a command
-    /// is, and the one time they drifted (`/project`, added to the chain alone)
-    /// the command worked while typing it looked like prose.
+    /// The parsers are asked by [`command_catalog::classify`], in the order of the
+    /// dispatch chain in `submit` — the box and `Enter` have to agree about what a command
+    /// is, and the one time they drifted (`/project`, added to the chain alone) the command
+    /// worked while typing it looked like prose.
+    ///
+    /// [`command_catalog::classify`]: crate::features::command_catalog::classify
+    ///
     /// Checked every frame, so first — a cheap guard: a command always
     /// starts with `/` (the first non-whitespace character), and only then
     /// do we parse the full text (an allocation via `text()` + parsing). For
@@ -1183,20 +1180,8 @@ impl ChatScreen {
         if self.edit.is_some() || self.input.first_non_whitespace() != Some('/') {
             return false;
         }
-        let text = self.input.text();
-        crate::features::rag_command::parse(&text, self.loc).is_some()
-            || crate::features::reindex_command::parse(&text, self.loc).is_some()
-            || crate::features::compact_command::parse(&text, self.loc).is_some()
-            || crate::features::file_command::parse(&text, self.loc).is_some()
-            || crate::features::story_command::parse(&text, self.loc).is_some()
-            || crate::features::project_command::parse(&text, self.loc).is_some()
-            || crate::features::image_command::parse(&text, self.loc).is_some()
-            || crate::features::tts_command::parse(&text).is_some()
-            || crate::features::ui_command::parse(&text, self.loc).is_some()
-            || crate::features::profile_command::parse(&text, self.loc).is_some()
-            || crate::features::impersonation_command::parse(&text, self.loc).is_some()
-            || crate::features::export_command::parse(&text, self.loc).is_some()
-            || crate::features::exit_command::parse(&text, self.loc).is_some()
+        use crate::features::command_catalog::{Reading, classify};
+        classify(&self.input.text(), self.loc) != Reading::Message
     }
 
     /// Triggers one of the two keys that take the conversation's end off the

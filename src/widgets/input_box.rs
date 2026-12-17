@@ -353,6 +353,11 @@ pub struct RenderOpts<'a> {
     /// colour: the box is not the person's draft but a stored message being
     /// edited (docs/research/message-edit.md §3.2), seen before it is read.
     pub accent: bool,
+    /// The rest of the word being typed, drawn muted after the cursor: what completing it
+    /// would write (docs/research/command-completion.md §3.1). It is not text — not in
+    /// [`InputBox::text`], not copied, not counted in the height — so a layer above gives
+    /// it only with the cursor at the text's end.
+    pub rest: &'a str,
 }
 
 impl<'a> RenderOpts<'a> {
@@ -368,6 +373,7 @@ impl<'a> RenderOpts<'a> {
             placeholder: "",
             bare: false,
             accent: false,
+            rest: "",
         }
     }
 
@@ -1701,6 +1707,7 @@ impl InputBox {
             command,
             placeholder,
             bare,
+            rest,
             ..
         } = opts;
         // A box too small to have a text cell draws its border and nothing
@@ -1812,6 +1819,14 @@ impl InputBox {
             // don't go past the inner area's bounds
             let x = cursor_x.min(inner.x + inner.width.saturating_sub(1));
             let y = cursor_y.min(inner.y + inner.height.saturating_sub(1));
+            // Cut at the row's end rather than wrapped: the height is the text's.
+            let room = usize::from((inner.x + inner.width).saturating_sub(cursor_x));
+            if !rest.is_empty() && room > 0 {
+                let muted = palette.muted_style();
+                frame
+                    .buffer_mut()
+                    .set_stringn(cursor_x, y, rest, room, muted);
+            }
             frame.set_cursor_position((x, y));
         }
     }
@@ -2600,6 +2615,7 @@ mod tests {
             placeholder: "",
             bare: true,
             accent: false,
+            rest: "",
         };
         // 20 columns: the prompt's two, the tag's three and its space — 14
         // for text, so the draft wraps into two rows.
@@ -3989,6 +4005,7 @@ mod tests {
                     placeholder: "",
                     bare: false,
                     accent: false,
+                    rest: "",
                 },
                 &pal,
             )
@@ -4050,6 +4067,7 @@ mod tests {
                         placeholder: "type a message…",
                         bare: false,
                         accent: false,
+                        rest: "",
                     },
                     palette,
                 )
@@ -4382,6 +4400,7 @@ mod tests {
                         placeholder: ph,
                         bare: false,
                         accent: false,
+                        rest: "",
                     },
                     &Palette::default(),
                 )

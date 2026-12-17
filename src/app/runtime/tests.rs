@@ -1389,6 +1389,40 @@ fn the_status_bar_esc_hint_follows_the_stashed_results() {
     );
 }
 
+// ---------- completing a command (docs/research/command-completion.md §3.10) ----------
+
+/// Two keys in one batch read as a paste, and `Enter`, `Enter` is the ordinary way to
+/// finish a command and run it. The second is dropped: no frame has shown the line the
+/// first one left. A `Tab` glued to a letter completes rather than typing four spaces —
+/// and with no command in the box both are the paste they always were.
+#[test]
+fn keys_bunched_into_one_batch_complete_a_command() {
+    let mut h = Harness::new();
+    for c in ['/', 'e', 'x', 'i'] {
+        h.feed(Event::Key(KeyEvent::new(
+            KeyCode::Char(c),
+            KeyModifiers::NONE,
+        )));
+    }
+    assert!(!h.feed_batch(&[KeyCode::Enter, KeyCode::Enter]), "no quit");
+    assert_eq!(h.screen.input_text(), "/exit");
+    assert!(h.feed_batch(&[KeyCode::Enter]), "seen now, and it quits");
+
+    let mut h = Harness::new();
+    h.feed_batch(&[
+        KeyCode::Char('/'),
+        KeyCode::Char('n'),
+        KeyCode::Char('o'),
+        KeyCode::Tab,
+    ]);
+    assert_eq!(h.screen.input_text(), "/notes");
+
+    let mut h = Harness::new();
+    h.feed_batch(&[KeyCode::Char('a'), KeyCode::Tab]);
+    h.feed_batch(&[KeyCode::Enter, KeyCode::Enter]);
+    assert_eq!(h.screen.input_text(), "a    \n\n", "a paste stays a paste");
+}
+
 // ---------- following a `chat://` reference (spec §11.3, fork F6) ----------
 
 /// The runtime loop's state, owned in one place: `dispatch` and `apply_event`
@@ -1424,6 +1458,21 @@ impl Harness {
     fn feed(&mut self, ev: Event) -> bool {
         process_input_batch(
             vec![ev],
+            &mut self.screen,
+            &mut self.active,
+            &mut self.help,
+            &mut self.back,
+            &self.cmd_tx,
+            &mut self.clip,
+        )
+    }
+
+    /// Several keys read in one batch, as a slow frame or an SSH link delivers them.
+    fn feed_batch(&mut self, keys: &[KeyCode]) -> bool {
+        process_input_batch(
+            keys.iter()
+                .map(|code| Event::Key(KeyEvent::new(*code, KeyModifiers::NONE)))
+                .collect(),
             &mut self.screen,
             &mut self.active,
             &mut self.help,

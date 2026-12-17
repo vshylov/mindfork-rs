@@ -132,6 +132,25 @@ fn jcuken_key(lower: char) -> Option<char> {
     })
 }
 
+/// The word the keys of `word` would have typed on a Latin layout: a command's name typed
+/// with the Russian layout left on, letter for letter (docs/research/command-completion.md
+/// §3.5). `None` when there is nothing to map — the word is ASCII already — or a letter
+/// of it is on no key of the table.
+pub fn latin_keys(word: &str) -> Option<String> {
+    if word.is_ascii() {
+        return None;
+    }
+    word.chars()
+        .map(|c| {
+            if c.is_ascii() {
+                Some(c.to_ascii_lowercase())
+            } else {
+                jcuken_key(lowercase(c))
+            }
+        })
+        .collect()
+}
+
 /// Returns the "physical" Latin letter (lowercase) for character `c` using the
 /// static table only — the pure core of tiers 2/4, without OS lookups.
 #[cfg(test)]
@@ -797,6 +816,15 @@ mod tests {
         assert_eq!(physical_char('з'), 'p');
         // Cyrillic case is normalized too
         assert_eq!(physical_char('Д'), 'l');
+    }
+
+    #[test]
+    fn a_word_is_read_by_its_keys_only_where_every_letter_has_one() {
+        assert_eq!(latin_keys("ыуеештпы").as_deref(), Some("settings"));
+        assert_eq!(latin_keys("ЫУе-1").as_deref(), Some("set-1"));
+        assert_eq!(latin_keys("set"), None, "nothing to map");
+        assert_eq!(latin_keys("ыуеж"), None, "no Latin letter on that key");
+        assert_eq!(latin_keys("設定"), None);
     }
 
     #[test]

@@ -5,6 +5,7 @@
 
 pub mod chat_link_picker;
 pub mod chat_list;
+pub mod command_list;
 pub mod emoji_picker;
 pub mod feed_selection;
 pub mod help_dialog;

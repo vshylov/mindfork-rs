@@ -240,6 +240,19 @@ pub(super) fn process_input_batch(
             // or click would act on a screen the dialog is covering — the same
             // rule the chat applied while it owned the dialog.
             Chunk::Paste(_) | Chunk::Event(Event::Paste(_)) if help.open.is_some() => {}
+            // Two keys in one batch read as a paste; with a command in the box they are
+            // the keys they were (docs/research/command-completion.md §3.10). Only for a
+            // paste reconstructed from keys: one the terminal reports is a paste.
+            Chunk::Paste(text)
+                if matches!(active, ActiveScreen::Chat)
+                    && screen.keys_of_batch(&text).is_some() =>
+            {
+                if let Some((typed, key)) = screen.keys_of_batch(&text) {
+                    screen.handle_paste(typed);
+                    let key = KeyEvent::new(key, KeyModifiers::NONE);
+                    quit |= handle_key_event(key, screen, active, help, back, cmd_tx, clipboard);
+                }
+            }
             // A clipboard paste: on the settings screen — into the active field editor; in
             // the chat — into the input box (never sends); the list has no paste target.
             // `Chunk::Paste` — a reconstruction from key events (Windows); we reconcile it
