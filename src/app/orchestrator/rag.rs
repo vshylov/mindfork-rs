@@ -14,6 +14,7 @@ use crate::app::events::{AppEvent, RagProgress};
 use crate::features::tools::rag::ChunkParams;
 use crate::shared::api::{EmbedRole, Embedder};
 use crate::shared::i18n::Locale;
+use crate::shared::paths::typed_path;
 use crate::shared::storage::Storage;
 
 use super::Orchestrator;
@@ -57,7 +58,7 @@ impl Orchestrator {
             embedder: self.engines.embedder(),
             storage: self.storage.clone(),
             profile_id,
-            root: std::path::PathBuf::from(path),
+            root: typed_path(&path),
             recursive,
             params: self.chunk_params(),
             cancel,
@@ -82,11 +83,11 @@ impl Orchestrator {
             self.fail_rag(self.ui_locale().t("ui.err.rag_no_active_chat"));
             return;
         };
-        let p = std::path::Path::new(&path);
+        let p = typed_path(&path);
         let needle = if p.exists() {
-            crate::features::rag_ingest::canonical_source(p)
+            crate::features::rag_ingest::canonical_source(&p)
         } else {
-            path.clone()
+            p.display().to_string()
         };
         let progress = match self.storage.db().rag_delete_under(profile_id, &needle) {
             Ok(chunks) => {

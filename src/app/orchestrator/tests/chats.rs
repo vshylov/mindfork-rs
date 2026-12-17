@@ -909,6 +909,21 @@ fn the_markdown_file_is_exactly_what_the_clipboard_gets() {
     assert_eq!(std::fs::read_to_string(&target).unwrap(), copied);
 }
 
+/// `~` is the home folder: a write that fails names the place it was to go to.
+#[test]
+fn an_export_reads_a_tilde_as_the_home_folder() {
+    let (_dir, mut orch, mut rx, id) = orch_with_conversation();
+    let path = "~/no-such-folder-here/a.md";
+    orch.handle_export_chat(id, ExportFormat::Markdown, Some(path));
+    let home = directories::BaseDirs::new().expect("a home folder");
+    let looked_at = home.home_dir().join("no-such-folder-here");
+    let looked_at = looked_at.display().to_string();
+    match rx.try_recv().unwrap() {
+        AppEvent::Error(text) => assert!(text.contains(&looked_at), "{text}"),
+        other => panic!("expected an Error, got {other:?}"),
+    }
+}
+
 /// A JSON export is a document our **own importer** accepts, coming back as the
 /// same chat — and its note carries the warning about tool calls, said on every
 /// such export rather than left in the documentation to be discovered later.

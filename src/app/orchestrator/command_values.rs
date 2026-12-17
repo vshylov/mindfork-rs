@@ -5,13 +5,31 @@
 //! The loop gives what it owns and goes on: the values are built on the blocking pool,
 //! where a story's database may be waited for, and the answer names the chat it is about.
 //! Nothing is reported when there is no answer: the list then says what it said before.
+//!
+//! The folder a path is being typed in is read the same way (§3.12 there): it is the disk's
+//! and no chat's, and a drive may take its time.
 
 use super::Orchestrator;
 use super::story_text::{Shelf, state};
 use crate::app::events::AppEvent;
+use crate::features::command_catalog::Row;
+use crate::features::command_paths;
 use crate::features::command_values::{self as values, Answer, Asked};
 
 impl Orchestrator {
+    /// Answers the list about a folder of the disk.
+    pub(super) fn handle_read_folder(&self, command: &'static Row, folder: String) {
+        let (tx, loc) = (self.evt_tx.clone(), self.ui_locale());
+        tokio::task::spawn_blocking(move || {
+            let found = command_paths::read(command, &folder, loc).into();
+            let _ = tx.send(AppEvent::FolderRead {
+                command,
+                folder,
+                found,
+            });
+        });
+    }
+
     /// Answers the list about the open chat.
     pub(super) fn handle_command_values(&self, asked: Asked) {
         let chat = self

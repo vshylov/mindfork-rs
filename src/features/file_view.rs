@@ -134,12 +134,21 @@ pub struct SaveLine {
 ///
 /// `None` — nothing at the line's start names anything.
 pub fn split_save(line: &str, names: impl Fn(&str) -> bool) -> Option<SaveLine> {
-    let line = line.trim();
+    let (target, rest) = split_name(line.trim(), names)?;
+    Some(SaveLine {
+        target,
+        path: whole_path(rest),
+    })
+}
+
+/// The name a line starts with, by the rules of [`split_save`], and what follows it as
+/// typed. `line` starts with its first word.
+pub fn split_name(line: &str, names: impl Fn(&str) -> bool) -> Option<(String, &str)> {
     if line.starts_with(['"', '\'']) {
         // What is in the quotes is one thing, whatever its words are: `"2 parts.md"` is
         // not the second file.
         let (quoted, rest) = quoted_head(line)?;
-        return names(quoted).then(|| save_line(quoted, rest));
+        return names(quoted).then(|| (quoted.to_string(), rest));
     }
     // Where each word ends, so that the path keeps its own spacing.
     let ends: Vec<usize> = line
@@ -148,24 +157,17 @@ pub fn split_save(line: &str, names: impl Fn(&str) -> bool) -> Option<SaveLine> 
         .collect();
     let first = &line[..*ends.first()?];
     if handle_number(first).is_some() {
-        return Some(save_line(first, &line[first.len()..]));
+        return Some((first.to_string(), &line[first.len()..]));
     }
     ends.iter().rev().find_map(|&end| {
         let head = line[..end].split_whitespace().collect::<Vec<_>>().join(" ");
-        names(&head).then(|| save_line(&head, &line[end..]))
+        names(&head).then(|| (head, &line[end..]))
     })
 }
 
 /// The path a line that names nothing is: all of it, without its quotes.
 pub fn whole_path(line: &str) -> Option<String> {
     crate::features::slash::argument(&[line])
-}
-
-fn save_line(target: &str, rest: &str) -> SaveLine {
-    SaveLine {
-        target: target.to_string(),
-        path: whole_path(rest),
-    }
 }
 
 /// The text inside the quotes a line opens with, and what follows them.

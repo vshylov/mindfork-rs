@@ -10,7 +10,7 @@ why, what was measured and what was rejected — the reasoning behind the code, 
 its current shape. For the current shape read the reference documents named above;
 for the traps that recur across areas read [lessons.md](../lessons.md).
 
-## Entries (55)
+## Entries (56)
 
 - Post-M9: fast multiline clipboard paste (done)
 - Post-M9: `↑/↓` navigation by visual row of a wrapped line (done)
@@ -67,6 +67,7 @@ for the traps that recur across areas read [lessons.md](../lessons.md).
 - Post-M9: `/edit N` — a message edited in place, in the input box's own mode (done)
 - Post-M9: completing a command while it is typed — stage 1 (done)
 - Post-M9: completing a command while it is typed — stage 2, what it names (done)
+- Post-M9: completing a command while it is typed — stage 3, paths on the disk (done)
 
 ### Post-M9: fast multiline clipboard paste (done)
 - **Symptom**: a large clipboard paste lagged in Windows Terminal, and a line break
@@ -3177,3 +3178,55 @@ and 60×9, three real files attached): the list, the two presses, a name in quot
 number's row, the messages, an empty knowledge base. **No live run**: the engine, the
 memory and the tools are not touched. The owner's look, in a run of their own: works as it
 should.
+
+### Post-M9: completing a command while it is typed — stage 3, paths on the disk (done)
+**What.** The list goes down the disk: after `/file attach`, `/image attach`, `/rag add` and
+`/project attach`, and for the place `/file save`, `/story save` and `/export` write to, it
+shows one folder at a time with what the command can take from it. Taking a folder enters it.
+The rule of `Enter` is the same: a path that is there runs, the beginning of one is
+completed. Design and what the build changed:
+[docs/research/command-completion.md](../research/command-completion.md) §3.12, §9.
+
+**The list must not promise what the command refuses**, again. Each name of a folder is put
+through the command's own parser, and that found a defect of the parsers: they joined the
+words of a path with one space, so a file with two in a row could not be attached by any
+command. They keep the line's spacing now (`slash::path`). `~` was the other promise: a list
+that opens the home folder over commands that look for a folder called `~` would lie, so the
+commands read it (`paths::typed_path`).
+
+**A server is not asked while a line is typed.** On Windows `\\host\share` is opened by
+signing in to `host`, so a list that looks into any path as it is typed would send the
+person's credentials to whatever address they paste. A path that starts with two separators
+is left to the person, and the command asks the server when it is run.
+
+**The flicker that was designed out.** A folder is known only when the path enters it, and
+its answer came a tick later: the list closed for 50 ms at every step and the feed showed
+through. The frame now waits for the folder up to 30 ms, with the keyboard read meanwhile; a
+drive that is slower gets a row that says it is being read.
+
+**Rejected**: reading the folders ahead of the highlight (a read for every `↓`); watching the
+folder for changes (it is read anew when the path enters it); the drives and the home folder
+in the list at once (they are no part of the folder, and their letter finds them).
+
+**Measured** (a debug build, 120×40): 10 000 entries, the most that are read, take 120 ms to
+read and 22 ms a frame; 1000 take 5 ms a frame.
+
+**Tests** (+30): what is listed for each command and that its parser is given that path; the
+rule of `Enter` as a table; a name in another case, which is whole on two systems and
+completed on the third; a folder that is missing, empty, or still being read; asking once,
+for one folder; the frame that waits and for how long. Thirty-three mutations: four survived
+at first (a drive's letter taken for a whole path, the cursor back in the name, the closing
+quote, a folder read for a refused command), and each has a check now. **5407 green, 336
+ignored.**
+
+**Found by reading the code again, not by a test**: `/rag add docs/ -r` beside a file called
+`check-results.md` was completed to that file, since `-r` is a part of its name. The flag
+ends the path now.
+
+**By running the binary** (`mindfork demo` in the console probe's hidden console, 110×32 and
+60×12, on real folders): down into a folder and a file attached; pictures alone for an
+image; the home folder; a drive by its letter; a missing folder; a server left alone; a file
+with two spaces attached. The screen read every few milliseconds over two steps down a path:
+the list stands through both. **No live run**: the engine, the memory and the tools are not
+touched. On Linux and macOS it has not been run by hand: the tests for their names, links
+and letter case are CI's. The owner's look, in a run of their own: works.

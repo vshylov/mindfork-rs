@@ -268,6 +268,7 @@ fn a_tick_of_dropped_events_marks_nothing_dirty() {
             &mut clip,
             &mut dirty,
             None,
+            TICK,
         )
         .unwrap();
         assert!(!quit);
@@ -284,6 +285,37 @@ fn a_tick_of_dropped_events_marks_nothing_dirty() {
     assert!(tick(&mut wheel), "the wheel is a frame");
     let mut quiet = Wire::new(vec![]);
     assert!(!tick(&mut quiet), "a tick with no event at all");
+}
+
+/// A frame waits for the folder a path has just entered, and for a slow drive no longer
+/// than it takes to notice (docs/research/command-completion.md §3.12).
+#[test]
+fn a_frame_waits_for_a_folder_and_not_for_long() {
+    let mut screen = ChatScreen::new();
+    let at_once = Duration::from_millis(1);
+    assert!(!frame_waits_for_folder(&screen, at_once), "none is asked");
+    for c in "/file attach ".chars() {
+        screen.handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+    }
+    let (row, folder) = screen.take_folder_request().expect("a folder");
+    assert!(frame_waits_for_folder(&screen, at_once));
+    assert!(!frame_waits_for_folder(&screen, FOLDER_WAIT));
+    let found = crate::features::command_paths::read(row, &folder, screen.loc());
+    let mut active = ActiveScreen::Chat;
+    let (cmd_tx, _cmd_rx) = tokio::sync::mpsc::unbounded_channel();
+    apply_event(
+        &mut screen,
+        &mut active,
+        &mut None,
+        &mut None,
+        &cmd_tx,
+        AppEvent::FolderRead {
+            command: row,
+            folder,
+            found: found.into(),
+        },
+    );
+    assert!(!frame_waits_for_folder(&screen, at_once), "it is here");
 }
 
 #[cfg(windows)]

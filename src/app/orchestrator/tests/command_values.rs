@@ -1,5 +1,5 @@
-//! Orchestrator tests — what the commands of a family may name in the open chat
-//! (docs/research/command-completion.md §3.11): the answer is the chat's own list, with the
+//! Orchestrator tests — what the commands of a family may name in the open chat, and what a
+//! folder of the disk has for one (docs/research/command-completion.md §3.11–§3.12): the answer is the chat's own list, with the
 //! numbers `/file list` shows, and names the chat it is about. Part of the [`super`] module.
 
 use super::files::open_chat;
@@ -126,4 +126,41 @@ async fn the_sources_are_those_of_the_chats_profile() {
         .map(|(_, written)| written)
         .collect();
     assert_eq!(written, ["/docs/a.md", "/docs/b.md", "/docs"]);
+}
+
+/// A folder is the disk's and no chat's: it is answered with none open, and names the
+/// command and the folder it is about.
+#[tokio::test]
+async fn a_folder_is_read_for_the_command_that_asked() {
+    use crate::features::command_paths::Closed;
+    let (dir, orch, mut rx) = bare_orch_rx();
+    std::fs::create_dir(dir.path().join("books")).unwrap();
+    std::fs::write(dir.path().join("a.md"), "text").unwrap();
+    let root = format!("{}/", dir.path().display());
+    let row = |line: &str| crate::features::command_catalog::find(line).unwrap();
+    let mut read = async |line: &str, folder: &str| {
+        orch.handle_read_folder(row(line), folder.to_string());
+        let answered = wait_for(&mut rx, |e| matches!(e, AppEvent::FolderRead { .. })).await;
+        let Some(AppEvent::FolderRead {
+            command,
+            folder: of,
+            found,
+        }) = answered
+        else {
+            panic!("no answer");
+        };
+        assert_eq!((command.line, of.as_str()), (line, folder));
+        found
+    };
+    let labels = |found: &crate::features::command_paths::Found| -> Vec<String> {
+        let values = &found.as_ref().expect("a folder").values;
+        values.iter().map(|v| v.label.clone()).collect()
+    };
+    let attach = read("/file attach", &root).await;
+    assert!(labels(&attach).contains(&"books/".to_string()));
+    assert!(labels(&attach).contains(&"a.md".to_string()));
+    let project = read("/project attach", &root).await;
+    assert!(!labels(&project).contains(&"a.md".to_string()));
+    let missing = read("/rag add", &format!("{root}gone/")).await;
+    assert_eq!(*missing, Err(Closed::Missing));
 }

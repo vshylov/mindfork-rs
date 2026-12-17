@@ -136,7 +136,7 @@ pub fn parse(input: &str, loc: &Locale) -> Option<Result<ImageCommand, String>> 
     let rest: Vec<&str> = tokens.collect();
 
     if sub.eq_ignore_ascii_case("attach") {
-        match argument(&rest) {
+        match crate::features::slash::path(input, 2) {
             Some(path) => Some(Ok(ImageCommand::Attach { path })),
             None => Some(Err(loc.tf(
                 "ui.image.err.missing_path",

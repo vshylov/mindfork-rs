@@ -31,6 +31,13 @@ split by subsystem.
   same for stories, the sources of the knowledge base, impersonation profiles, branches,
   pictures not sent yet and sub-agents at work. `Enter` writes the name out and the next
   one runs the command, so what `/file remove` is about to take stands in front of you.
+- **Paths on your disk are completed, folder by folder.** After `/file attach`,
+  `/image attach`, `/rag add` and `/project attach`, and for the place `/file save`,
+  `/story save` and `/export` write to, the list shows what a folder has for the command:
+  pictures for an image, folders for a project, sizes beside the files. Choosing a folder
+  goes into it; a folder that is not there is said before you press `Enter`. Network paths
+  (`\\server\…`) are not looked into while you type.
+- **`~` is your home folder** in every command that takes a path.
 - **A file of the chat is read in the feed, and saved to disk.** `/file view <name|#N>`
   shows its text from the first line — markdown rendered, code highlighted — as a block
   that is not part of the conversation and goes when the chat is opened again.
@@ -51,6 +58,9 @@ split by subsystem.
 
 ### Fixed
 
+- **A file with two spaces in a row in its name can be attached.** `/file attach`,
+  `/image attach`, `/project attach` and `/rag add|remove` read the path with one of them
+  lost and answered that there is no such file.
 - **The answer to `/file list`, and a `/file` command's refusal, are seen wherever the
   feed stands.** They were written at the feed's end, out of sight of someone who had
   scrolled up to read.

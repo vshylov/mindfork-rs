@@ -1135,6 +1135,7 @@ impl Orchestrator {
             AppCommand::FileSave { line } => self.handle_file_save(&line),
             AppCommand::Story(command) => self.handle_story(command),
             AppCommand::CommandValues(asked) => self.handle_command_values(asked),
+            AppCommand::ReadFolder { command, folder } => self.handle_read_folder(command, folder),
             AppCommand::ProjectAttach { path } => self.handle_project_attach(path),
             AppCommand::ProjectDetach => self.handle_project_detach(),
             AppCommand::ProjectStatus => self.handle_project_status(),

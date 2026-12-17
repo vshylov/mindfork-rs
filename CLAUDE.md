@@ -192,7 +192,7 @@ rented instead of hosted — `python tools/e2e_hf.py run`, see
 
 ## Status (2026-12-17, version 0.31.0)
 
-The **M0–M9** plan is done, plus extensive post-M9 work — **5377 unit tests
+The **M0–M9** plan is done, plus extensive post-M9 work — **5407 unit tests
 green, 336 `#[ignore]`** (live smokes + real-clipboard round trips + the
 screenshot-dump and demo-reel regenerators).
 
@@ -205,10 +205,10 @@ loaded in full at the start of every session and is capped at 30 000 bytes by
 being recent is dropped, not shortened.
 
 <!-- cyrillic-ok:start -->
-- **Completing a command while it is typed — stages 1–2** (2026-12-17): `/` opens a list
-  over the box, `Enter` completes a line that is not whole and runs one that is; one
-  catalogue (`features/command_catalog.rs`) for the list and the help tab; then what it
-  names — files, stories, profiles, messages. Open: disk paths
+- **Completing a command while it is typed — track complete** (2026-12-17, three stages):
+  `/` opens a list over the box, `Enter` completes a line that is not whole and runs one
+  that is; one catalogue (`features/command_catalog.rs`) for the list and the help tab;
+  then what it names — files, stories, messages — and paths, a folder at a time
   ([docs/research/command-completion.md](docs/research/command-completion.md),
   [docs/journal/ui-input.md](docs/journal/ui-input.md)).
 - **A chat's file read and saved, a story as one text** (2026-12-17): `/file view` in the

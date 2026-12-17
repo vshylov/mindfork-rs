@@ -63,6 +63,12 @@ pub fn tail(input: &str, words: usize) -> &str {
     })
 }
 
+/// The path after the first `words` words of `input`, without the quotes around it. Its
+/// spacing is the line's: two spaces in a file's name are two.
+pub fn path(input: &str, words: usize) -> Option<String> {
+    argument(&[tail(input, words)])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -86,6 +92,18 @@ mod tests {
         assert_eq!(head("/projects", "project"), None);
         assert_eq!(head("project attach x", "project"), None);
         assert_eq!(head("tell me about /project", "project"), None);
+    }
+
+    #[test]
+    fn a_path_keeps_the_spacing_it_was_typed_with() {
+        for (line, read) in [
+            ("/file attach D:\\a  b.md", Some("D:\\a  b.md")),
+            ("  /file   attach   \"a  b.md\"  ", Some("a  b.md")),
+            ("/file attach   ", None),
+            ("/file attach \"\"", None),
+        ] {
+            assert_eq!(path(line, 2).as_deref(), read, "{line:?}");
+        }
     }
 
     #[test]

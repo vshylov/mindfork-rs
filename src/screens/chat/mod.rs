@@ -1542,6 +1542,8 @@ mod rag;
 mod render;
 
 #[cfg(test)]
+mod completion_paths_tests;
+#[cfg(test)]
 mod completion_tests;
 #[cfg(test)]
 mod completion_values_tests;
