@@ -400,6 +400,10 @@ effort tiers and Fabula — have all closed
   a tool's card ([multimodal-images.md §5](research/multimodal-images.md),
   spec §9.10). Image generation would make it worth more
   ([image-generation.md](history/image-generation.md) F8).
+- **Completing a command while it is typed** — an open track, designed and not built
+  ([command-completion.md](research/command-completion.md), 2026-12-17): a list over the
+  input box, the subcommands, then the values and the paths; three stages. The forks are
+  the owner's: `Enter` completes a command, and the next one runs it.
 - **`/edit` — leftovers** ([message-edit.md](research/message-edit.md) §8; the
   track is closed) — **idea**: an edit's history to browse and an earlier text
   restored; an edit made from the messenger; a parked tail's message edited where
