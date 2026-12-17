@@ -267,6 +267,10 @@ pub enum AppCommand {
     FileSave { line: String },
     /// The active chat's stories as whole texts (the `/story` command, §3.3).
     Story(crate::features::story_command::StoryCommand),
+    /// What the commands of a family may name in the active chat, for the list over the
+    /// input box (docs/research/command-completion.md §3.11). Asked as the command is
+    /// typed; the answer is an `AppEvent::CommandValues`.
+    CommandValues(crate::features::command_values::Asked),
     /// Attach a code project to the active chat (the `/project attach <dir>`
     /// command). The directory is checked and canonicalized synchronously — it
     /// is a `stat`, not a read — and the result arrives as a `ProjectProgress`
@@ -528,6 +532,8 @@ impl AppCommand {
             | AppCommand::FileView { .. }
             | AppCommand::FileSave { .. }
             | AppCommand::Story(_)
+            // Asked by the list over the box while a command is typed.
+            | AppCommand::CommandValues(_)
             | AppCommand::ImageAttach { .. }
             | AppCommand::ImageRemove { .. }
             | AppCommand::ImageList
@@ -675,6 +681,13 @@ pub enum AppEvent {
         /// chip's guard), which stream this feed accepts, and the text of the
         /// round in progress. `None` otherwise.
         live_turn: Option<Box<LiveTurn>>,
+    },
+    /// What the commands of a family may name in `chat` — the answer to
+    /// [`AppCommand::CommandValues`]. An answer about a chat that is no longer open is
+    /// dropped by the screen.
+    CommandValues {
+        chat: Uuid,
+        answer: crate::features::command_values::Answer,
     },
     /// The open conversation's branches (docs/research/chat-branches.md
     /// §3.7): the marks its bubbles carry and its parked tails. Sent with

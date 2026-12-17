@@ -228,6 +228,7 @@ impl ChatScreen {
 
     pub fn render(&mut self, frame: &mut Frame) {
         let _ = self.maybe_recheck_spelling();
+        self.hold_the_offer();
 
         let chrome = ChatChrome::at(frame.area().height);
         // The input/preview height grows to fit content with wrapping (from 1
@@ -239,7 +240,8 @@ impl ChatScreen {
         // field grows with a lag.
         let area_w = frame.area().width;
         let input_title = self.input_title(chrome);
-        let input_opts = self.input_opts(&input_title, chrome);
+        let rest = self.completion_rest();
+        let input_opts = self.input_opts(&input_title, &rest, chrome);
         // `if let` (not `match &self.impersonation`): the `else` branch needs
         // `&mut self.input` (`content_rows` caches rows), and a borrow of
         // `&self.impersonation` wouldn't extend into it — the fields don't
@@ -343,6 +345,7 @@ impl ChatScreen {
         // Over the feed's last rows and under every popup: the feed is neither resized
         // nor rewrapped by it (docs/research/command-completion.md §3.1).
         self.render_completion(frame, feed_area);
+        self.release_the_offer();
         self.render_overlays(frame);
     }
 
@@ -396,10 +399,11 @@ impl ChatScreen {
     }
 
     /// How the input box is drawn this frame: `title` on its border or as
-    /// its tag, the focus, the command colouring, the frame `chrome` gives it.
+    /// its tag, the focus, the command colouring, the frame `chrome` gives it, the
+    /// `rest` of the command being typed.
     /// Built before the layout, because the rows the draft wraps into depend
     /// on it ([`RenderOpts::text_width`]).
-    fn input_opts<'a>(&self, title: &'a str, chrome: ChatChrome) -> RenderOpts<'a> {
+    fn input_opts<'a>(&self, title: &'a str, rest: &'a str, chrome: ChatChrome) -> RenderOpts<'a> {
         // A popup takes the keys, so the box under it is not where the
         // cursor is — the tool confirmation included: the cursor used to
         // keep blinking through its border.
@@ -411,7 +415,7 @@ impl ChatScreen {
             placeholder: self.loc.t("ui.chat.input.placeholder"),
             bare: !chrome.input_border,
             accent: self.edit.is_some(),
-            rest: self.completion_rest(),
+            rest,
         }
     }
 

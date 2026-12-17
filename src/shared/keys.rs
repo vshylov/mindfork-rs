@@ -87,7 +87,7 @@ fn physical_key_char(c: char) -> char {
 
 /// Lowercases a character, keeping it as-is if it lowercases to several
 /// characters (no such case among letter keys).
-fn lowercase(c: char) -> char {
+pub fn lowercase(c: char) -> char {
     let mut it = c.to_lowercase();
     match (it.next(), it.next()) {
         (Some(lower), None) => lower,

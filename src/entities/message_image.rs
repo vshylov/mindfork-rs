@@ -122,11 +122,16 @@ impl MessageImage {
     /// A pasted image also answers to its name without the `clipboard/` prefix
     /// ([`short_name`]).
     pub fn matches(&self, target: &str) -> bool {
-        let same = super::chat_file::same_name;
-        same(&self.name, target)
-            || same(&self.source, target)
-            || short_name(&self.name).is_some_and(|short| same(short, target))
+        answers_to(&self.name, &self.source, target)
     }
+}
+
+/// Whether a picture of this name and source is what `target` names.
+fn answers_to(name: &str, source: &str, target: &str) -> bool {
+    let same = super::chat_file::same_name;
+    same(name, target)
+        || same(source, target)
+        || short_name(name).is_some_and(|short| same(short, target))
 }
 
 /// The size of the payload the base64 string encodes, without decoding it.
@@ -161,6 +166,13 @@ pub struct ImageInfo {
     pub height: u32,
     pub bytes: usize,
     pub est_tokens: usize,
+}
+
+impl ImageInfo {
+    /// [`MessageImage::matches`], asked of the card.
+    pub fn matches(&self, target: &str) -> bool {
+        answers_to(&self.name, &self.source, target)
+    }
 }
 
 impl From<&MessageImage> for ImageInfo {

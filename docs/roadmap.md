@@ -401,10 +401,10 @@ effort tiers and Fabula — have all closed
   spec §9.10). Image generation would make it worth more
   ([image-generation.md](history/image-generation.md) F8).
 - **Completing a command while it is typed** — an open track
-  ([command-completion.md](research/command-completion.md), 2026-12-17). Stage 1 is
-  built: the list over the input box, the subcommands, one catalogue for it and the help.
-  Left: stage 2, the values a command takes (profiles, the chat's files, stories, running
-  tasks), and stage 3, paths on the disk.
+  ([command-completion.md](research/command-completion.md), 2026-12-17). Stages 1 and 2
+  are built: the list over the input box, the subcommands, one catalogue for it and the
+  help, and the things a command names (files, stories, sources, profiles, messages).
+  Left: stage 3, paths on the disk.
 - **A question before `/project detach`** — **idea**. It removes the journal of what the
   assistant changed in the project, and with it the way to put a file back on the changes
   screen; the note it leaves does not say so

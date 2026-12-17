@@ -5436,6 +5436,15 @@ impl Cmd {
             .handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE))
     }
 
+    /// The same with the list of names closed first: `Enter` on the beginning of a name
+    /// completes it otherwise (docs/research/command-completion.md §3.4), and what the
+    /// command itself makes of a beginning is what is asked here.
+    fn run_as_typed(&mut self, line: &str) -> Option<ChatIntent> {
+        type_str(&mut self.s, line);
+        self.key(KeyCode::Esc);
+        self.key(KeyCode::Enter)
+    }
+
     fn ctrl(&mut self, c: char) -> Option<ChatIntent> {
         self.s
             .handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL))
@@ -5769,7 +5778,7 @@ fn new_chat_resolves_a_profile_name_or_says_why_not() {
     let mut c = Cmd::new();
     let helios = c.s.profiles[1].id;
     assert_eq!(
-        c.run("/new гел"), // an unambiguous prefix
+        c.run_as_typed("/new гел"), // an unambiguous prefix
         Some(ChatIntent::NewChat {
             profile_id: Some(helios)
         })
@@ -5778,7 +5787,7 @@ fn new_chat_resolves_a_profile_name_or_says_why_not() {
     // Ambiguous: both profile names share their first letter, so a one-letter
     // prefix matches them both — the note lists the candidates.
     let mut c = Cmd::new();
-    assert_eq!(c.run("/new г"), None);
+    assert_eq!(c.run_as_typed("/new г"), None);
     let note = c.last_note();
     assert!(note.contains("Гайя") && note.contains("Гелиос"), "{note}");
     assert!(note.contains("/new"), "the route back: {note}");
@@ -5978,14 +5987,18 @@ fn deleting_the_only_profile_is_refused_before_it_asks() {
 #[test]
 fn profile_delete_uses_the_shared_name_resolver() {
     let mut c = Cmd::new();
-    assert_eq!(c.run("/profile delete гел"), None, "an unambiguous prefix");
+    assert_eq!(
+        c.run_as_typed("/profile delete гел"),
+        None,
+        "an unambiguous prefix"
+    );
     assert!(
         matches!(&c.s.confirm, Some(ConfirmAction::DeleteProfile { name, .. }) if name == "Гелиос"),
         "the prefix must resolve like /new does"
     );
 
     let mut c = Cmd::new();
-    assert_eq!(c.run("/profile delete г"), None);
+    assert_eq!(c.run_as_typed("/profile delete г"), None);
     assert!(c.s.confirm.is_none(), "an ambiguous name must not ask");
     let note = c.last_note();
     assert!(note.contains("Гайя") && note.contains("Гелиос"), "{note}");
@@ -5996,7 +6009,7 @@ fn profile_delete_uses_the_shared_name_resolver() {
 
     // The other caller keeps its own route.
     let mut c = Cmd::new();
-    c.run("/new г");
+    c.run_as_typed("/new г");
     assert!(
         c.last_note().contains("/new"),
         "/new keeps the picker route: {}",
@@ -6662,7 +6675,7 @@ mod stage3_commands {
     #[test]
     fn impersonation_delete_always_confirms_and_enter_commits() {
         let mut c = staffed();
-        assert_eq!(c.run("/impersonation delete Влад"), None);
+        assert_eq!(c.run_as_typed("/impersonation delete Влад"), None);
         assert!(
             matches!(
                 &c.s.confirm,
@@ -8575,7 +8588,7 @@ mod branch_commands {
             loc.tf("ui.branch.no_variants", &[("number", "2")])
         );
         for line in ["/branch 3", "/branch three 2", "/branch 3 2 1"] {
-            assert_eq!(c.run(line), None, "{line}");
+            assert_eq!(c.run_as_typed(line), None, "{line}");
             assert_eq!(c.last_note(), loc.t("ui.branch.usage"), "{line}");
         }
     }

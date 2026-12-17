@@ -10,7 +10,7 @@ why, what was measured and what was rejected — the reasoning behind the code, 
 its current shape. For the current shape read the reference documents named above;
 for the traps that recur across areas read [lessons.md](../lessons.md).
 
-## Entries (54)
+## Entries (55)
 
 - Post-M9: fast multiline clipboard paste (done)
 - Post-M9: `↑/↓` navigation by visual row of a wrapped line (done)
@@ -66,6 +66,7 @@ for the traps that recur across areas read [lessons.md](../lessons.md).
 - Post-M9: `/copy first N` and `/copy last N`; one label per reply (done)
 - Post-M9: `/edit N` — a message edited in place, in the input box's own mode (done)
 - Post-M9: completing a command while it is typed — stage 1 (done)
+- Post-M9: completing a command while it is typed — stage 2, what it names (done)
 
 ### Post-M9: fast multiline clipboard paste (done)
 - **Symptom**: a large clipboard paste lagged in Windows Terminal, and a line break
@@ -3126,3 +3127,53 @@ runtime. Ten mutations, each caught. **5349 green, 336 ignored.**
 **No live run**: the engine, the memory and the tools are not touched. The owner's look in
 a real Windows console, on a chat of their own: works, and a wide glyph under the list (the
 `⚒` of a tool's row) is whole again when the list uncovers it.
+
+### Post-M9: completing a command while it is typed — stage 2, what it names (done)
+**What.** The list goes on from the command to the thing it names: the chat's files for
+`/file view|save|open|remove`, its stories, the knowledge base's sources, the profiles and
+the personas, the pictures waiting to be sent, the messages for `/fork` and `/edit`, the
+branches, the sub-agents at work; a kind of `/tasks stop` that is not running is muted.
+`Enter` does with a name what it does with a command (fork F3): writes it out, and runs the
+line on the next press. Design and what the build changed:
+[docs/research/command-completion.md](../research/command-completion.md) §3.11, §8.
+
+**The list must not promise what the command refuses.** So a value is checked against the
+command's own resolver when it is built: its name is written where that name reaches it
+alone, its `#N` otherwise. Two files called `notes.md` are written `#1` and `#2`; a name
+with two spaces in a row has no other way, since the parsers join words with one; and
+`2 parts.md` goes into `/file save` in quotes, where bare it is file 2 and a path. The
+design had every name with a space in quotes there, and `split_save` does not need it.
+
+**A beginning that is also a whole thing.** `/rag remove d:\docs` names a folder and is the
+beginning of every file in it. Completed to the first file, the folder could not be named;
+run without a word, a beginning would remove a folder. The folders with two sources or more
+are rows themselves, after the sources, so the folder typed to its end stands alone in the
+list with the count of what goes with it.
+
+**Asked for early, kept briefly.** The files, the stories and the sources are the
+orchestrator's. It is asked when the family's word is typed (`/file`), not at the argument,
+so the answer is there by the time it is drawn, and again when a file, a chapter or a source
+comes or goes. One answer holds the values of every command of the family, is built on the
+blocking pool, names its chat, and goes when the box holds something else.
+
+**Measured, and two things changed for it** (a debug build, 120×40). In a chat of 2000
+messages `/fork ` cost 13 ms an offer, and a frame asks for four: 69 ms a frame against 16
+without the list. 5000 sources cost 108 ms, most of it rows nobody sees. Now a frame is drawn
+from one offer, and the rows that cannot be in view are left blank: 25 ms each.
+
+**Changed for who used it**: `/new wri` and the three other commands that took a part of a
+name at once complete it first. The tests of that rule in the commands close the list
+before `Enter`; the rule itself stays, for a line typed with the list closed.
+
+**Tests** (+28): what is written against the resolvers, over the names that break it; the
+rule as a table and over every beginning of a name; asking once, again and about another
+chat; the answers of the orchestrator; a long list at both ends and after a jump between
+them. Seventeen mutations: fifteen caught at first, and a check added for each of the other
+two (a path after a name that a longer one begins with; a late answer about another chat).
+**5377 green, 336 ignored.**
+
+**By running the binary** (`mindfork demo` in the console probe's hidden console, 110×32
+and 60×9, three real files attached): the list, the two presses, a name in quotes, a
+number's row, the messages, an empty knowledge base. **No live run**: the engine, the
+memory and the tools are not touched. The owner's look, in a run of their own: works as it
+should.

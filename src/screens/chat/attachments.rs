@@ -14,10 +14,19 @@ impl ChatScreen {
     /// the source for the status-bar chip.
     pub fn set_attachments(&mut self, items: Vec<AttachmentInfo>) {
         self.attachments = items;
+        self.command_values_changed();
     }
 
     /// Reports the outcome of a `/file` command as a note in the feed.
     pub fn set_file_progress(&mut self, progress: FileProgress) {
+        if matches!(
+            progress,
+            FileProgress::Saved { .. }
+                | FileProgress::StoredFile { .. }
+                | FileProgress::RemovedStored { .. }
+        ) {
+            self.command_values_changed();
+        }
         match progress {
             FileProgress::Attached {
                 info,

@@ -9,8 +9,10 @@
 //! box and of what stands in front of it, and a copy would have to be dropped at every one
 //! of the places that change either.
 
+use super::completion_values::Known;
 use super::*;
-use crate::features::command_completion::{self, Offer, Rows};
+use crate::features::command_catalog::Row;
+use crate::features::command_completion::{self, Hit, Item, Offer, Rows};
 use crate::widgets::command_list::{self, CommandRow, Frames};
 
 /// What the list remembers between two keys.
@@ -22,6 +24,11 @@ pub(super) struct Completion {
     /// on gives the highlight back to the first row.
     moved: Option<(String, usize)>,
     scroll: ListScroll,
+    /// The values the orchestrator was asked for (research §3.11).
+    pub(super) known: Known,
+    /// The offer of the frame being drawn. Four of its parts ask, and in a long chat the
+    /// messages `/fork` names are many to go through.
+    of_frame: Option<Option<Offer>>,
     /// The rows of the screen the list took in the last frame; `0` — it was not drawn.
     drawn: u16,
     /// The rows of the feed in the last frame: whether there is room for a list is known
@@ -29,9 +36,35 @@ pub(super) struct Completion {
     feed_h: u16,
 }
 
+/// The list as it is drawn.
+struct View<'a> {
+    rows: Vec<CommandRow<'a>>,
+    highlighted: Option<usize>,
+    title: String,
+    /// What the keys do now (a `ui.*` key).
+    legend: &'static str,
+}
+
 impl ChatScreen {
     /// What the list has to say about the box now; `None` — it is closed.
     pub(super) fn offer(&self) -> Option<Offer> {
+        match &self.completion.of_frame {
+            Some(offer) => offer.clone(),
+            None => self.offer_now(),
+        }
+    }
+
+    /// Nothing changes the box while a frame is drawn, so it is drawn from one offer.
+    pub(super) fn hold_the_offer(&mut self) {
+        self.completion.of_frame = None;
+        self.completion.of_frame = Some(self.offer_now());
+    }
+
+    pub(super) fn release_the_offer(&mut self) {
+        self.completion.of_frame = None;
+    }
+
+    fn offer_now(&self) -> Option<Offer> {
         if self.completion.dismissed
             || self.edit.is_some()
             || self.box_is_covered()
@@ -41,7 +74,12 @@ impl ChatScreen {
         {
             return None;
         }
-        let offer = command_completion::offer(&self.input.text(), self.input.cursor().1, self.loc)?;
+        let offer = command_completion::offer(
+            &self.input.text(),
+            self.input.cursor().1,
+            self.loc,
+            &|row| self.choices(row),
+        )?;
         // A transcript sends nothing, so "`Enter` sends it" is not true there.
         let unsent = matches!(offer, Offer::Unknown { .. }) && self.read_only();
         (!unsent).then_some(offer)
@@ -74,20 +112,24 @@ impl ChatScreen {
     /// the box's title, says what `Enter` does.
     pub(super) fn list_says_the_keys(&self) -> bool {
         self.list_has_room()
-            && matches!(self.offer(), Some(Offer::Rows(_) | Offer::Argument { .. }))
+            && matches!(
+                self.offer(),
+                Some(Offer::Rows(_) | Offer::Argument { .. } | Offer::Nothing { .. })
+            )
     }
 
     /// The rest of the highlighted word, drawn after the cursor. Nothing in the monochrome
     /// mode, which has no colour to tell it from what was typed.
-    pub(super) fn completion_rest(&self) -> &'static str {
+    pub(super) fn completion_rest(&self) -> String {
         if self.palette.mono {
-            return "";
+            return String::new();
         }
         match self.offer() {
-            Some(Offer::Rows(rows)) if self.cursor_is_at_the_end() => {
-                self.highlighted(&rows).map_or("", |row| rows.rest(row))
-            }
-            _ => "",
+            Some(Offer::Rows(rows)) if self.cursor_is_at_the_end() => self
+                .highlighted(&rows)
+                .map(|row| rows.rest(row).to_string())
+                .unwrap_or_default(),
+            _ => String::new(),
         }
     }
 
@@ -243,59 +285,85 @@ impl ChatScreen {
     }
 
     /// The rows the list shows now, with what stands on its borders.
-    fn completion_view(&self, offer: &Offer) -> (Vec<CommandRow>, Option<usize>, &'static str) {
-        let refused = |row: &crate::features::command_catalog::Row| {
-            row.refused(self.read_only(), self.generating)
-                .map(|why| self.loc.t(why).to_string())
-        };
+    fn completion_view<'a>(&self, offer: &'a Offer) -> View<'a> {
+        let commands = || self.loc.t("ui.complete.title").to_string();
         match offer {
             Offer::Rows(rows) => {
-                let at = self.highlighted(rows);
-                let drawn = rows
-                    .hits
-                    .iter()
-                    .map(|hit| {
-                        let label = hit.row.list_label(self.loc);
-                        let why = refused(hit.row);
-                        CommandRow {
-                            accents: hit.accents(&label),
-                            label,
-                            muted: why.is_some(),
-                            description: why
-                                .unwrap_or_else(|| hit.row.description(self.loc).to_string()),
-                        }
-                    })
-                    .collect();
-                let legend = if at.is_some() {
-                    "ui.complete.legend_complete"
-                } else {
-                    "ui.complete.legend_run"
-                };
-                (drawn, at, legend)
+                let highlighted = self.highlighted(rows);
+                View {
+                    rows: rows.hits.iter().map(|hit| self.hit_row(hit)).collect(),
+                    highlighted,
+                    title: rows
+                        .of
+                        .map_or_else(commands, |row| row.list_label(self.loc)),
+                    legend: if highlighted.is_some() {
+                        "ui.complete.legend_complete"
+                    } else {
+                        "ui.complete.legend_run"
+                    },
+                }
             }
-            Offer::Argument { row, whole } => {
-                let why = refused(row);
-                let drawn = CommandRow {
-                    label: row.list_label(self.loc),
-                    accents: Vec::new(),
-                    muted: why.is_some(),
-                    description: why.unwrap_or_else(|| row.description(self.loc).to_string()),
-                };
-                let legend = if *whole {
-                    "ui.complete.legend_run"
-                } else {
-                    "ui.complete.legend_argument"
-                };
-                (vec![drawn], None, legend)
+            Offer::Argument { row, whole } | Offer::Nothing { row, whole } => {
+                let mut only = self.command_row(row);
+                if matches!(offer, Offer::Nothing { .. }) {
+                    only.muted = true;
+                    only.description = self.loc.t("ui.complete.nothing").into();
+                }
+                View {
+                    rows: vec![only],
+                    highlighted: None,
+                    title: commands(),
+                    legend: if *whole {
+                        "ui.complete.legend_run"
+                    } else {
+                        "ui.complete.legend_argument"
+                    },
+                }
             }
-            Offer::Unknown { word } => {
-                let drawn = CommandRow {
-                    label: self.loc.tf("ui.complete.unknown", &[("word", word)]),
+            Offer::Unknown { word } => View {
+                rows: vec![CommandRow {
+                    label: self.loc.tf("ui.complete.unknown", &[("word", word)]).into(),
                     muted: true,
                     ..CommandRow::default()
-                };
-                (vec![drawn], None, "ui.complete.legend_send")
-            }
+                }],
+                highlighted: None,
+                title: commands(),
+                legend: "ui.complete.legend_send",
+            },
+        }
+    }
+
+    /// A row of something that fits: the matched letters are in its label.
+    fn hit_row<'a>(&self, hit: &'a Hit) -> CommandRow<'a> {
+        let row = match &hit.item {
+            Item::Command(row) => self.command_row(row),
+            Item::Value(value) => CommandRow {
+                label: value.label.as_str().into(),
+                description: value.detail.as_str().into(),
+                verbatim: true,
+                ..CommandRow::default()
+            },
+        };
+        CommandRow {
+            accents: hit.accents(&row.label),
+            ..row
+        }
+    }
+
+    /// A command's row, with the reason in place of the description where it cannot run
+    /// now (research §3.6).
+    fn command_row(&self, row: &Row) -> CommandRow<'static> {
+        let why = row
+            .refused(self.read_only(), self.generating)
+            .or_else(|| self.nothing_to_stop(row));
+        CommandRow {
+            label: row.list_label(self.loc).into(),
+            muted: why.is_some(),
+            description: match why {
+                Some(why) => self.loc.t(why).into(),
+                None => row.description(self.loc).into(),
+            },
+            ..CommandRow::default()
         }
     }
 
@@ -325,16 +393,16 @@ impl ChatScreen {
         let Some(offer) = self.offer() else {
             return;
         };
-        let (rows, highlighted, legend) = self.completion_view(&offer);
-        self.completion.drawn = command_list::height(rows.len(), feed.height);
+        let view = self.completion_view(&offer);
+        self.completion.drawn = command_list::height(view.rows.len(), feed.height);
         command_list::render(
             frame,
             feed,
-            &rows,
-            highlighted,
+            &view.rows,
+            view.highlighted,
             &Frames {
-                title: self.loc.t("ui.complete.title"),
-                legend: self.loc.t(legend),
+                title: &view.title,
+                legend: self.loc.t(view.legend),
             },
             &mut self.completion.scroll,
             &self.palette,

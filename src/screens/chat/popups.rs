@@ -2,6 +2,7 @@
 //! of the [`super`] module; split out of the chat.rs monolith (see
 //! docs/history/refactoring-god-objects.md, stage 2).
 
+use super::completion_values::takes_an_edit;
 use super::render::centered_rect;
 use super::*;
 
@@ -17,7 +18,7 @@ impl BranchPopup {
 }
 
 /// The first line of `text` that has something on it.
-fn first_line(text: &str) -> Option<&str> {
+pub(super) fn first_line(text: &str) -> Option<&str> {
     text.lines().map(str::trim).find(|l| !l.is_empty())
 }
 
@@ -279,10 +280,12 @@ impl ChatScreen {
             let Some(item) = numbered_item(&self.feed, number) else {
                 continue;
             };
+            if !takes_an_edit(item) {
+                continue;
+            }
             let who = match item.role {
                 FeedRole::User => glyphs.user_icon,
-                FeedRole::Assistant if !item.text.trim().is_empty() => glyphs.assistant_icon,
-                _ => continue,
+                _ => glyphs.assistant_icon,
             };
             if item.role == FeedRole::User {
                 selected = Some(rows.len());

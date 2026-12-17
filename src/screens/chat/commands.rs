@@ -62,7 +62,7 @@ fn resolve_named(items: &[(Uuid, String)], wanted: &str) -> Result<(Uuid, String
 /// one spelling, matched without case — protocol, like every command word,
 /// never localized. In the order the tasks screen lists the rows; the notes
 /// quote this table, so a word cannot exist unadvertised.
-static TASK_KINDS: [(&str, BackgroundKind); 4] = [
+pub(super) static TASK_KINDS: [(&str, BackgroundKind); 4] = [
     ("reflection", BackgroundKind::Reflection),
     ("notes", BackgroundKind::Consolidation),
     ("self", BackgroundKind::SelfConsolidation),
@@ -297,6 +297,26 @@ impl ChatScreen {
         Some(ChatIntent::CopyChat { id, range })
     }
 
+    /// The chat `active` is, or is a transcript of.
+    fn family_of(&self, active: Uuid) -> Option<&ChatSummary> {
+        self.chats
+            .iter()
+            .find(|c| c.id == active || c.child_ids().any(|k| k == active))
+    }
+
+    /// The background runs out under the chat `active` belongs to, as `/subagents stop n`
+    /// counts them.
+    pub(super) fn runs_out(&self, active: Uuid) -> Vec<(Uuid, String)> {
+        let Some(chat) = self.family_of(active) else {
+            return Vec::new();
+        };
+        chat.children
+            .iter()
+            .filter(|r| r.running && r.background)
+            .map(|r| (r.id, r.title.clone()))
+            .collect()
+    }
+
     /// `/subagents stop [n]` (spec §9.3.2): on an open transcript, that run;
     /// on a chat, the n-th background run out under it — or the only one when
     /// there is one. Resolved from the list's cards, where *out* is
@@ -304,20 +324,8 @@ impl ChatScreen {
     /// `pub(super)` because `F6` on the transcript is this very route
     /// (`input.rs`), not a second one.
     pub(super) fn typed_subagents_stop(&mut self, active: Uuid, which: &str) -> Option<ChatIntent> {
-        let parent = self
-            .chats
-            .iter()
-            .find(|c| c.id == active || c.child_ids().any(|k| k == active));
-        let out: Vec<(Uuid, String)> = parent
-            .map(|c| {
-                c.children
-                    .iter()
-                    .filter(|r| r.running && r.background)
-                    .map(|r| (r.id, r.title.clone()))
-                    .collect()
-            })
-            .unwrap_or_default();
-        let on_transcript = parent.is_some_and(|c| c.id != active);
+        let out = self.runs_out(active);
+        let on_transcript = self.family_of(active).is_some_and(|c| c.id != active);
         let chosen = if on_transcript {
             out.iter().find(|(id, _)| *id == active).cloned()
         } else if let Ok(n) = which.parse::<usize>() {
@@ -1006,7 +1014,7 @@ impl ChatScreen {
     /// note key that says which precondition failed: no chat open (a sub-agent
     /// transcript's id is not in the chat list, so it lands here too), or the
     /// snapshot not yet arrived / not yet carrying the profile.
-    fn active_full_profile(&self) -> Result<Profile, &'static str> {
+    pub(super) fn active_full_profile(&self) -> Result<Profile, &'static str> {
         let Some(chat_id) = self.active_chat else {
             return Err("ui.cmd.no_chat");
         };
@@ -1037,7 +1045,7 @@ impl ChatScreen {
     }
 
     /// The personas as `(id, name)` pairs, for listing and resolving.
-    fn personas(&self) -> Vec<(Uuid, String)> {
+    pub(super) fn personas(&self) -> Vec<(Uuid, String)> {
         self.settings_snapshot
             .as_ref()
             .map(|(config, ..)| {

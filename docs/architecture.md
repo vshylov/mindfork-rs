@@ -300,6 +300,8 @@ src/
 │  │  │                     outcome back through `/file open`'s channel
 │  │  ├─ story_text.rs      `/story`: the chat's stories gathered (`Shelf` — attachments on
 │  │  │                     the loop, databases off it), one picked, shown or written out
+│  │  ├─ command_values.rs  what the commands of a family may name in the open chat, for the
+│  │  │                     list over the input box (spec §11.5), built off the loop
 │  │  ├─ images.rs          images staged for the next message (`/image attach`):
 │  │  │                     capability probe + background decode/downscale → staging
 │  │  │                     (session-only, per chat), consumed by the send (spec §9.10).
@@ -460,6 +462,8 @@ src/
 │  │  │                     meet; the keys the mode holds, the title and its tag
 │  │  ├─ completion.rs      completing a command while it is typed: the highlight, the
 │  │  │                     six keys, the mouse, two keys read in one batch (spec §11.5)
+│  │  ├─ completion_values.rs what the command being typed may name: the screen's own things,
+│  │  │                     and when the orchestrator is asked for the rest
 │  │  ├─ rag.rs             RAG indexing progress banner (RagBanner: before/name/location/after,
 │  │  │                     fitted to the row at render time — location dropped, name elided)
 │  │  └─ render.rs          screen rendering; input_height: the input row grows with its
@@ -4607,6 +4611,20 @@ is not the list's — `Enter` on a whole line among it, so running a command sti
 route, `handle_enter`. The list is not in `popup_needs`: it never raises the minimum
 window. `completion_moves` (in `take_full_redraw`, asked before the draw) compares the
 rows the list will take with the ones it took, since it covers and uncovers wide glyphs.
+
+**What a command names** is `features/command_values.rs`: a `Kind` per catalogue row that
+names something, and `Choices` — the values, whether one is needed, whether a path may
+stand beside it. `offer` takes them through a closure, so it stays pure. The screen builds
+the values it has the things for (`screens/chat/completion_values.rs`) when the offer is
+asked for, like the offer itself; the files, the stories and the sources are the
+orchestrator's. The loop of the runtime polls `take_values_request` as it polls the draft,
+and sends `AppCommand::CommandValues`; `app/orchestrator/command_values.rs` takes what the
+loop owns, builds every command's values of that family on the blocking pool and answers
+with one event. **A value is checked against the command's own resolver when it is built**
+(`chat_inputs::resolve`, `split_save`): its name is written where that name reaches it
+alone, its `#N` otherwise, so the list cannot offer a line the command would refuse or
+read as something else. Nothing of it is stored; the answer goes when the box holds
+another command.
 
 **The mouse on every screen** (research §5.8, spec §11.3). `process_input_batch`
 hands a report to `handle_mouse_event`: the help dialog takes the wheel and nothing

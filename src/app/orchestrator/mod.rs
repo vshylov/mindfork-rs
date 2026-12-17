@@ -36,6 +36,7 @@ mod bridge_task;
 mod bridge_voice;
 mod catalogue;
 mod chats;
+mod command_values;
 mod compaction;
 mod consolidation;
 mod embed_guard;
@@ -1133,6 +1134,7 @@ impl Orchestrator {
             AppCommand::FileView { target } => self.handle_file_view(target),
             AppCommand::FileSave { line } => self.handle_file_save(&line),
             AppCommand::Story(command) => self.handle_story(command),
+            AppCommand::CommandValues(asked) => self.handle_command_values(asked),
             AppCommand::ProjectAttach { path } => self.handle_project_attach(path),
             AppCommand::ProjectDetach => self.handle_project_detach(),
             AppCommand::ProjectStatus => self.handle_project_status(),

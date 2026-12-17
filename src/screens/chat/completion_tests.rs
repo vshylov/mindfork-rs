@@ -12,18 +12,18 @@ use crate::entities::feed_landing::FeedLanding;
 use crate::features::command_catalog::{self as catalog, Tail};
 use crate::shared::i18n::Lang;
 
-fn press(s: &mut ChatScreen, code: KeyCode) -> Option<ChatIntent> {
+pub(super) fn press(s: &mut ChatScreen, code: KeyCode) -> Option<ChatIntent> {
     s.handle_key(KeyEvent::new(code, KeyModifiers::NONE))
 }
 
-fn typed(s: &mut ChatScreen, text: &str) {
+pub(super) fn typed(s: &mut ChatScreen, text: &str) {
     for c in text.chars() {
         press(s, KeyCode::Char(c));
     }
 }
 
 /// A chat with a few messages, as it stands after a frame of `size`.
-fn chat(size: (u16, u16)) -> ChatScreen {
+pub(super) fn chat(size: (u16, u16)) -> ChatScreen {
     let mut s = ChatScreen::new();
     let messages: Vec<Message> = (0..12)
         .map(|i| Message::user(format!("message number {i}")))
@@ -41,10 +41,10 @@ fn chat(size: (u16, u16)) -> ChatScreen {
     s
 }
 
-const WINDOW: (u16, u16) = (80, 30);
+pub(super) const WINDOW: (u16, u16) = (80, 30);
 
 /// The frame's rows.
-fn frame(s: &mut ChatScreen, (w, h): (u16, u16)) -> Vec<String> {
+pub(super) fn frame(s: &mut ChatScreen, (w, h): (u16, u16)) -> Vec<String> {
     let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
     term.draw(|f| s.render(f)).unwrap();
     let buf = term.backend().buffer().clone();
@@ -53,7 +53,7 @@ fn frame(s: &mut ChatScreen, (w, h): (u16, u16)) -> Vec<String> {
         .collect()
 }
 
-fn has(rows: &[String], text: &str) -> bool {
+pub(super) fn has(rows: &[String], text: &str) -> bool {
     rows.iter().any(|r| r.contains(text))
 }
 

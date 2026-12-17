@@ -95,6 +95,12 @@ impl ChatScreen {
     /// show a banner with a spinner; completion/error clear it and leave a
     /// summary note in the feed. See spec §9.3.
     pub fn set_rag_progress(&mut self, progress: RagProgress) {
+        if matches!(
+            progress,
+            RagProgress::Finished { .. } | RagProgress::Removed { .. }
+        ) {
+            self.command_values_changed();
+        }
         match progress {
             RagProgress::Started { total } => {
                 self.rag = Some(RagBanner::plain(

@@ -3413,6 +3413,13 @@ pub fn numbered_item(messages: &[FeedMessage], number: u32) -> Option<&FeedMessa
         .find_map(|(m, n)| (n == Some(number)).then_some(m))
 }
 
+/// The feed's messages, each with the number it shows, in order.
+pub fn numbered_items(messages: &[FeedMessage]) -> impl Iterator<Item = (u32, &FeedMessage)> {
+    numbers(messages)
+        .zip(messages)
+        .filter_map(|(number, item)| number.map(|n| (n, item)))
+}
+
 /// The number `item` shows in `messages`, when it is one of them and numbered.
 pub fn number_of(messages: &[FeedMessage], first_message: Uuid) -> Option<u32> {
     messages

@@ -131,6 +131,7 @@ pub(super) fn apply_event(
         AppEvent::RestoreInput(text) => screen.restore_input(text),
         AppEvent::OpenEdit { chat, target } => screen.open_edit(chat, target),
         AppEvent::Branches(view) => screen.set_branches(*view),
+        AppEvent::CommandValues { chat, answer } => screen.set_command_values(chat, answer),
         AppEvent::GenerationStarted {
             generation_id,
             model,

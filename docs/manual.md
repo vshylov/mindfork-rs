@@ -136,7 +136,7 @@ The status line says which.
 ### The conversations
 
 `Ctrl+N` starts a new chat and asks which profile it belongs to (`/new <name>`
-picks one by a prefix). `F2` renames the open chat, `Ctrl+D` clones it, `F5`
+picks one, and the list over the box completes the name). `F2` renames the open chat, `Ctrl+D` clones it, `F5`
 copies the whole conversation to the clipboard, and `/export md|json` writes it
 to a file — the `json` form can be imported back.
 
@@ -1096,6 +1096,13 @@ A command is found by its beginning, by a part of its name (`/title` → `/autot
 a letter left out, by a word of its description in the language of the interface, and
 with the Russian keyboard layout left on.
 
+After a command that names something the list shows what there is: the chat's files after
+`/file view`, your profiles after `/new`, the messages after `/fork`, and so on. Type a
+part of the name, or the number; a message is found by a word in it too
+(`/fork sourdough`). The name is written out on the first `Enter`, and the command runs
+on the next, so you see which file `/file remove` is about to take. If two files have the
+same name, the list writes the number instead.
+
 | Command | What it does |
 |---|---|
 | `/file attach <path>` · `/file remove <name\|#N>` · `/file list` | attach a text file to this chat / detach it / list attachments |
@@ -1126,7 +1133,7 @@ the keys for itself:
 | Command | Same as | What it does |
 |---|---|---|
 | `/settings` · `/self` · `/tasks` · `/help` · `/chats` | `Ctrl+P` · `F3` · `F7` · `F1` · `Esc` | the screens |
-| `/new [profile]` | `Ctrl+N` | new chat; a name picks the profile (a prefix is enough) |
+| `/new [profile]` | `Ctrl+N` | new chat; a name picks the profile, and a part of it is completed |
 | `/rename [title]` · `/clone` · `/copy` | `F2` · `Ctrl+D` · `F5` | this chat: rename, clone, copy the conversation |
 | `/copy first [N]` · `/copy last [N]` | — | copy only the first or the last N messages (one without N), as the conversation shows them, without the chat's title |
 | `/autotitle` | `Ctrl+R` in the list | have the model title this chat |

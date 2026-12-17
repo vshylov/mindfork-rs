@@ -6,6 +6,8 @@
 //! ([`height`]). What its rows are and which one is highlighted is the chat screen's
 //! (`screens::chat::completion`).
 
+use std::borrow::Cow;
+
 use ratatui::Frame;
 use ratatui::layout::{Margin, Rect};
 use ratatui::style::Style;
@@ -50,14 +52,18 @@ const DESCRIBED_FROM: usize = 40;
 
 /// One row as it is drawn.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct CommandRow {
-    pub label: String,
+pub struct CommandRow<'a> {
+    pub label: Cow<'a, str>,
     /// The characters of the label the typed letters matched.
     pub accents: Vec<usize>,
     /// The whole description: the list shows what fits of it.
-    pub description: String,
+    pub description: Cow<'a, str>,
     /// The command cannot run now: the row is muted and `description` is the reason.
     pub muted: bool,
+    /// Not the application's words but the person's: a file's name, a message. The label
+    /// is cut in its middle, where it is neither the folder nor the file, and the
+    /// description at its end, since its first clause says no more than another.
+    pub verbatim: bool,
 }
 
 /// What the list is drawn with, besides its rows.
@@ -83,7 +89,7 @@ pub fn height(rows: usize, feed_h: u16) -> u16 {
 pub fn render(
     frame: &mut Frame,
     feed: Rect,
-    rows: &[CommandRow],
+    rows: &[CommandRow<'_>],
     highlighted: Option<usize>,
     frames: &Frames<'_>,
     scroll: &mut ListScroll,
@@ -113,22 +119,26 @@ pub fn render(
         .filter(|w| *w <= label_max(rows.len(), inner))
         .max()
         .unwrap_or(LABEL_MAX);
+    let view_h = usize::from(h - BORDER);
+    // A knowledge base has thousands of sources, and every frame draws eight of them: the
+    // rows that cannot be in view are left blank.
+    let offset = scroll.offset().min(rows.len().saturating_sub(view_h));
+    let near = |i: usize, of: usize| i.abs_diff(of) <= view_h;
     let items: Vec<ListItem> = rows
         .iter()
         .enumerate()
-        .map(|(i, row)| ListItem::new(line(row, highlighted == Some(i), label_w, inner, palette)))
+        .map(|(i, row)| {
+            if near(i, offset) || highlighted.is_some_and(|at| near(i, at)) {
+                ListItem::new(line(row, highlighted == Some(i), label_w, inner, palette))
+            } else {
+                ListItem::new("")
+            }
+        })
         .collect();
     let list = List::new(items)
         .block(block)
         .highlight_style(Style::new().bg(palette.keycap_bg));
-    scroll.render(
-        frame,
-        list,
-        area,
-        rows.len(),
-        usize::from(h - BORDER),
-        highlighted,
-    );
+    scroll.render(frame, list, area, rows.len(), view_h, highlighted);
     let bar = area.inner(Margin::new(0, 1));
     let shown = usize::from(bar.height);
     render_scrollbar(
@@ -144,7 +154,7 @@ pub fn render(
 
 /// One row: the rail, the label with its matched letters, the description.
 fn line(
-    row: &CommandRow,
+    row: &CommandRow<'_>,
     highlighted: bool,
     label_w: usize,
     inner: usize,
@@ -157,7 +167,14 @@ fn line(
         (false, _) => Span::raw(" ".repeat(RAIL)),
     };
     let room = inner.saturating_sub(RAIL);
-    let (label, used) = wrap::truncate_to_width(&row.label, room);
+    let label = if row.verbatim {
+        wrap::elide_middle(&row.label, room)
+    } else {
+        wrap::truncate_to_width(&row.label, room).0
+    };
+    let used = wrap::str_width(&label);
+    // A label cut in its middle has its letters elsewhere.
+    let whole = label == row.label;
     let base = if row.muted {
         palette.muted_style()
     } else {
@@ -165,7 +182,7 @@ fn line(
     };
     let mut spans = vec![rail];
     for (i, c) in label.chars().enumerate() {
-        let style = if row.accents.contains(&i) && !row.muted {
+        let style = if whole && row.accents.contains(&i) && !row.muted {
             palette.accent_style()
         } else {
             base
@@ -179,7 +196,11 @@ fn line(
     let left = room.saturating_sub(used + pad);
     spans.push(Span::raw(" ".repeat(pad)));
     spans.push(Span::styled(
-        fit_description(&row.description, left),
+        if row.verbatim {
+            wrap::truncate_to_width(&row.description, left).0
+        } else {
+            fit_description(&row.description, left)
+        },
         palette.muted_style(),
     ));
     Line::from(spans)
@@ -205,18 +226,18 @@ mod tests {
         legend: "Enter complete · Esc close",
     };
 
-    fn rows(n: usize) -> Vec<CommandRow> {
+    fn rows(n: usize) -> Vec<CommandRow<'static>> {
         (1..=n)
             .map(|i| CommandRow {
-                label: format!("/command{i}"),
-                description: format!("what {i} does; and more about it"),
+                label: format!("/command{i}").into(),
+                description: format!("what {i} does; and more about it").into(),
                 ..CommandRow::default()
             })
             .collect()
     }
 
     fn screen(
-        rows: &[CommandRow],
+        rows: &[CommandRow<'_>],
         highlighted: Option<usize>,
         (w, h): (u16, u16),
         palette: &Palette,
@@ -305,6 +326,36 @@ mod tests {
         assert!(!drawn[9].contains('›'), "{drawn:?}");
     }
 
+    /// A window moved from one end of a long list to the other by the highlight, and kept
+    /// there once nothing is highlighted: no row of it is blank in either frame.
+    #[test]
+    fn a_long_list_is_drawn_where_it_jumps_to() {
+        let rows = rows(500);
+        let mut scroll = ListScroll::default();
+        let mut term = Terminal::new(TestBackend::new(60, 20)).unwrap();
+        for (highlighted, first) in [(Some(499), 493), (None, 493), (Some(3), 4), (None, 4)] {
+            term.draw(|f| {
+                let palette = Palette::default();
+                render(
+                    f,
+                    f.area(),
+                    &rows,
+                    highlighted,
+                    &FRAMES,
+                    &mut scroll,
+                    &palette,
+                )
+            })
+            .unwrap();
+            let buf = term.backend().buffer();
+            for (i, y) in (11..19).enumerate() {
+                let row: String = (0..60).map(|x| buf[(x, y)].symbol()).collect();
+                let label = format!("/command{} ", first + i);
+                assert!(row.contains(&label), "{highlighted:?}: {label} in {row:?}");
+            }
+        }
+    }
+
     #[test]
     fn the_highlight_scrolls_into_view() {
         let drawn = screen(&rows(20), Some(15), (60, 20), &Palette::default());
@@ -317,6 +368,13 @@ mod tests {
             drawn.iter().any(|r| r.ends_with('█')),
             "a scrollbar: {drawn:?}"
         );
+        // Wherever a long list stands, the rows in view are drawn: none is the blank one a
+        // row out of it is given.
+        for at in [None, Some(0), Some(7), Some(8), Some(250), Some(499)] {
+            let drawn = screen(&rows(500), at, (60, 20), &Palette::default());
+            let shown = drawn.iter().filter(|r| r.contains("/command")).count();
+            assert_eq!(shown, usize::from(ROWS_MAX), "{at:?}: {drawn:?}");
+        }
         let short = screen(&rows(3), None, (60, 20), &Palette::default());
         assert!(short.iter().all(|r| !r.ends_with('█')), "{short:?}");
     }
