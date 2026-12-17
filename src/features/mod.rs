@@ -17,6 +17,8 @@ pub mod chat_links;
 pub mod chat_search;
 pub mod chat_search_sort;
 pub mod cli;
+pub mod command_catalog;
+pub mod command_completion;
 pub mod compact_command;
 pub mod compaction;
 pub mod companion_carry;

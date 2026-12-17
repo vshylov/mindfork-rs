@@ -4571,6 +4571,47 @@ Design record: [docs/history/in-feed-search.md](docs/history/in-feed-search.md).
     the mode open and `Enter` says a reply is being written; another chat activated by
     the app ends the mode first and gives the box back.
 
+- **Completing a command** ([docs/research/command-completion.md](docs/research/command-completion.md);
+  `features/command_completion.rs`, `screens/chat/completion.rs`,
+  `widgets/command_list.rs`). With `/` as the box's first character, a list of commands
+  stands on the feed's last rows — up to eight, scrolling, as wide as the feed, which is
+  neither resized nor dimmed — and the rest of the highlighted word after the cursor,
+  muted. After the command the list has its subcommands.
+  - **`Enter` runs a line that is whole and completes one that is not; one press never
+    does both.** A line is whole when a parser takes it without an error and its last
+    word is not an unfinished one of a closed set; free text is always whole. Nothing is
+    highlighted in a whole line, so a command typed whole runs on the press it always ran
+    on, with a trailing space too. The list's legend says which it will be — *Enter
+    complete* or *Enter run* — and the box's title gives its keys up to it meanwhile.
+  - **The other keys.** `↑`/`↓` move the highlight, and a row moved to is what `Enter`
+    writes in a whole line as well; `Tab`, and `→` at the text's end, complete and never
+    run; `Esc` closes the list — the next one is the chat's — and leaves a line that is
+    sent as a message, until the box no longer starts with `/` or `Tab` asks for the list.
+    A click highlights a row, a double click is `Enter` there. Every other key does what
+    it did.
+  - **What matches.** A whole name, alone; else its beginning, then a part of it (from two
+    letters on); else its letters in order (from three); else its beginning by the keys of
+    the Russian layout; else a word of the row's own words or of the part of the
+    description the list shows, in another grammatical form too. Within a tier the rows
+    stand in the help tab's order. Beside free text (`/system`, `/export`) the known words
+    are offered by their beginnings alone, and nothing is highlighted.
+  - **A command that cannot run now** — in a sub-agent transcript, while a reply is being
+    written — stays in the list muted, with the reason for a description. **A word that is
+    no command** gets one row that says so: the line would go to the model.
+  - **One catalogue** (`features/command_catalog.rs`): a row per command and subcommand
+    with its label, description and what may follow it. The help's *Commands* tab and the
+    list are both drawn from it, and its tests hold it to the parsers: every row runs or
+    waits for an argument as it says, every word of a usage line has a row.
+  - **Where there is no room** — a feed under six rows, a window of seven or less — the
+    list is not drawn and only the rest of the word is; `↑`/`↓` and the choosing go with
+    it. The list never raises the window the chat needs (§11.1.1). The monochrome mode has
+    no colour to tell the rest of the word by, so it is not drawn there.
+  - **Two keys in one batch** read as a paste (above); with a command in the box a run of
+    `Enter` is one `Enter` — the second would act on a line no frame has shown — and a
+    `Tab` after letters completes. A paste the terminal reports as one is never keys.
+  - **Not yet**: the values a command takes (a profile, a file of the chat) and paths on
+    the disk — stages 2 and 3 of the design.
+
 ### 11.6. The settings screen
 
 Sections (a left-hand menu with a field count). Within a section, fields are laid out into
@@ -5296,6 +5337,7 @@ docs/history/external-api-key.md.
 | `Ctrl+R` | in a chat: regenerate the last response — the replaced one stays as a variant (§11.7); in the chat list: ask the model to title the selected chat (§11.2) |
 | `Ctrl+U` | write a message as the user (impersonation, §11.8) |
 | `Ctrl+E` | take back the last exchange: the text is returned to the input box, the exchange stays as a branch (§11.7) |
+| `Tab` (a command being typed) | complete it from the list over the box; `Enter` completes too and runs the command once it is whole, `↑`/`↓` choose, `Esc` closes the list (§11.5) |
 | `↑` (empty input box) | edit the person's last message in place (`/edit N` for any other; §11.5, §11.7) |
 | `/tts [N\|all\|stop\|pause\|resume]` | speak the chat's messages / stop / pause / resume (§11.9) |
 | `Ctrl+K` | clear all text in the input box (undo it — `Ctrl+Z`) |
@@ -5533,7 +5575,8 @@ Load-bearing properties:
   word may carry **one token** behind it (`/subagents stop 2`, `/tasks stop
   reflection`) — the parser closes over the word, the runner over the token;
   free text behind a word is what earns a module (`/profile`). The **help tab's
-  rows are derived from the registry**, so a command cannot exist undiscoverable.
+  rows and the completion's are the catalogue's** (`features/command_catalog.rs`,
+  §11.5), which reads the registry, so a command cannot exist undiscoverable.
 - **Not commands: text editing.** A command is typed *in* the box, so it cannot
   operate on the box's contents; the safe keys cover editing in every host, and
   `Ctrl+Z`/`Ctrl+K`/`Ctrl+C` stay conveniences.

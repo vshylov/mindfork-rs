@@ -1,0 +1,343 @@
+//! Chat screen — completing a command while it is typed: the highlight, the keys, the
+//! mouse (docs/research/command-completion.md, spec §11.5). Part of the [`super`] module.
+//!
+//! What the line could become is [`crate::features::command_completion`]'s, what it looks
+//! like is [`crate::widgets::command_list`]'s. Nothing here is modal: the cursor stays in
+//! the box, and a key the list has no use for goes where it went without it.
+//!
+//! The offer is asked for whenever it is needed rather than kept: it is a function of the
+//! box and of what stands in front of it, and a copy would have to be dropped at every one
+//! of the places that change either.
+
+use super::*;
+use crate::features::command_completion::{self, Offer, Rows};
+use crate::widgets::command_list::{self, CommandRow, Frames};
+
+/// What the list remembers between two keys.
+#[derive(Debug, Default)]
+pub(super) struct Completion {
+    /// Closed with `Esc`, until the box no longer starts with `/` or `Tab` asks for it.
+    dismissed: bool,
+    /// The row the person moved the highlight to, and the text it was moved over: typing
+    /// on gives the highlight back to the first row.
+    moved: Option<(String, usize)>,
+    scroll: ListScroll,
+    /// The rows of the screen the list took in the last frame; `0` — it was not drawn.
+    drawn: u16,
+    /// The rows of the feed in the last frame: whether there is room for a list is known
+    /// before the next one by the window of this one.
+    feed_h: u16,
+}
+
+impl ChatScreen {
+    /// What the list has to say about the box now; `None` — it is closed.
+    pub(super) fn offer(&self) -> Option<Offer> {
+        if self.completion.dismissed
+            || self.edit.is_some()
+            || self.box_is_covered()
+            || self.input.first_non_whitespace() != Some('/')
+            || self.input.line_count() != 1
+            || self.input.has_selection()
+        {
+            return None;
+        }
+        let offer = command_completion::offer(&self.input.text(), self.input.cursor().1, self.loc)?;
+        // A transcript sends nothing, so "`Enter` sends it" is not true there.
+        let unsent = matches!(offer, Offer::Unknown { .. }) && self.read_only();
+        (!unsent).then_some(offer)
+    }
+
+    /// Whether something stands in front of the box and takes its keys: a popup, the
+    /// in-feed search, the impersonation preview.
+    pub(super) fn box_is_covered(&self) -> bool {
+        self.search.is_some() || self.impersonation.is_some() || self.popup_is_open()
+    }
+
+    /// The row highlighted in `rows`: the one the person moved to, else the first of a line
+    /// that is not whole.
+    fn highlighted(&self, rows: &Rows) -> Option<usize> {
+        match &self.completion.moved {
+            Some((text, row)) if *text == self.input.text() => {
+                Some((*row).min(rows.hits.len().saturating_sub(1)))
+            }
+            _ => rows.highlighted(),
+        }
+    }
+
+    /// Whether the last frame had room for the list. Without it there is only the rest of
+    /// the word after the cursor, and the keys that are about the list are the chat's.
+    fn list_has_room(&self) -> bool {
+        command_list::height(1, self.completion.feed_h) > 0
+    }
+
+    /// Whether the list is over the box with a command in it, so that its legend, and not
+    /// the box's title, says what `Enter` does.
+    pub(super) fn list_says_the_keys(&self) -> bool {
+        self.list_has_room()
+            && matches!(self.offer(), Some(Offer::Rows(_) | Offer::Argument { .. }))
+    }
+
+    /// The rest of the highlighted word, drawn after the cursor. Nothing in the monochrome
+    /// mode, which has no colour to tell it from what was typed.
+    pub(super) fn completion_rest(&self) -> &'static str {
+        if self.palette.mono {
+            return "";
+        }
+        match self.offer() {
+            Some(Offer::Rows(rows)) if self.cursor_is_at_the_end() => {
+                self.highlighted(&rows).map_or("", |row| rows.rest(row))
+            }
+            _ => "",
+        }
+    }
+
+    fn cursor_is_at_the_end(&self) -> bool {
+        self.input
+            .line_strings()
+            .first()
+            .is_some_and(|line| self.input.cursor() == (0, line.chars().count()))
+    }
+
+    /// Whether `Enter` will not send what stands in the box: it is a command, or the list
+    /// would complete it into one. What the box colours, the spellcheck skips and the
+    /// monochrome mode says with a word (spec §11.5).
+    pub(super) fn line_is_command(&self) -> bool {
+        self.input_is_command() || matches!(self.offer(), Some(Offer::Rows(_)))
+    }
+
+    /// The keys of the list. `None` — the key is not the list's, and goes on as it would
+    /// without one; `Enter` on a whole line among them, which is how a command runs.
+    pub(super) fn handle_completion_key(&mut self, key: KeyEvent) -> Option<Option<ChatIntent>> {
+        if !key.modifiers.is_empty() {
+            return None;
+        }
+        if key.code == KeyCode::Tab && self.completion.dismissed {
+            self.completion.dismissed = false;
+            if self.offer().is_some() {
+                return Some(None);
+            }
+        }
+        let offer = self.offer()?;
+        let seen = self.list_has_room() || !self.completion_rest().is_empty();
+        if key.code == KeyCode::Esc && seen {
+            self.completion.dismissed = true;
+            self.completion.moved = None;
+            return Some(None);
+        }
+        let taken = match offer {
+            Offer::Rows(rows) => self.row_key(key.code, &rows),
+            // `Tab` asks for a completion there is none of.
+            _ => key.code == KeyCode::Tab,
+        };
+        taken.then_some(None)
+    }
+
+    /// A key over the list's rows; `false` — the rows have no use for it.
+    fn row_key(&mut self, key: KeyCode, rows: &Rows) -> bool {
+        let last = rows.hits.len().saturating_sub(1);
+        let at = self.highlighted(rows);
+        match key {
+            KeyCode::Up if self.list_has_room() => {
+                // Into a list with nothing highlighted from the end that is nearer the box.
+                self.move_highlight(at.map_or(last, |i| i.saturating_sub(1)));
+            }
+            KeyCode::Down if self.list_has_room() => {
+                self.move_highlight(at.map_or(0, |i| (i + 1).min(last)));
+            }
+            KeyCode::Tab => {
+                self.take_row(rows, at.unwrap_or(0));
+            }
+            KeyCode::Right if !self.completion_rest().is_empty() => {
+                self.take_row(rows, at.unwrap_or(0));
+            }
+            // Completes, and does no more: the line it leaves is run by the next press.
+            KeyCode::Enter => return at.is_some_and(|i| self.take_row(rows, i)),
+            _ => return false,
+        }
+        true
+    }
+
+    fn move_highlight(&mut self, row: usize) {
+        self.completion.moved = Some((self.input.text(), row));
+    }
+
+    /// Writes row `row` into the box in place of the word being typed — one undo unit.
+    /// `false` when it stands there already.
+    fn take_row(&mut self, rows: &Rows, row: usize) -> bool {
+        let Some(written) = rows.written(row) else {
+            return false;
+        };
+        let line = self.input.text();
+        let kept: String = line.chars().take(rows.start).collect();
+        if format!("{kept}{written}") == line {
+            return false;
+        }
+        self.input
+            .replace_range(0, rows.start, line.chars().count(), &written);
+        self.completion.moved = None;
+        self.completion.scroll = ListScroll::default();
+        self.mark_input_changed();
+        true
+    }
+
+    /// The box changed: closed with `Esc`, the list stays closed for the command it was
+    /// closed on and no longer.
+    pub(super) fn completion_follows_the_box(&mut self) {
+        if self.input.first_non_whitespace() != Some('/') {
+            self.completion.dismissed = false;
+            self.completion.moved = None;
+        }
+    }
+
+    /// The mouse over the list: the wheel scrolls it, a press highlights a row, a double
+    /// press is `Enter` there (spec §11.3). `None` — the pointer is elsewhere, or a gesture
+    /// that began elsewhere is passing over.
+    pub(super) fn completion_mouse(
+        &mut self,
+        mouse: MouseEvent,
+        unit: SelectUnit,
+    ) -> Option<Option<ChatIntent>> {
+        if self.completion.drawn == 0
+            || self.mouse_press.is_some()
+            || !self.completion.scroll.holds(mouse.column, mouse.row)
+        {
+            return None;
+        }
+        let Some(Offer::Rows(rows)) = self.offer() else {
+            return Some(None);
+        };
+        let highlighted = self.highlighted(&rows);
+        let mut row = highlighted.unwrap_or(0);
+        let pressed = self.completion.scroll.on_mouse(mouse, &mut row);
+        // The wheel over a list with nothing highlighted only scrolls it.
+        if pressed || highlighted.is_some() {
+            self.move_highlight(row);
+        }
+        if pressed && unit == SelectUnit::Word {
+            return Some(self.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)));
+        }
+        Some(None)
+    }
+
+    /// What two keys read in one batch were, when they were keys and not a paste
+    /// (research §3.10): the text to put into the box, and the key after it. On Windows a
+    /// paste arrives as key presses, so a batch of two reads as one
+    /// (`app::runtime::input`); the box knows better while a command is typed in it.
+    ///
+    /// A run of `Enter` is one: the second would act on a line no frame has shown yet, and
+    /// seeing it is what the second press is for.
+    pub fn keys_of_batch<'a>(&self, text: &'a str) -> Option<(&'a str, KeyCode)> {
+        if text.chars().all(|c| c == '\r') {
+            return self.offer().map(|_| ("", KeyCode::Enter));
+        }
+        let typed = text.strip_suffix('\t')?;
+        let first = self
+            .input
+            .first_non_whitespace()
+            .or_else(|| typed.chars().next());
+        let command = first == Some('/')
+            && self.edit.is_none()
+            && !self.box_is_covered()
+            && !typed.contains(['\r', '\n', '\t']);
+        command.then_some((typed, KeyCode::Tab))
+    }
+
+    /// The rows the list shows now, with what stands on its borders.
+    fn completion_view(&self, offer: &Offer) -> (Vec<CommandRow>, Option<usize>, &'static str) {
+        let refused = |row: &crate::features::command_catalog::Row| {
+            row.refused(self.read_only(), self.generating)
+                .map(|why| self.loc.t(why).to_string())
+        };
+        match offer {
+            Offer::Rows(rows) => {
+                let at = self.highlighted(rows);
+                let drawn = rows
+                    .hits
+                    .iter()
+                    .map(|hit| {
+                        let label = hit.row.list_label(self.loc);
+                        let why = refused(hit.row);
+                        CommandRow {
+                            accents: hit.accents(&label),
+                            label,
+                            muted: why.is_some(),
+                            description: why
+                                .unwrap_or_else(|| hit.row.description(self.loc).to_string()),
+                        }
+                    })
+                    .collect();
+                let legend = if at.is_some() {
+                    "ui.complete.legend_complete"
+                } else {
+                    "ui.complete.legend_run"
+                };
+                (drawn, at, legend)
+            }
+            Offer::Argument { row, whole } => {
+                let why = refused(row);
+                let drawn = CommandRow {
+                    label: row.list_label(self.loc),
+                    accents: Vec::new(),
+                    muted: why.is_some(),
+                    description: why.unwrap_or_else(|| row.description(self.loc).to_string()),
+                };
+                let legend = if *whole {
+                    "ui.complete.legend_run"
+                } else {
+                    "ui.complete.legend_argument"
+                };
+                (vec![drawn], None, legend)
+            }
+            Offer::Unknown { word } => {
+                let drawn = CommandRow {
+                    label: self.loc.tf("ui.complete.unknown", &[("word", word)]),
+                    muted: true,
+                    ..CommandRow::default()
+                };
+                (vec![drawn], None, "ui.complete.legend_send")
+            }
+        }
+    }
+
+    /// Whether the list will take other rows of the screen than it did in the last frame.
+    /// Then the next one is drawn whole: the list covers the feed and uncovers it, and the
+    /// cell diff leaves half of a wide glyph behind on the terminals that do not clear it
+    /// themselves ([`Self::request_full_redraw`]).
+    pub(super) fn completion_moves(&self) -> bool {
+        let rows = match self.offer() {
+            Some(Offer::Rows(rows)) => rows.hits.len(),
+            Some(_) => 1,
+            None => 0,
+        };
+        command_list::height(rows, self.completion.feed_h) != self.completion.drawn
+    }
+
+    /// The screen cell row `row` was drawn on, for tests that click it.
+    #[cfg(test)]
+    pub(super) fn completion_cell(&self, row: usize) -> Option<(u16, u16)> {
+        self.completion.scroll.cell_of(row)
+    }
+
+    /// Draws the list over the last rows of `feed`.
+    pub(super) fn render_completion(&mut self, frame: &mut Frame, feed: Rect) {
+        self.completion.feed_h = feed.height;
+        self.completion.drawn = 0;
+        let Some(offer) = self.offer() else {
+            return;
+        };
+        let (rows, highlighted, legend) = self.completion_view(&offer);
+        self.completion.drawn = command_list::height(rows.len(), feed.height);
+        command_list::render(
+            frame,
+            feed,
+            &rows,
+            highlighted,
+            &Frames {
+                title: self.loc.t("ui.complete.title"),
+                legend: self.loc.t(legend),
+            },
+            &mut self.completion.scroll,
+            &self.palette,
+        );
+    }
+}

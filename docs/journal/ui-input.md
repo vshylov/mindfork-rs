@@ -10,7 +10,7 @@ why, what was measured and what was rejected — the reasoning behind the code, 
 its current shape. For the current shape read the reference documents named above;
 for the traps that recur across areas read [lessons.md](../lessons.md).
 
-## Entries (53)
+## Entries (54)
 
 - Post-M9: fast multiline clipboard paste (done)
 - Post-M9: `↑/↓` navigation by visual row of a wrapped line (done)
@@ -65,6 +65,7 @@ for the traps that recur across areas read [lessons.md](../lessons.md).
 - Post-M9: a selection in read-only text — the mouse track complete (done)
 - Post-M9: `/copy first N` and `/copy last N`; one label per reply (done)
 - Post-M9: `/edit N` — a message edited in place, in the input box's own mode (done)
+- Post-M9: completing a command while it is typed — stage 1 (done)
 
 ### Post-M9: fast multiline clipboard paste (done)
 - **Symptom**: a large clipboard paste lagged in Windows Terminal, and a line break
@@ -3070,3 +3071,57 @@ and a copy's outcome keeps its time.
 **The owner's look** in Windows Terminal (2026-12-15): `↑` in an empty box, a
 multi-line edit, `Ctrl+Z` in the mode and after it, `Ctrl+N` held, `Esc` over an
 unfinished draft — everything works.
+
+### Post-M9: completing a command while it is typed — stage 1 (done)
+**What.** `/` in the message box opens a list of commands on the feed's last rows, and the
+rest of the highlighted one stands muted after the cursor. `Enter` completes a line that is
+not whole and runs one that is; `Tab` completes and never runs; `Esc` closes the list, and
+leaves the line a message. The subcommands are completed as the commands are. The values
+(profiles, the chat's files) and disk paths are stages 2 and 3. Design, forks and what the
+build changed: [docs/research/command-completion.md](../research/command-completion.md).
+
+**`Enter` was decided twice.** The owner first chose that it run the highlighted command at
+once, then, with the design written, that it complete first. What the first needed is why:
+33 beginnings fit more than one command, and in the help tab's order `/re` would have run
+`/reindex` and `/co` `/compact`. Making that safe took an order of its own and a list of
+places where no row may be highlighted; with two presses both went, and the rule is one
+sentence.
+
+**Whole is the parsers' word.** `command_catalog::classify` asks the thirteen parsers what
+a line is, and the completion adds one thing: a word of a closed set that the command, not
+its parser, closes (`/tasks stop ref` parses). So a command typed whole runs on the press it
+ran on before. A test types **every** command and subcommand, with and without a trailing
+space, with the list open and with it closed by `Esc`, and compares the intent, the box and
+the notes.
+
+**One catalogue.** The commands were written down in four places, two of which had drifted
+(`/project`, above). `features/command_catalog.rs` has a row for each, reads the registry
+rather than repeating it, and is what the help's *Commands* tab and the list are drawn
+from; `input_is_command` and the transcript's refusals ask it too. The parsers stay as they
+are, and the tests hold the rows to them: each runs, or waits for an argument, as it says,
+and each word of a usage line has a row. The tab's 74 rows were compared before and after:
+the same, in the same order. What no test sees is a subcommand added to a parser and left
+out of its usage line as well; `/story list` is one, accepted and named nowhere.
+
+**Asked for, not kept.** The offer is computed where it is needed. A stored one would have to
+be dropped at every place that changes the box or puts something in front of it, and the
+cost is a string comparison over a hundred rows, only while the box starts with `/`.
+
+**Two presses in one batch.** `Enter`, `Enter` is now how a command is finished and run, and
+two keys read in one batch are a paste to `chunk_batch`: two line breaks in the box. While
+a command is in the box a run of `Enter` is one `Enter`, since the second would act on a line
+no frame has shown. A `Tab` after letters is the key too, where it typed four spaces.
+
+**Found by running the binary** (`mindfork demo` in the console probe's hidden console,
+100×30 and 60×9): the box's title said *Enter send* one row under the list's *Enter
+complete*, so the title now gives way to the list; and one label stood out of its column.
+Both were invisible to tests that asserted on what each part says.
+
+**Tests** (+43): the rule as a table, and over every beginning of every word; the tiers, the
+Russian layout, a word in another grammatical form; the keys, the mouse, the colours, the
+whole frame in both languages, a window too short for the list, the monochrome mode; the
+commands refused during a reply against the code that refuses them; the batch through the
+runtime. Ten mutations, each caught. **5349 green, 336 ignored.**
+
+**No live run**: the engine, the memory and the tools are not touched. The owner's look in
+Windows Terminal is still to come.

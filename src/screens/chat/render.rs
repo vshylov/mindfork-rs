@@ -182,6 +182,18 @@ impl ChatScreen {
         self.popup_needs(Rect::default()).is_some()
     }
 
+    /// Whether a popup is open over the chat and takes its keys.
+    pub(super) fn popup_is_open(&self) -> bool {
+        self.profile_overlay.is_some()
+            || self.suggest.is_some()
+            || self.emoji.is_some()
+            || self.chat_links.is_some()
+            || self.branch_popup.is_some()
+            || self.local_servers.is_some()
+            || self.confirm.is_some()
+            || self.tool_confirm.is_some()
+    }
+
     /// The window the open popup needs; `None` — no popup is open. One list
     /// for [`Self::min_size`] and [`Self::has_popup`], so that a popup which
     /// raises the minimum is always one `Esc` can leave.
@@ -328,6 +340,9 @@ impl ChatScreen {
         );
 
         self.render_input_area(frame, input_area, input_opts, chrome);
+        // Over the feed's last rows and under every popup: the feed is neither resized
+        // nor rewrapped by it (docs/research/command-completion.md §3.1).
+        self.render_completion(frame, feed_area);
         self.render_overlays(frame);
     }
 
@@ -351,7 +366,12 @@ impl ChatScreen {
         if let Some(title) = self.edit_title(chrome.input_border) {
             return title;
         }
-        let command_word = (self.input_is_command() && self.palette.mono)
+        // With the list of commands over the box, its border is where the keys are said,
+        // and *Enter send* under *Enter complete* would be the wrong one of the two.
+        if chrome.input_border && self.list_says_the_keys() {
+            return self.loc.t("ui.chat.input.command").to_string();
+        }
+        let command_word = (self.line_is_command() && self.palette.mono)
             .then(|| self.loc.t("ui.chat.input.command").to_string());
         if !chrome.input_border {
             return command_word.unwrap_or_default();
@@ -383,21 +403,15 @@ impl ChatScreen {
         // A popup takes the keys, so the box under it is not where the
         // cursor is — the tool confirmation included: the cursor used to
         // keep blinking through its border.
-        let focused = self.profile_overlay.is_none()
-            && self.suggest.is_none()
-            && self.emoji.is_none()
-            && self.chat_links.is_none()
-            && self.branch_popup.is_none()
-            && self.local_servers.is_none()
-            && self.confirm.is_none()
-            && self.tool_confirm.is_none();
+        let focused = !self.popup_is_open();
         RenderOpts {
             title,
             focused,
-            command: self.input_is_command(),
+            command: self.line_is_command(),
             placeholder: self.loc.t("ui.chat.input.placeholder"),
             bare: !chrome.input_border,
             accent: self.edit.is_some(),
+            rest: self.completion_rest(),
         }
     }
 
@@ -454,6 +468,7 @@ impl ChatScreen {
                     placeholder: self.loc.t("ui.chat.search.placeholder"),
                     bare: !chrome.input_border,
                     accent: false,
+                    rest: "",
                 },
                 &self.palette,
             );

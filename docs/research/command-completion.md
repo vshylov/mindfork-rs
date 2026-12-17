@@ -6,7 +6,9 @@ the application*. **Fork F2 (§4) decided by the owner the same day, twice**: fi
 `Enter` runs the highlighted command at once, then, on reading this document, that it
 **completes the command first and runs it on the next press**. §3.4 is written to the
 second decision; F2 keeps what was measured about the first. **F1, F3, F4 and F5 decided by
-the owner the same day, as recommended.**
+the owner the same day, as recommended.** **Stage 1 built** the same day
+(`feat/command-completion`); §7 records where the build left the design. Stages 2 and 3
+are open.
 
 ## 1. Summary
 
@@ -448,3 +450,32 @@ glyphs, and uncovers them as it narrows — the case that leaves half a glyph be
 
 **Documents**: spec §11.5 (the box), §11.7 (the keys), architecture §10, the manual, the
 README's keys, the help's *Shortcuts* tab for the six keys, CHANGELOG, the journal entry.
+
+## 7. Where the build left the design (stage 1)
+
+- **The words of a closed set have descriptions of their own.** §3.8 foresaw six, for the
+  families; but `/copy first` under *copy the conversation to the clipboard* is a wrong
+  line. Thirty-one descriptions in all, the six among them, and eight strings for the list
+  itself, in two bundles.
+- **The tiers are not shown together.** A whole name stands alone, a beginning with the
+  parts under it, and the looser tiers only where nothing closer fits: a list that mixes
+  them shows rows nobody can explain.
+- **A description's word is known in another form.** The Russian description of
+  `/settings` holds the word in the genitive plural, so the dictionary form is not its
+  beginning. Up to a third of the typed letters may differ at the end. Rows that name the
+  word earliest come first: with the catalogue's order alone, the word for *chats* put
+  `/file` before `/chats`.
+- **The row's own words are read in that tier too**: `/paste` finds `/image paste`.
+- **The list completes the last word of the line only.** Sent back to the command's word
+  of `/rename some title`, the cursor would open a list over a line that is finished.
+- **The box's title gives way to the list's legend.** The first run of the built binary
+  had *Enter complete* on the list's border and *Enter send* on the box's, one row under
+  it.
+- **The list is as wide as the feed and stands on its border**, rather than inside it as
+  §3.1 draws it: three panels of one width, and no slivers of the feed at its sides.
+- **The label column is a third of the list where all rows are in view**, and 24 columns
+  where they scroll: at 100 columns `/file save <name|#N> [path]` stood out of the column
+  by five.
+- **One commit, not two**: without the completion the catalogue has functions nobody
+  calls, which the lint refuses. The help tab's 74 rows were compared before and after and
+  are the same, in the same order.

@@ -66,6 +66,9 @@ pub(crate) static HELP_SECTION: HelpSection = HelpSection {
     rows: &[
         ("Enter", "ui.help.send"),
         ("Shift+Enter / Alt+Enter / Ctrl+J", "ui.help.newline"),
+        // The list of commands over the box (docs/research/command-completion.md §3.3):
+        // one row for its keys, which are only keys while it is open.
+        ("Tab", "ui.help.complete"),
         ("Shift+←/→/↑/↓", "ui.help.select"),
         ("Ctrl+A", "ui.help.select_all"),
         ("Ctrl+C", "ui.help.copy"),
@@ -676,6 +679,9 @@ pub struct ChatScreen {
     /// (docs/research/message-edit.md §3.2–§3.3). `None` — the box is the
     /// draft's.
     edit: Option<edit::MessageEdit>,
+    /// The list of commands over the box while one is typed: where the person moved its
+    /// highlight, and whether they closed it (docs/research/command-completion.md).
+    completion: completion::Completion,
     /// A snapshot of every server's status (chat/embeddings/impersonation) for
     /// the status bar. See spec §11.1.
     statuses: ServerStatuses,
@@ -911,6 +917,7 @@ impl ChatScreen {
             profile_overlay: None,
             input: InputBox::new(),
             edit: None,
+            completion: completion::Completion::default(),
             statuses: ServerStatuses {
                 chat: ServerStatus::Connecting,
                 embed: ServerStatus::NotConfigured,
@@ -1522,6 +1529,7 @@ impl ChatScreen {
 
 mod attachments;
 mod commands;
+mod completion;
 mod edit;
 mod feed;
 mod images;
@@ -1532,5 +1540,7 @@ mod project;
 mod rag;
 mod render;
 
+#[cfg(test)]
+mod completion_tests;
 #[cfg(test)]
 mod tests;

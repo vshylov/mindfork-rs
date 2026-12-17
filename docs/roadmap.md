@@ -400,10 +400,15 @@ effort tiers and Fabula — have all closed
   a tool's card ([multimodal-images.md §5](research/multimodal-images.md),
   spec §9.10). Image generation would make it worth more
   ([image-generation.md](history/image-generation.md) F8).
-- **Completing a command while it is typed** — an open track, designed and not built
-  ([command-completion.md](research/command-completion.md), 2026-12-17): a list over the
-  input box, the subcommands, then the values and the paths; three stages. The forks are
-  the owner's: `Enter` completes a command, and the next one runs it.
+- **Completing a command while it is typed** — an open track
+  ([command-completion.md](research/command-completion.md), 2026-12-17). Stage 1 is
+  built: the list over the input box, the subcommands, one catalogue for it and the help.
+  Left: stage 2, the values a command takes (profiles, the chat's files, stories, running
+  tasks), and stage 3, paths on the disk.
+- **A question before `/project detach`** — **idea**. It removes the journal of what the
+  assistant changed in the project, and with it the way to put a file back on the changes
+  screen; the note it leaves does not say so
+  ([command-completion.md](research/command-completion.md) §5).
 - **`/edit` — leftovers** ([message-edit.md](research/message-edit.md) §8; the
   track is closed) — **idea**: an edit's history to browse and an earlier text
   restored; an edit made from the messenger; a parked tail's message edited where

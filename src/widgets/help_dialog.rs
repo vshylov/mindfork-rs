@@ -247,7 +247,7 @@ const HELP_PAGE_SCROLL: usize = 8;
 /// typing); `desc_key` is always a `ui.*` description key. A `ui.*` label and the
 /// description go through the locale, a literal keycap is shown as written
 /// ([`label`]). Input-box commands (`/…`) are split out
-/// into [`HELP_COMMANDS`] (a separate tab). See spec §11.7,
+/// into the "Commands" tab ([`command_rows`]). See spec §11.7,
 /// docs/history/help-hotkeys-context.md, docs/i18n-ui.md.
 pub struct HelpSection {
     /// Locale key of the header (`ui.help.sec.*`). The route to the screen is
@@ -297,115 +297,18 @@ pub static GLOBAL: HelpSection = HelpSection {
     openers: &[],
 };
 
-/// Input-box commands for the "Commands" tab (`F1`). Same format as a
-/// [`HelpSection`]'s rows, with the display groups likewise encoded outside the table
-/// ([`COMMAND_GROUP_OPENERS`]); a command label (`/…`) is drawn in the command
-/// color. Split out of the hotkeys so they don't clutter reading them. See
-/// spec §11.7.
-pub const HELP_COMMANDS: &[(&str, &str)] = &[
-    // Attachments come first — they are the commands a user reaches for while
-    // writing a message (see docs/file-attachments.md §4.8).
-    ("ui.help.k.file_attach", "ui.help.file_attach"),
-    ("ui.help.k.file_remove", "ui.help.file_remove"),
-    ("/file list", "ui.help.file_list"),
-    ("ui.help.k.file_view", "ui.help.file_view"),
-    ("ui.help.k.file_save", "ui.help.file_save"),
-    ("ui.help.k.file_open", "ui.help.file_open"),
-    ("/file folder", "ui.help.file_folder"),
-    // Images sit right after the files: the same verbs and the same `#N`
-    // addressing, but staged for the **next message** rather than pinned to the
-    // chat — the descriptions carry that difference (spec §9.10).
-    ("ui.help.k.image_attach", "ui.help.image_attach"),
-    ("ui.help.k.image_remove", "ui.help.image_remove"),
-    ("/image list", "ui.help.image_list"),
-    // Listed as a command, not only as `Ctrl+V`: whether that key ever reaches the app is
-    // the terminal's decision (Windows Terminal binds it to its own paste), and an image
-    // on the clipboard produces no text for the terminal to inject.
-    ("ui.help.k.image_paste", "ui.help.image_paste"),
-    // The person's own road to the picture slot (spec §9.15): what it draws is
-    // staged like a pasted picture, and kept in the chat's files besides.
-    ("ui.help.k.image_generate", "ui.help.image_generate"),
-    // A project is the third thing attached to *this chat*, after files and
-    // images — and the only one the assistant reaches through tools rather than
-    // through the prompt (spec §9.12).
-    ("ui.help.k.project_attach", "ui.help.project_attach"),
-    ("/project detach", "ui.help.project_detach"),
-    ("/project status", "ui.help.project_status"),
-    // The command slots: a project the assistant can only read is half the
-    // feature, and these two rows are the only way to give it the other half.
-    ("ui.help.k.project_cmd", "ui.help.project_cmd"),
-    ("ui.help.k.project_clear", "ui.help.project_clear"),
-    // The other half of what the editing tools promise: they change a file
-    // without asking, and this is where the user sees what changed and puts any
-    // of it back (spec §9.12).
-    ("/changes", "ui.help.changes"),
-    // A story the assistant wrote here is the chat's too, kept in chapters; these are it
-    // as one text (spec §9.16).
-    ("/story", "ui.help.story"),
-    ("ui.help.k.story_view", "ui.help.story_view"),
-    ("ui.help.k.story_save", "ui.help.story_save"),
-    ("ui.help.k.rag_add", "ui.help.rag_add"),
-    ("ui.help.k.rag_remove", "ui.help.rag_remove"),
-    ("/rag list", "ui.help.rag_list"),
-    ("/rag rebuild", "ui.help.rag_rebuild"),
-    // Sits next to the knowledge-base commands, but is deliberately top-level:
-    // it re-embeds notes, attachments and every profile's base at once.
-    ("/reindex", "ui.help.reindex"),
-    // Chat-scoped, unlike the two above — but still top-level, and it belongs
-    // with the other "housekeeping" commands rather than among the attachments.
-    ("/compact", "ui.help.compact"),
-    ("ui.help.k.tts", "ui.help.tts"),
-    ("/tts stop", "ui.help.tts_stop"),
-    ("/tts pause · resume", "ui.help.tts_pause"),
-    // The profile family closes this table because the registry's rows follow
-    // it, and "the screens" (`/settings`, `/self`) is where profiles belong —
-    // the two groups end up adjacent. `/profile` keeps a parser of its own: it
-    // is the one typed route with a subcommand *and* an argument (stage 2).
-    ("ui.help.k.export", "ui.help.cmd_export"),
-    ("/profile list", "ui.help.cmd_profile_list"),
-    ("ui.help.k.profile_new", "ui.help.cmd_profile_new"),
-    ("ui.help.k.profile_fork", "ui.help.cmd_profile_fork"),
-    ("ui.help.k.profile_delete", "ui.help.cmd_profile_delete"),
-    // The profile's two text fields (stage 3) — editable without the settings
-    // screen, the reserved word `clear` removing a value.
-    ("ui.help.k.profile_system", "ui.help.cmd_profile_system"),
-    ("ui.help.k.profile_greeting", "ui.help.cmd_profile_greeting"),
-    // The impersonation profiles (the user personas, spec §11.8) — the same
-    // family one list over, `/impersonation use` being the link the assistant
-    // profile keeps (docs/history/commands-stage3.md §3.3).
-    ("/impersonation list", "ui.help.cmd_imp_list"),
-    ("ui.help.k.imp_new", "ui.help.cmd_imp_new"),
-    ("ui.help.k.imp_delete", "ui.help.cmd_imp_delete"),
-    ("ui.help.k.imp_use", "ui.help.cmd_imp_use"),
-    ("ui.help.k.imp_system", "ui.help.cmd_imp_system"),
-];
-
-/// The way out closes the tab, whatever stands in front of it: this is the typed
-/// route out, for terminals that keep `Ctrl+Q` and `F10` for themselves (VS
-/// Code's integrated one binds both). Same reasoning as `/image paste` above.
-/// Kept apart from [`HELP_COMMANDS`] so the registry's rows
-/// ([`command_rows`]) can be inserted between the two without this one moving.
-const HELP_COMMANDS_TAIL: &[(&str, &str)] = &[("/exit · /quit", "ui.help.exit")];
-
-/// The "Commands" tab's rows: the commands with parsers of their own
-/// ([`HELP_COMMANDS`]), then every typed route in the registry, then the way out
-/// ([`HELP_COMMANDS_TAIL`]).
+/// The "Commands" tab's rows (`F1`): the typed commands, as the catalogue has them
+/// ([`crate::features::command_catalog`]). Same format as a [`HelpSection`]'s rows, with
+/// the display groups likewise encoded outside the table ([`COMMAND_GROUP_OPENERS`]); a
+/// command label (`/…`) is drawn in the command color. Split out of the hotkeys so they
+/// don't clutter reading them. See spec §11.7.
 ///
-/// The middle section is **derived** rather than written out again, so a command
-/// cannot exist without a help row — a table repeating the registry would be one
-/// more place to forget (the `supported_sampling_fields` single-source pattern).
-/// The registry's own order carries its four display groups; the openers below
-/// name each group's first row.
+/// The rows are **derived** rather than written out again, so a command cannot exist
+/// without a help row — a table repeating the catalogue would be one more place to forget
+/// (the `supported_sampling_fields` single-source pattern).
 pub fn command_rows() -> Vec<(&'static str, &'static str)> {
-    HELP_COMMANDS
-        .iter()
-        .copied()
-        .chain(
-            crate::features::ui_command::COMMANDS
-                .iter()
-                .map(|s| (s.label, s.description)),
-        )
-        .chain(HELP_COMMANDS_TAIL.iter().copied())
+    crate::features::command_catalog::help_rows()
+        .map(crate::features::command_catalog::Row::help)
         .collect()
 }
 
@@ -2024,10 +1927,10 @@ mod tests {
         // AGENTS.md §3 — a new command has to be discoverable in `F1`. They sit
         // right after the `/file` block: same verbs, neighbouring wording.
         let at = |label: &str| {
-            HELP_COMMANDS
+            command_rows()
                 .iter()
                 .position(|(k, _)| *k == label)
-                .unwrap_or_else(|| panic!("{label} is missing from HELP_COMMANDS"))
+                .unwrap_or_else(|| panic!("{label} is missing from the commands tab"))
         };
         // The `/file` block is attach · remove · list · view · save · open · folder.
         let files = at("/file folder");
@@ -2052,14 +1955,14 @@ mod tests {
     fn reindex_is_listed_in_the_commands_tab() {
         // The catalog carries it next to the knowledge-base commands (AGENTS.md
         // §3 — a new command must be discoverable in `F1`).
-        let pos = HELP_COMMANDS
+        let pos = command_rows()
             .iter()
             .position(|(k, _)| *k == "/reindex")
-            .expect("/reindex is missing from HELP_COMMANDS");
-        let rebuild = HELP_COMMANDS
+            .expect("/reindex is missing from the commands tab");
+        let rebuild = command_rows()
             .iter()
             .position(|(k, _)| *k == "/rag rebuild")
-            .expect("/rag rebuild is missing from HELP_COMMANDS");
+            .expect("/rag rebuild is missing from the commands tab");
         assert_eq!(
             pos,
             rebuild + 1,
@@ -2079,14 +1982,14 @@ mod tests {
     fn compact_is_listed_in_the_commands_tab() {
         // AGENTS.md §3 — a new command has to be discoverable in `F1`, or it
         // exists only for whoever read the source.
-        let pos = HELP_COMMANDS
+        let pos = command_rows()
             .iter()
             .position(|(k, _)| *k == "/compact")
-            .expect("/compact is missing from HELP_COMMANDS");
-        let reindex = HELP_COMMANDS
+            .expect("/compact is missing from the commands tab");
+        let reindex = command_rows()
             .iter()
             .position(|(k, _)| *k == "/reindex")
-            .expect("/reindex is missing from HELP_COMMANDS");
+            .expect("/reindex is missing from the commands tab");
         assert_eq!(
             pos,
             reindex + 1,
