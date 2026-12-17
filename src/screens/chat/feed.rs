@@ -929,6 +929,22 @@ impl ChatScreen {
         self.push_note(&format!("{warn} {message}"));
     }
 
+    /// An answer to a command the person typed, which they have to read to go on — a
+    /// list, a refusal: the feed goes to it. A note alone lands at the feed's end, and
+    /// under a chapter open for reading that is hundreds of rows below the view
+    /// (docs/lessons.md §4, *a note at the feed's end speaks only to a feed that stands
+    /// at its end*).
+    pub(super) fn push_answer(&mut self, text: &str) {
+        self.push_note(text);
+        self.feed_view.scroll_to_bottom();
+    }
+
+    /// [`Self::push_answer`] for a refusal.
+    pub(super) fn push_refusal(&mut self, message: &str) {
+        let warn = self.palette.glyphs().warn;
+        self.push_answer(&format!("{warn} {message}"));
+    }
+
     /// The feed's texts, oldest first — for the tests a layer up, which see the screen
     /// only through its public surface (the paste's routing, `app::runtime`).
     #[cfg(test)]

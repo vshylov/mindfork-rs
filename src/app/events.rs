@@ -265,6 +265,8 @@ pub enum AppCommand {
     /// Write one of the active chat's files to disk (the `/file save <name|#N> [path]`
     /// command, §3.2): the line after `save`, split against the chat's list.
     FileSave { line: String },
+    /// The active chat's stories as whole texts (the `/story` command, §3.3).
+    Story(crate::features::story_command::StoryCommand),
     /// Attach a code project to the active chat (the `/project attach <dir>`
     /// command). The directory is checked and canonicalized synchronously — it
     /// is a `stat`, not a read — and the result arrives as a `ProjectProgress`
@@ -525,6 +527,7 @@ impl AppCommand {
             | AppCommand::FileFolder
             | AppCommand::FileView { .. }
             | AppCommand::FileSave { .. }
+            | AppCommand::Story(_)
             | AppCommand::ImageAttach { .. }
             | AppCommand::ImageRemove { .. }
             | AppCommand::ImageList

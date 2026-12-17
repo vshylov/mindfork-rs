@@ -268,7 +268,11 @@ impl Orchestrator {
         self.off_the_loop(chat_id, move || out.run(loc));
     }
 
-    fn off_the_loop(&self, chat_id: Uuid, work: impl FnOnce() -> FileProgress + Send + 'static) {
+    pub(super) fn off_the_loop(
+        &self,
+        chat_id: Uuid,
+        work: impl FnOnce() -> FileProgress + Send + 'static,
+    ) {
         let tx = self.open_tx.clone();
         tokio::task::spawn_blocking(move || {
             let progress = work();

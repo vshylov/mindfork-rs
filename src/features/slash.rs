@@ -54,6 +54,15 @@ pub fn argument(tokens: &[&str]) -> Option<String> {
     (!arg.is_empty()).then(|| arg.to_string())
 }
 
+/// What follows the first `words` words of `input`, with the spacing it was typed with: a
+/// name and a path on one line cannot be told apart once their spaces are joined.
+pub fn tail(input: &str, words: usize) -> &str {
+    (0..words).fold(input.trim(), |rest, _| {
+        rest.split_once(char::is_whitespace)
+            .map_or("", |(_, rest)| rest.trim_start())
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

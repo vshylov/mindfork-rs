@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::json;
 
-use super::{ChapterState, story_status_of};
+use super::{ChapterState, GivenChapter, story_status_of, story_text_of};
 use crate::entities::story::{
     Canon, ChapterArc, Decision, QuestionBody, Resolution, RunId, VersionOrigin, fixture_canon,
 };
@@ -130,6 +130,35 @@ async fn written(dir: &Path) -> StoryDb {
         .unwrap();
     drop((author, log));
     db
+}
+
+/// The text is what the person was given: an accepted chapter in its accepted version,
+/// whatever was written after it, and the one at its checkpoint in the version asked
+/// about — not the revision a run has since begun. Read while the store is open.
+#[tokio::test]
+async fn the_text_is_the_chapters_the_person_was_given() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = written(dir.path()).await;
+    let mut author = db.author_writer().await.unwrap();
+    for (chapter, origin, text) in [
+        (1, VersionOrigin::Revision, "One again."),
+        (2, VersionOrigin::Revision, "Two again."),
+        (3, VersionOrigin::Draft, "A draft."),
+    ] {
+        author.add_chapter(chapter, origin, text).await.unwrap();
+    }
+    let (story, calls) = files(dir.path());
+    let text = story_text_of(&story, &calls).unwrap();
+    assert_eq!(text.planned, 3);
+    let given = |number, text: &str, accepted| GivenChapter {
+        number,
+        text: text.to_owned(),
+        accepted,
+    };
+    assert_eq!(
+        text.chapters,
+        [given(1, "## One\n\nSecond.", true), given(2, "Two.", false)]
+    );
 }
 
 /// The status reads the story while its store is open — as a run holds it —

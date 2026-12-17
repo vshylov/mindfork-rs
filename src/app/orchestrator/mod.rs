@@ -67,6 +67,7 @@ mod self_consolidation;
 mod settings;
 mod slots;
 mod story_runs;
+mod story_text;
 mod tasks;
 mod title;
 mod tool_loop;
@@ -1131,6 +1132,7 @@ impl Orchestrator {
             AppCommand::FileFolder => self.handle_file_folder(),
             AppCommand::FileView { target } => self.handle_file_view(target),
             AppCommand::FileSave { line } => self.handle_file_save(&line),
+            AppCommand::Story(command) => self.handle_story(command),
             AppCommand::ProjectAttach { path } => self.handle_project_attach(path),
             AppCommand::ProjectDetach => self.handle_project_detach(),
             AppCommand::ProjectStatus => self.handle_project_status(),

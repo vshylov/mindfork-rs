@@ -938,6 +938,7 @@ pub(super) fn dispatch(
         ChatIntent::FileFolder => AppCommand::FileFolder,
         ChatIntent::FileView { target } => AppCommand::FileView { target },
         ChatIntent::FileSave { line } => AppCommand::FileSave { line },
+        ChatIntent::Story(command) => AppCommand::Story(command),
         ChatIntent::ProjectAttach { path } => AppCommand::ProjectAttach { path },
         ChatIntent::ProjectSlot { slot, action } => AppCommand::ProjectSlot { slot, action },
         ChatIntent::ProjectDetach => AppCommand::ProjectDetach,

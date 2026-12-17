@@ -297,6 +297,8 @@ pub enum ChatIntent {
     FileSave {
         line: String,
     },
+    /// The chat's stories as whole texts (command `/story [view|save]`).
+    Story(crate::features::story_command::StoryCommand),
     /// Attach a code project to the chat (command `/project attach <dir>`).
     /// See docs/history/code-workspace.md, spec §9.12.
     ProjectAttach {

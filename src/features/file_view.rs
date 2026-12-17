@@ -135,10 +135,11 @@ pub struct SaveLine {
 /// `None` — nothing at the line's start names anything.
 pub fn split_save(line: &str, names: impl Fn(&str) -> bool) -> Option<SaveLine> {
     let line = line.trim();
-    if let Some((quoted, rest)) = quoted_head(line)
-        && names(quoted)
-    {
-        return Some(save_line(quoted, rest));
+    if line.starts_with(['"', '\'']) {
+        // What is in the quotes is one thing, whatever its words are: `"2 parts.md"` is
+        // not the second file.
+        let (quoted, rest) = quoted_head(line)?;
+        return names(quoted).then(|| save_line(quoted, rest));
     }
     // Where each word ends, so that the path keeps its own spacing.
     let ends: Vec<usize> = line
@@ -296,7 +297,14 @@ mod tests {
 
     #[test]
     fn a_line_that_names_nothing_is_not_split() {
-        for line in ["", "   ", "other.md a.md", "\"no such\" a.md", "\"unclosed"] {
+        for line in [
+            "",
+            "   ",
+            "other.md a.md",
+            "\"no such\" a.md",
+            "\"unclosed",
+            "\"2 parts.md\"",
+        ] {
             assert_eq!(split(line), None, "{line:?}");
         }
         assert_eq!(

@@ -57,6 +57,7 @@ pub mod spellcheck;
 // with the last of them.
 #[allow(dead_code)]
 pub mod story;
+pub mod story_command;
 pub mod terminal_input;
 pub mod themes;
 pub mod time_row;

@@ -339,6 +339,11 @@ pub const HELP_COMMANDS: &[(&str, &str)] = &[
     // without asking, and this is where the user sees what changed and puts any
     // of it back (spec §9.12).
     ("/changes", "ui.help.changes"),
+    // A story the assistant wrote here is the chat's too, kept in chapters; these are it
+    // as one text (spec §9.16).
+    ("/story", "ui.help.story"),
+    ("ui.help.k.story_view", "ui.help.story_view"),
+    ("ui.help.k.story_save", "ui.help.story_save"),
     ("ui.help.k.rag_add", "ui.help.rag_add"),
     ("ui.help.k.rag_remove", "ui.help.rag_remove"),
     ("/rag list", "ui.help.rag_list"),
@@ -405,7 +410,7 @@ pub fn command_rows() -> Vec<(&'static str, &'static str)> {
 }
 
 /// [`COMMAND_GROUP_OPENERS`] is [`HelpSection::openers`] for the "Commands" tab:
-/// files · images · the code project · the knowledge base · housekeeping ·
+/// files · images · the code project · the stories · the knowledge base · housekeeping ·
 /// speech · the profiles · the impersonation profiles · the screens ·
 /// the conversation · finding things · the feed · the way out. The last four
 /// groups before the exit row are the typed routes ([`command_rows`]), grouped
@@ -413,6 +418,7 @@ pub fn command_rows() -> Vec<(&'static str, &'static str)> {
 const COMMAND_GROUP_OPENERS: &[&str] = &[
     "ui.help.k.image_attach",
     "ui.help.k.project_attach",
+    "/story",
     "ui.help.k.rag_add",
     "/reindex",
     "ui.help.k.tts",

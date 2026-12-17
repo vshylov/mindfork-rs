@@ -103,6 +103,68 @@ pub fn story_status_of(story: &Path, calls: &Path) -> Result<StoryStatus, StoryD
     })
 }
 
+/// A story's chapters as the person has them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoryText {
+    /// How many chapters its arc plans.
+    pub planned: u32,
+    /// The chapters the person was given, in order.
+    pub chapters: Vec<GivenChapter>,
+}
+
+/// One chapter the person was given.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GivenChapter {
+    pub number: u32,
+    pub text: String,
+    /// Accepted at P2; otherwise the version the last question is about.
+    pub accepted: bool,
+}
+
+/// The text of the story at `story`, its call log at `calls` — read-only like
+/// [`story_status_of`], so a run may be writing it
+/// (docs/research/file-view-and-story-text.md §3.4).
+///
+/// A chapter is its accepted version, or the one the person was last asked about — what is
+/// attached to the chat. A draft a run is still working on is neither, and is left out.
+pub fn story_text_of(story: &Path, calls: &Path) -> Result<StoryText, StoryDbError> {
+    let mut actor = Actor::read_only(story, calls)?;
+    let planned = actor.canon()?.map_or(0, |c| {
+        u32::try_from(c.arc.chapters.len()).unwrap_or(u32::MAX)
+    });
+    let questions = actor.questions()?;
+    let asked = |number: u32| {
+        questions.iter().rev().find_map(|(q, _)| match q.body {
+            QuestionBody::Chapter { chapter, version } if chapter == number => Some(version),
+            _ => None,
+        })
+    };
+    let mut chapters = Vec::new();
+    for number in 1.. {
+        let versions = actor.chapter_versions(number)?;
+        if versions.is_empty() {
+            break;
+        }
+        let asked = asked(number);
+        let mut given = None;
+        for v in versions.into_iter().rev() {
+            let accepted = actor.accepted(&v.id)?;
+            if accepted || (given.is_none() && Some(v.version) == asked) {
+                given = Some(GivenChapter {
+                    number,
+                    text: v.text,
+                    accepted,
+                });
+            }
+            if accepted {
+                break;
+            }
+        }
+        chapters.extend(given);
+    }
+    Ok(StoryText { planned, chapters })
+}
+
 /// Since when `question` stands: when it was asked, or, for the canon's,
 /// when the canon last changed — a revision of the draft canon is a question
 /// put again.

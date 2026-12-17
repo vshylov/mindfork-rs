@@ -1002,6 +1002,107 @@ fn a_file_viewed_in_an_empty_chat_stays_above_the_first_message() {
     assert_eq!(viewed(&s), [0]);
 }
 
+/// With a chapter open for reading, the feed's end is far below the view. A save leaves the
+/// reader where they are and is said on the status bar; an answer they have to act on — a
+/// refusal, a list — is what the feed goes to. Found on the owner's real story: the note
+/// was written, and nothing on the screen changed.
+#[test]
+fn an_answer_under_a_viewed_file_is_seen() {
+    use crate::features::file_command::FileProgress;
+    let reading = || {
+        let mut s = ChatScreen::new();
+        open_at(&mut s, gen_id(), &[], FeedLanding::Tail);
+        s.show_file(chapter());
+        screen_rows(&mut s, 60, 14);
+        s
+    };
+    let written = || FileProgress::Written {
+        name: "Простой турист".into(),
+        path: "/книги/турист.md".into(),
+        detail: None,
+    };
+    let mut s = reading();
+    let before = screen_rows(&mut s, 60, 14)[..8].to_vec();
+    s.set_file_progress(written());
+    let rows = screen_rows(&mut s, 60, 14);
+    assert_eq!(rows[..8], before, "the reader keeps their place");
+    let said = s.copy_outcome().expect("said on the status bar");
+    assert_eq!(said, ("сохранено: Простой турист", false));
+
+    for answer in [
+        FileProgress::Failed("уже существует".into()),
+        FileProgress::Stories(Vec::new()),
+        FileProgress::Listed {
+            items: Vec::new(),
+            stored: Vec::new(),
+            images: Vec::new(),
+            dir: String::new(),
+        },
+    ] {
+        let mut s = reading();
+        s.set_file_progress(answer);
+        let said = s.feed.last().unwrap().text.clone();
+        let rows = screen_rows(&mut s, 60, 14).join("\n");
+        let head: String = said.chars().take(20).collect();
+        assert!(
+            rows.contains(&head),
+            "{said:?} is not on the screen:\n{rows}"
+        );
+    }
+
+    // At the feed's end the note is in view, and the bar has nothing to add.
+    let mut s = ChatScreen::new();
+    open_at(&mut s, gen_id(), &replies("реплика"), FeedLanding::Tail);
+    screen_rows(&mut s, 60, 14);
+    s.set_file_progress(written());
+    assert_eq!(s.copy_outcome(), None);
+}
+
+/// `/story` reaches the orchestrator whatever it asks, its list is one numbered note, and
+/// a subcommand there is not is answered on the spot.
+#[test]
+fn a_story_command_is_sent_and_its_list_is_numbered() {
+    use crate::features::file_command::{FileProgress, StoryLine};
+    use crate::features::story_command::StoryCommand;
+    let mut s = ChatScreen::new();
+    s.set_server_status(ready_statuses());
+    type_str(&mut s, "/story save сказка.md");
+    assert_eq!(
+        s.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Some(ChatIntent::Story(StoryCommand::Save {
+            line: "сказка.md".into()
+        }))
+    );
+    type_str(&mut s, "/story print");
+    let sent = s.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    assert_eq!(sent, None);
+    assert!(s.feed.last().unwrap().text.contains("/story view"));
+
+    let line = |name: &str, state: &str| StoryLine {
+        name: name.into(),
+        state: state.into(),
+    };
+    s.set_file_progress(FileProgress::Stories(vec![
+        line("Простой турист", "главы: 1–3 из 3"),
+        line("harbour", "главы: 1"),
+    ]));
+    let note = &s.feed.last().unwrap().text;
+    assert!(
+        note.contains("#1 Простой турист — главы: 1–3 из 3") && note.contains("#2 harbour"),
+        "{note}"
+    );
+    s.set_file_progress(FileProgress::Written {
+        name: "Простой турист".into(),
+        path: "/книги/турист.md".into(),
+        detail: Some("главы: 1–3 из 3".into()),
+    });
+    let note = &s.feed.last().unwrap().text;
+    assert!(
+        note.contains("/книги/турист.md") && note.contains("из 3"),
+        "{note}"
+    );
+}
+
 /// A text longer than the feed takes ends on the command that writes all of it.
 #[test]
 fn a_cut_text_names_the_way_to_the_rest() {
@@ -5960,6 +6061,10 @@ fn every_command_family_is_highlighted_as_it_is_typed() {
         "/reindex",
         "/compact",
         "/file attach x.txt",
+        "/file view #1",
+        "/file save #1 a.md",
+        "/story",
+        "/story save",
         "/project attach .",
         "/project status",
         "/project test-cmd cargo test",
@@ -6088,6 +6193,7 @@ mod read_only_transcript {
             "/clone",
             "/compact",
             "/file attach x.txt",
+            "/story view",
             "/image attach x.png",
             "/project attach .",
         ] {
@@ -8608,6 +8714,9 @@ mod branch_commands {
         c.s.push_error("engine is busy");
         c.s.set_branches(at_end());
         assert_eq!(said(&c), 1, "the note still stands under the error");
+        c.s.show_file(chapter());
+        c.s.set_branches(at_end());
+        assert_eq!(said(&c), 1, "and above a text opened for reading");
 
         // The line continued past it: the place has a bubble and a mark now,
         // and the note above the bubble is left as it was said.

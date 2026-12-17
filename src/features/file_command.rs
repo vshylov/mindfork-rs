@@ -107,6 +107,9 @@ pub enum FileProgress {
         path: String,
         detail: Option<String>,
     },
+    /// The chat's stories, numbered as `/story view` and `/story save` take them
+    /// (docs/research/file-view-and-story-text.md §3.3).
+    Stories(Vec<StoryLine>),
     /// Building the semantic index over a by-reference file is under way
     /// (a banner with a spinner; `done`/`total` are chunks).
     Indexing {
@@ -126,6 +129,14 @@ pub enum FileProgress {
     IndexSkipped { name: String, reason: String },
     /// The command failed (no such file, undecodable content, no active chat…).
     Failed(String),
+}
+
+/// One story of `/story`'s list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoryLine {
+    pub name: String,
+    /// Which of its chapters there are, and what it waits for.
+    pub state: String,
 }
 
 /// The file a folder stood in for ([`FileProgress::OpenedFolder`]), and who put it there.
@@ -211,7 +222,7 @@ pub fn parse(input: &str, loc: &Locale) -> Option<Result<FileCommand, String>> {
             None => Err(missing_target(loc)),
         })
     } else if sub.eq_ignore_ascii_case("save") {
-        let line = tail(input, 2);
+        let line = crate::features::slash::tail(input, 2);
         Some(match argument(&rest) {
             Some(_) => Ok(FileCommand::Save { line: line.into() }),
             None => Err(missing_target(loc)),
@@ -229,14 +240,6 @@ fn missing_target(loc: &Locale) -> String {
         "ui.file.err.missing_target",
         &[("usage", loc.t("ui.file.usage"))],
     )
-}
-
-/// What follows the first `words` words of `input`, with the spacing it was typed with.
-fn tail(input: &str, words: usize) -> &str {
-    (0..words).fold(input.trim(), |rest, _| {
-        rest.split_once(char::is_whitespace)
-            .map_or("", |(_, rest)| rest.trim_start())
-    })
 }
 
 /// Joins the tokens after the subcommand into one argument: a path or name may

@@ -17,6 +17,7 @@
 //! - [`run`] — a story's run as the app starts it; [`board`] — the runs out;
 //!   [`conversation`] — what the chat tools do to a story's files;
 //!   [`answer`] — the person's reply read.
+//! - [`whole`] — a chat's story as one text, for `/story view` and `/story save`.
 //! - [`eval`] — M3's hidden runner, B0 alone now: the frozen premises, the
 //!   batch; [`judge`] — its blind judging.
 
@@ -34,6 +35,7 @@ pub mod run;
 pub mod schema;
 pub mod single;
 pub mod single_story;
+pub mod whole;
 
 #[cfg(test)]
 pub(crate) mod live_route;

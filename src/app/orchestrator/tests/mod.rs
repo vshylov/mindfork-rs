@@ -808,6 +808,8 @@ mod speak_replies_live;
 mod story;
 mod story_conversation;
 mod story_live;
+mod story_text;
+mod story_text_live;
 mod subagent;
 mod tasks;
 mod time_rows_live;
