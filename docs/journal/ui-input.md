@@ -3175,4 +3175,5 @@ two (a path after a name that a longer one begins with; a late answer about anot
 **By running the binary** (`mindfork demo` in the console probe's hidden console, 110×32
 and 60×9, three real files attached): the list, the two presses, a name in quotes, a
 number's row, the messages, an empty knowledge base. **No live run**: the engine, the
-memory and the tools are not touched. The owner's look in a real console is still to come.
+memory and the tools are not touched. The owner's look, in a run of their own: works as it
+should.
