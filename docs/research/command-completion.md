@@ -564,7 +564,7 @@ Terminal are. To look at there: the list covers rows of the feed that may hold w
 glyphs, and uncovers them as it narrows — the case that leaves half a glyph behind
 (docs/lessons.md §5). **Stage 1 looked at by the owner** (2026-12-17, a real Windows
 console): works, the wide glyphs under the list included. **Stage 2 looked at by the
-owner** the same day: works as it should.
+owner** the same day: works as it should. **Stage 3** the day after: works.
 
 **Documents**: spec §11.5 (the box), §11.7 (the keys), architecture §10, the manual, the
 README's keys, the help's *Shortcuts* tab for the six keys, CHANGELOG, the journal entry.
