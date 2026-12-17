@@ -1431,7 +1431,8 @@ misses rather than landing on a newcomer. The one list is one list in time as we
 across its readers.
 
 - **Commands** (input box, like `/rag`/`/tts`): `/file attach <path>`,
-  `/file remove <name|#N>`, `/file list`, `/file open <name|#N>`, `/file folder`.
+  `/file remove <name|#N>`, `/file list`, `/file view <name|#N>`,
+  `/file save <name|#N> [path]`, `/file open <name|#N>`, `/file folder`.
   As with RAG, the removal subcommand is
   only `remove` — never `delete` (it takes nothing off disk). A name several
   attachments share — two `notes.md` from two folders — **removes nothing**: the
@@ -1446,6 +1447,32 @@ across its readers.
   refused with the numbers there are (`#1–#3`), and a chat with no files with
   `/file attach`. The listing's numbers are positions, so a removal renumbers what
   follows it, and `/file list` is where a number is read again.
+- **Reading one in the feed** — `/file view`
+  ([docs/research/file-view-and-story-text.md](docs/research/file-view-and-story-text.md)
+  §3.1). What is text can be viewed: an attachment's snapshot, the text the model reads,
+  and a stored file that decodes as text, in its own encoding. A picture or a binary is
+  refused with `/file open` and `/file save` named. The text is a block of the feed with
+  a header — its name and size — drawn by its name's extension: markdown rendered, a
+  language the highlighter knows highlighted, the rest plain; the text of a document that
+  kept its original is always plain. It is the **screen's**: not stored, not sent, not
+  numbered, not in a copy of the conversation. The view stands on the block's first row;
+  while a reply is being written the block goes above it, since under it the reply would
+  be split in two; viewing the same file again moves its block. It lasts until the chat
+  is opened again or left, and **survives a refresh** — what arrives in the open chat by
+  itself ([§11.3](#113-the-message-feed)) puts the block back under the message it stood
+  under, the reader on the same row. 400 KB or 10,000 lines of a text are shown; the rest
+  is named with the command that writes it out.
+- **Writing one to disk** — `/file save` (§3.2 there). The chat's own copy where it keeps
+  one, byte for byte and with the mark of a download where the copy has it; else the text
+  snapshot, in UTF-8; a message's picture as the chat holds it. With no path the file goes
+  under its own name into the folder the application was started in, as `/export` does,
+  and into a folder that is named. **An existing file is never overwritten** (the file is
+  created, not opened), and the note gives the absolute path. Both the name and the path
+  may hold spaces, so the line is split against the chat's list: what is in quotes, else
+  `#N`, else the longest run of leading words that names a file — the rest is the path.
+- **An answer is seen from inside a long text.** A refusal and a list (`/file`, `/story`)
+  take the feed to its end, where they are written. A save leaves the reader where they
+  are and is said on the status bar for a few seconds, its note waiting at the feed's end.
 - **Opening one in the system** (fork F9 of
   [docs/history/sandbox-file-exchange.md](docs/history/sandbox-file-exchange.md)): `/file open <name|#N>`
   hands a file to the desktop's handler — a stored file and an attached document's kept
@@ -1456,7 +1483,8 @@ across its readers.
   and a `run.bat`, a `.lnk` or a scripted `.html`/`.svg` would run under its handler —
   those open the folder they sit in instead, with the reason in the note. A source that
   is not a file on this machine (a pasted image, a fetched page's URL, a copy since
-  moved) opens nothing and is named; the path is printed either way, so a launch the
+  moved, a chapter of a story) opens nothing and is named, with `/file view` and
+  `/file save` as the way to it; the path is printed either way, so a launch the
   desktop refuses is one copy-paste from working. The launch is the app's own call —
   `ShellExecuteW`, `xdg-open`, `open` — with one argument and no shell line. On Windows a
   file a call wrote carries the mark of a download (the `Zone.Identifier` stream, zone 3),
@@ -2922,6 +2950,24 @@ they like, or asks for changes.
   nothing usable. The record's transcript holds the brief and the landing; the
   story's state is its database, and the record is never auto-titled — it is named
   after its story.
+- **The story as one text** — the person's commands, whatever `tools.story` says
+  ([docs/research/file-view-and-story-text.md](docs/research/file-view-and-story-text.md)
+  §3.3–§3.4). `/story` numbers the chat's stories with the chapters there are, how many
+  the arc plans and the one that waits for an answer; `/story view [name|#N]` shows one
+  whole in the feed and `/story save [name|#N] [path]` writes it to one `.md`, by the
+  rules of `/file view` and `/file save` ([§9.7](#97-chat-file-attachments-file-attach)).
+  A chat with one story needs no name; with several, a line that names none is answered
+  with the list. The text is the title as a heading and the chapters in order, word for
+  word, each under its own heading or its number. The title is the one the chat's
+  `story_create` call carried — the story keeps only the id made of it — and without one
+  the id stands for it. The chapters are the **attachments'** (`story://<chat>/<story>/
+  chapter/<n>`), and the story's database, read read-only beside a run, fills in those no
+  longer attached: the accepted version, or the one the last checkpoint asked about, never
+  a draft the person was not shown. A clone of the chat has the attachments alone.
+- **The assistant names the commands.** `story_status`'s description, and the results that
+  say a story is finished, tell the model that `/story view` and `/story save` are the
+  person's and that the chapters are not to be retyped; a chapter's notification names
+  `/file view` with the chapter's file.
 - **A quit** lands the run at once from its mirror, cancelled, with a line naming
   the call it was in. Nothing restarts by itself: the next run resumes from the
   first step no run finished (the Fabula spec §9).
@@ -4159,7 +4205,7 @@ this?"*; this screen answers *"where exactly, and take me there."*
   quiet status-bar chip says *transcript*. **Sending refuses with a note** that
   names the parent and the way a transcript goes away (and leaves the line in
   the box); so do `Ctrl+R`/`/regen`, `Ctrl+E`/`/takeback`, `Ctrl+U`/`/impersonate`,
-  `/compact`, `/file`, `/image`, `/project` and `/clone`. What works is what
+  `/compact`, `/file`, `/story`, `/image`, `/project` and `/clone`. What works is what
   makes sense in a transcript: `/copy` and `F5`, `/rename`, `/export`, `/search`,
   `/find`, `/links` and `Ctrl+L`, `/tts`, `/chats` and `Esc`, `Ctrl+T`/`Ctrl+O`
   (the collapse state is the **parent's** — the transcript is part of it),

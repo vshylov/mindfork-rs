@@ -13,7 +13,7 @@ what was rejected — the reasoning behind the code, not its current shape. For 
 shape read the reference documents named above; for the traps that recur across areas read
 [lessons.md](../lessons.md).
 
-## Entries (27)
+## Entries (28)
 
 - Post-M9: Fabula — PR 1, the story database (done)
 - Post-M9: Fabula — PR 2, the model port and replay; Gate G0 GO (done)
@@ -42,6 +42,7 @@ shape read the reference documents named above; for the traps that recur across 
 - Post-M9: Fabula — PR 15, the story tools on B0 (done)
 - Post-M9: Fabula — PR 16, F removed (done)
 - Post-M9: Fabula — the story settings in the user's words (done)
+- Post-M9: a story as one text — `/story view`, `/story save` (done)
 
 ### Post-M9: Fabula — PR 1, the story database (done)
 
@@ -2423,3 +2424,53 @@ and live smokes (2026-11-08). The commit before it, PR 15's head, is tagged `fab
 - **Checked here.** No test or fixture pins these strings; the locale files are loaded by
   `include_str!`, so `cargo test` is the gate: 4717 passed, 307 ignored, as before this change. A wording change with no code
   behind it: no live run.
+
+### Post-M9: a story as one text — `/story view`, `/story save` (done)
+
+2026-12-17. The owner's first real story (three chapters, 31 thousand characters, on
+`gemini-4-hydrogen`) was finished and stayed in chapters: nowhere was it one text. The
+owner's question was a tool that joins files, or, *if the chapters are marked as the
+story's*, commands over the story. They are marked: a chapter's source is
+`story://<chat>/<story>/chapter/<n>`. So commands (F1 (a)): no turn of the model, no tokens,
+the chapters word for word, and stories already written are covered. Design:
+[docs/research/file-view-and-story-text.md](../research/file-view-and-story-text.md).
+
+**What was done.** `/story` lists the chat's stories; `/story view` and `/story save` are
+`/file view` and `/file save` over the whole text ([ui-feed.md](ui-feed.md), *a chat's file
+read in the feed, and saved to disk*). `features/story/whole.rs` gathers,
+`app/orchestrator/story_text.rs` answers.
+
+**Decisions.**
+
+- **Two sources, each with a gap.** An attachment is gone once the person takes the chapter
+  out to save context; the database is kept under the chat the story was written in, so a
+  clone has none. The attachments come first and the database fills in the rest.
+- **Never a draft.** `export.rs` takes a chapter's latest version while it is being
+  written; here it is the accepted one, or the one the last checkpoint asked about
+  (`story_text_of`, read-only beside a run).
+- **The title is read from the `story_create` call.** The story keeps only the id made of
+  it (`prostoy-turist`, in Cyrillic), and no schema step was worth a heading.
+- **`tools.story` does not gate them**: they read what exists.
+- **An "attached" note cannot tell how to read a chapter.** It is wiped in the same landing
+  by the refresh that shows the notification. The notification stays, so `/file view` with
+  the chapter's name is said there, to the person and the model at once.
+
+**Live: GO** (`a_finished_story_is_handed_over_e2e_live`, 2026-12-17, the native Gemini
+client, English and Russian): the last chapter accepted with "how do I get the whole story
+as one file?", and the same asked later in a fresh chat. The reply must name `/story save`
+and hold no sentence of the chapters.
+
+| | accepted and asked | asked later |
+| --- | --- | --- |
+| results name the commands, `gemini-4-hydrogen` | 4 of 4 | 4 of 4 |
+| results name the commands, `gemma-4-31b-it` | 4 of 4 | **0 of 4**: no call, the chapters retyped |
+| and `story_status`'s description, `gemma-4-31b-it` | 8 of 8 | 8 of 8 |
+| and `story_status`'s description, `gemini-4-hydrogen` | 8 of 8 | 8 of 8 |
+
+A result reaches a model that calls; what a model that does not call must know goes into
+the description.
+
+**The owner's story**, on a copy of the chat: *Prostoy turist* — three chapters, 55 KB, the
+title and the headings in place; with chapter 2 taken out of the chat the text is the same.
+The three attachments equal the accepted versions byte for byte. 5306 tests green, 336
+ignored.

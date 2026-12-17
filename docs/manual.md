@@ -542,6 +542,14 @@ them, and every command that takes a file accepts a bare number (`#3`, or just
 `3`). `/file remove` detaches, `/file open` hands a document to the desktop's
 handler, and `/file folder` opens the chat's own folder.
 
+`/file view 3` shows a file's text in the feed, from its first line: markdown as
+a reply looks, code in colour, the rest as it is. The block is only for reading —
+the assistant does not see it again, `F5` does not copy it, and it is gone when
+you open the chat again. `/file save 3 D:\books` writes the file to disk: to the
+path you give, into a folder under its own name, or, with no path, into the
+folder the app was started in. It never overwrites a file. A file longer than
+400 KB is shown up to there.
+
 Files the assistant writes — a chart, a CSV, a report from `python_exec` — land
 in that same folder and appear in `/file list` beside the ones you attached.
 
@@ -723,6 +731,14 @@ calls and can take an hour or more.
    in front of the writer, and lands again for you to accept or send back. The
    next chapter is written with the chapters you accepted before it in front of
    the writer, word for word, and with your wishes for it.
+
+6. **Read it and take it with you.** `/file view` shows a chapter in the feed.
+   `/story view` shows the whole story, its title and every chapter in order, and
+   `/story save` writes it to one `.md` — `/story save D:\books` into that folder,
+   `/story save tale.md` under that name. Neither waits for the story to be
+   finished, and neither needs the chapters to be still attached: take them out
+   with `/file remove` to save context, and the story keeps them. With several
+   stories in a chat, `/story` numbers them and `/story save 2` takes the second.
 
 A chapter is bounded by **Story: run time limit** (6 hours) and **Story: chapter
 budget (tokens)** (6,000,000), with an optional **Story: chapter budget ($)** where
@@ -1071,6 +1087,8 @@ Typed straight into the input box.
 |---|---|
 | `/file attach <path>` · `/file remove <name\|#N>` · `/file list` | attach a text file to this chat / detach it / list attachments |
 | `/file open <name\|#N>` · `/file folder` | open one of this chat's files in the system (document types only — anything else opens its folder) / open the chat's files folder |
+| `/file view <name\|#N>` · `/file save <name\|#N> [path]` | show a file's text in the feed, until the chat is opened again / write one of this chat's files to disk, never over an existing one |
+| `/story` · `/story view [name\|#N]` · `/story save [name\|#N] [path]` | this chat's stories / a whole story in the feed / a whole story in one `.md` ([Stories](#stories-experimental)) |
 | `/image attach <path\|url>` · `/image remove <name\|#N>` · `/image list` | stage an image for your next message / unstage one / list what is staged |
 | `/image paste [name]` | stage the image on the clipboard — a screenshot needs no file — under your name for it, or the picture files copied there |
 | `/image generate [16:9] <description>` | draw a picture with the image-generation provider, keep it in the chat's files and stage it for your next message ([Drawing pictures](#drawing-pictures)) |

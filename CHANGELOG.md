@@ -14,6 +14,26 @@ split by subsystem.
 
 ## [Unreleased]
 
+### Added
+
+- **A file of the chat is read in the feed, and saved to disk.** `/file view <name|#N>`
+  shows its text from the first line — markdown rendered, code highlighted — as a block
+  that is not part of the conversation and goes when the chat is opened again.
+  `/file save <name|#N> [path]` writes any of the chat's files out, a chapter of a story
+  included; with no path it goes into the folder the app was started in. A file that is
+  already there is never overwritten.
+- **A story as one text.** `/story` lists the stories written in the chat, `/story view`
+  shows one whole in the feed, `/story save [path]` writes it to one `.md` under its
+  title, every chapter word for word. It works for stories already written, for one that
+  is not finished yet, and after its chapters were taken out of the chat. The assistant
+  knows the commands and names them when you ask for the whole story.
+
+### Fixed
+
+- **The answer to `/file list`, and a `/file` command's refusal, are seen wherever the
+  feed stands.** They were written at the feed's end, out of sight of someone who had
+  scrolled up to read.
+
 ## [0.31.0] — 2026-12-15
 
 **A message is corrected where it stands.** `/edit N` opens a message's text in the

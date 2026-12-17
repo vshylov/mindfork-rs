@@ -1641,7 +1641,13 @@ appends below the view. A test that reads the feed's items proves a note was
 written, not that it was seen. Before an answer goes to the feed, ask where the feed
 stands when the key is pressed; where it may stand anywhere, the answer belongs to a
 surface the scroll cannot move — the status bar's chip.
-— *`/edit N` — a message edited in place*.
+**Recorded twice, two days apart.** `/story view` stands the feed on the first row of a
+400-row text, and the `/story save` typed next wrote its note below all of it: the unit
+tests read the note in the feed's items, and the first look at the real story showed a
+screen on which nothing had changed. The same had been true of `/file list` for anyone who
+had scrolled up, for as long as the command existed. An answer the person must act on takes
+the feed to itself (`ChatScreen::push_answer`); one that only confirms is said on the bar.
+— *`/edit N` — a message edited in place*, *a chat's file read in the feed, and saved*.
 
 **A flag that means two things is right until a second thing arrives, and then every
 hint derived from it lies.** The chat screen's `generating` meant *this feed is

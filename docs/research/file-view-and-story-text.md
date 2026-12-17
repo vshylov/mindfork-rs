@@ -3,7 +3,8 @@
 **Status:** design (2026-12-17), written before any code, as AGENTS.md §1 asks.
 **Forks F1, F3 and F4 (§4) decided by the owner the same day, as recommended**: the
 commands over the story, a file drawn by its kind, a path that may be left out. F2 and F5
-follow the recommendation.
+follow the recommendation. **Built** the same day (`feat/file-view-and-story-save`); live
+**GO** on `gemini-4-hydrogen` and Gemma 4 31B. §7 records where the build left the design.
 
 The request is the owner's, after the first real story written with the story tools
 (three chapters, 31 thousand characters, 2026-12-17):
@@ -238,3 +239,18 @@ One branch, two commits, one pull request: the second is small and built on the 
 Tests beside the code. Live run: a chat with a finished story, the assistant asked how to
 get it as one file — the answer names `/story save` and does not retype the chapters. Then
 the real chat's copy, through the built binary.
+
+## 7. Where the build left the design
+
+- **An answer is made to be seen** (not in the design). Drawn over the owner's real story,
+  `/story save` after `/story view` changed nothing on the screen: its note stood under
+  400 rows. A refusal and a list take the feed to themselves; a save keeps the reader's
+  place and is said on the status bar
+  ([docs/journal/ui-feed.md](../journal/ui-feed.md)).
+- **F5 needed the tool's description too.** With the results alone, Gemma 4 31B asked for
+  the whole story in a chat where it was finished earlier made no call and retyped the
+  chapters, 4 of 4. Two sentences in `story_status`'s description made it 0 of 8
+  ([docs/journal/stories.md](../journal/stories.md)).
+- **A chapter's notification names `/file view`.** The note *attached* is wiped by the
+  refresh that shows the notification, so the notification is where the way to read a
+  chapter is said.

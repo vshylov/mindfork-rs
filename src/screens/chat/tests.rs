@@ -958,6 +958,9 @@ fn a_viewed_file_survives_a_refresh_and_leaves_with_the_chat() {
     let id = gen_id();
     let mut messages = replies("реплика");
     open_at(&mut s, id, &messages, FeedLanding::Tail);
+    // The refresh drops this note, and every row under it moves up: the reader's row is
+    // found by the block it is in, not by its number.
+    s.push_note("заметка");
     s.show_file(chapter());
     let mut second = chapter();
     second.key = "story://c/s/chapter/2".into();

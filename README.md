@@ -152,7 +152,8 @@ a checkout with a recent stable Rust. On a rented GPU box or in a container, the
   background, reads it as its editor would and writes it again, and the chapter
   lands in the chat for you to accept or send back with your notes. Every
   approval is your own words, read from your messages — never the assistant's
-  summary of them. Off by default.
+  summary of them. `/story save` writes the finished story to one file. Off by
+  default.
 - **Your code project, contained.** Attach a directory and the assistant can
   list, read, search and change files inside it — never above it. `F4` shows
   every change as a diff, with one key to put a file back; build/run/test are

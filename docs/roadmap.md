@@ -780,6 +780,10 @@ An index, newest first — one line per track, with the release that shipped it
 and where its story is told. What a track left open is a bullet above, under
 its area.
 
+- **A chat's file read in the feed and saved to disk, and a story as one text** —
+  unreleased (2026-12-17): `/file view`, `/file save`, `/story view`, `/story save`, the
+  forks the owner's. Left out: other formats than markdown (`.docx`, `.epub`), and a path
+  with `~`. [file-view-and-story-text.md](research/file-view-and-story-text.md).
 - **Editing a message in place (`/edit N`)** — unreleased (2026-12-15), one stage.
   The owner's idea of 2026-11-18: a message's text, the person's or a reply's, is
   corrected where it stands, nothing under it removed and no branch made. The input

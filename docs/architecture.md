@@ -294,6 +294,12 @@ src/
 │  │  │                     read/extract → mode by budget → the chat; background
 │  │  │                     indexing of a by-reference file into the chat-scoped
 │  │  │                     semantic index (best-effort, spec §9.7)
+│  │  ├─ files_out.rs       a chat's file on its way to the person (`/file view`,
+│  │  │                     `/file save`, spec §9.7): the handle resolved and the save
+│  │  │                     planned (`WriteOut`) on the loop, the disk touched off it, the
+│  │  │                     outcome back through `/file open`'s channel
+│  │  ├─ story_text.rs      `/story`: the chat's stories gathered (`Shelf` — attachments on
+│  │  │                     the loop, databases off it), one picked, shown or written out
 │  │  ├─ images.rs          images staged for the next message (`/image attach`):
 │  │  │                     capability probe + background decode/downscale → staging
 │  │  │                     (session-only, per chat), consumed by the send (spec §9.10).
@@ -730,7 +736,9 @@ src/
 │  │                        under the chapter's budget, P2, a person's change as one turn over the
 │  │                        version and their notes; author_prompts.rs — the canon as the writer
 │  │                        reads it, never a planted token, and the rules of the prose; export.rs
-│  │                        — the story as markdown; board.rs — the story runs out: a story claimed
+│  │                        — the story as markdown, for the hidden runner; whole.rs — a chat's
+│  │                        story as one text for `/story`: the attached chapters, the database
+│  │                        filling the gaps, the title from the `story_create` call; board.rs — the story runs out: a story claimed
 │  │                        by one run at a time, the call each is in, what `story_status` and a
 │  │                        quit read; run.rs — a run as the app starts it (PR 8): the story opened
 │  │                        from its chat's directory, the writer on the chat's model, the window
@@ -807,7 +815,11 @@ src/
 │  │                        built, their progress (attachment_search waits on it),
 │  │                        and the outcome note held until the file lands
 │  │                        (docs/research/attachment-birth-turn.md §5)
-│  ├─ file_command.rs       /file attach|remove|list|open|folder parser + FileProgress
+│  ├─ file_view.rs          a text for the feed to show (`FileView`: its kind by its
+│  │                        name, the cap, what a terminal would act on left out) and
+│  │                        `split_save`, where a name ends and a path begins
+│  ├─ story_command.rs      /story [list|view|save] parser
+│  ├─ file_command.rs       /file attach|remove|list|view|save|open|folder parser + FileProgress
 │  │                        (chat attachments and stored files, spec §9.7,
 │  │                        docs/file-attachments.md; opening goes through
 │  │                        shared/os_open.rs)
@@ -1682,6 +1694,14 @@ rounded down (docs/research/cached-tokens.md §4.4).
   `ChatScreen::activate_chat` reads the place **before** it replaces the feed
   when the chat is the one already open, which is what lets a reveal put the
   view back where it was.
+- **A text opened for reading is a feed item with an id of its own**
+  (`FeedRole::File`, `FeedMessage::viewed`; docs/research/file-view-and-story-text.md
+  §3.1). No message stands behind it, so `from_messages` cannot bring it back: a refresh
+  takes the viewed items out with the message each stands under (`viewed_files`) and puts
+  them back (`put_back`), and the item's own id is what `place`/`restore_place` find the
+  reader's row by. `show_file` inserts above a streaming bubble and lands on the block's
+  first row. An answer to a typed command goes through `push_answer`, which takes the
+  feed to it: under a chapter open for reading a plain note is hundreds of rows below.
 - **A rebuild is not an arrival.** `activate` was the only way to show the open
   chat's new rows, so a delivery — a background run's result, a follow-up, rows
   from the messenger, a silent reply taken out — got everything an opening gets:

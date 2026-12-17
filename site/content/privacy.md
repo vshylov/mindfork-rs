@@ -2,11 +2,11 @@
 # Generated from PRIVACY.md by tools/site_legal_pages.py - do not edit.
 title = "Privacy policy"
 description = "What mindfork keeps on your machine, what leaves it and only on which setting of yours, and what reaches its author — which is nothing."
-updated = "2026-11-30"
+updated = "2026-12-17"
 template = "doc.html"
 +++
 
-Effective **2026-11-30**. It covers three things that are easy to confuse: the
+Effective **2026-12-17**. It covers three things that are easy to confuse: the
 **mindfork application**, the website **mindfork.io**, and the project's
 presence on **GitHub**. They have very different answers, so they are kept
 apart below.
@@ -670,6 +670,8 @@ storage but not of everything it can do at your request:
   not the code;
 - `/export` writes a conversation to the path you give, or to a generated file
   name in the current directory;
+- `/file save` writes one of a chat's files, and `/story save` a story as one
+  text, to the path you give, or under its own name in the current directory;
 - the file tools and the code-workspace tools write where the model asks, inside
   `fs_root` or the attached project directory — never into the app's own folders
   or a project's `.git/`;
