@@ -130,8 +130,9 @@ pub fn store_as(
 /// raced keeps its file, and `sync_all` before the caller lists it — a listing must not
 /// name bytes a crash could lose. A half-written file is removed rather than left behind.
 /// `AlreadyExists` is passed back untouched: what an occupied name means is the caller's to
-/// say, and the two callers here say different things.
-fn write_new(path: &Path, content: &[u8]) -> io::Result<()> {
+/// say, and its callers say different things — storing moves to the next version, and
+/// `/file save` refuses (docs/research/file-view-and-story-text.md §3.2).
+pub fn write_new(path: &Path, content: &[u8]) -> io::Result<()> {
     let mut file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)

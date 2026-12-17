@@ -308,6 +308,8 @@ pub const HELP_COMMANDS: &[(&str, &str)] = &[
     ("ui.help.k.file_attach", "ui.help.file_attach"),
     ("ui.help.k.file_remove", "ui.help.file_remove"),
     ("/file list", "ui.help.file_list"),
+    ("ui.help.k.file_view", "ui.help.file_view"),
+    ("ui.help.k.file_save", "ui.help.file_save"),
     ("ui.help.k.file_open", "ui.help.file_open"),
     ("/file folder", "ui.help.file_folder"),
     // Images sit right after the files: the same verbs and the same `#N`
@@ -1633,13 +1635,18 @@ mod tests {
     }
 
     fn commands_tab_text() -> String {
+        // Less than a page a step, so that no row falls between two frames.
+        const STEP: usize = 20;
+        let mut help = HelpState::open(HelpTab::Commands);
         let mut out = String::new();
-        for scroll in [0usize, usize::MAX] {
-            let mut help = HelpState::open(HelpTab::Commands);
-            help.scroll = scroll;
+        for page in 0..20 {
+            help.scroll = page * STEP;
             out.push_str(&dialog_text(&mut help, ru(), 90, 50));
+            if help.scroll < page * STEP {
+                return out; // the render stopped at the last page
+            }
         }
-        out
+        panic!("the commands tab did not end in 20 steps");
     }
 
     /// The opener contract behind the group breaks: every opener names exactly
@@ -2016,7 +2023,7 @@ mod tests {
                 .position(|(k, _)| *k == label)
                 .unwrap_or_else(|| panic!("{label} is missing from HELP_COMMANDS"))
         };
-        // The `/file` block is attach · remove · list · open · folder (fork F9).
+        // The `/file` block is attach · remove · list · view · save · open · folder.
         let files = at("/file folder");
         assert_eq!(at("ui.help.k.image_attach"), files + 1);
         assert_eq!(at("ui.help.k.image_remove"), files + 2);
@@ -2555,13 +2562,6 @@ mod tests {
     /// all six tabs.
     #[test]
     fn help_tabs_render_distinct_content() {
-        // The same render, scrolled to the bottom: a tab taller than the
-        // popup would otherwise hide rows at *both* scroll extremes.
-        let scrolled_to_end = |tab: HelpTab| -> String {
-            let mut help = HelpState::open(tab);
-            help.scroll = usize::MAX;
-            dialog_text(&mut help, ru(), 90, 60)
-        };
         let text_for = |tab: HelpTab| -> String {
             let mut help = HelpState::open(tab);
             dialog_text(&mut help, ru(), 90, 60)
@@ -2594,12 +2594,8 @@ mod tests {
             "missing the crate link"
         );
 
-        // "Commands": input-box commands, read at both scroll extremes.
-        let commands = format!(
-            "{}{}",
-            text_for(HelpTab::Commands),
-            scrolled_to_end(HelpTab::Commands)
-        );
+        // "Commands": input-box commands, the whole tab.
+        let commands = commands_tab_text();
         assert!(
             commands.contains("/rag add"),
             "missing the /rag add command"
@@ -2616,7 +2612,7 @@ mod tests {
             "the /file commands must come before /rag: {commands}"
         );
         // Opening a chat's file in the system is reachable from the help too (F9).
-        for label in ["/file open", "/file folder"] {
+        for label in ["/file view", "/file save", "/file open", "/file folder"] {
             assert!(commands.contains(label), "missing the {label} command");
         }
 

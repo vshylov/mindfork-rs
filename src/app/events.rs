@@ -258,6 +258,13 @@ pub enum AppCommand {
     FileOpen { target: String },
     /// Open the active chat's stored-files folder (the `/file folder` command).
     FileFolder,
+    /// Show the text of one of the active chat's files in the feed (the
+    /// `/file view <name|#N>` command, docs/research/file-view-and-story-text.md §3.1).
+    /// The text arrives as `FileProgress::Viewed`.
+    FileView { target: String },
+    /// Write one of the active chat's files to disk (the `/file save <name|#N> [path]`
+    /// command, §3.2): the line after `save`, split against the chat's list.
+    FileSave { line: String },
     /// Attach a code project to the active chat (the `/project attach <dir>`
     /// command). The directory is checked and canonicalized synchronously — it
     /// is a `stat`, not a read — and the result arrives as a `ProjectProgress`
@@ -516,6 +523,8 @@ impl AppCommand {
             | AppCommand::FileList
             | AppCommand::FileOpen { .. }
             | AppCommand::FileFolder
+            | AppCommand::FileView { .. }
+            | AppCommand::FileSave { .. }
             | AppCommand::ImageAttach { .. }
             | AppCommand::ImageRemove { .. }
             | AppCommand::ImageList

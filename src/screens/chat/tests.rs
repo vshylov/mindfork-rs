@@ -844,6 +844,178 @@ fn a_refresh_leaves_a_reader_on_the_rows_they_are_reading() {
     );
 }
 
+/// A chapter as `/file view` sends it: a heading and more lines than a 40x14 frame has.
+fn chapter() -> crate::features::file_view::FileView {
+    let body: Vec<String> = (0..30).map(|i| format!("Абзац-{i} главы.")).collect();
+    crate::features::file_view::FileView::new(
+        "story://c/s/chapter/1".into(),
+        "глава 1.md".into(),
+        "20.0 KB".into(),
+        &format!(
+            "## Жёлтый пуховик\n\n**Дождь** шёл.\n\n{}",
+            body.join("\n\n")
+        ),
+        crate::features::file_view::ViewKind::Markdown,
+        "/file save #1".into(),
+    )
+}
+
+fn viewed(s: &ChatScreen) -> Vec<usize> {
+    let is_file = |(_, m): &(usize, &FeedMessage)| m.role == FeedRole::File;
+    s.feed
+        .iter()
+        .enumerate()
+        .filter(is_file)
+        .map(|(at, _)| at)
+        .collect()
+}
+
+/// `/file view` (docs/research/file-view-and-story-text.md §3.1): the text is read from
+/// its beginning, so the view stands on the block's first row — its header — and not at
+/// the feed's end, where a note would have left it. Markdown is rendered, and the block is
+/// no message: it takes no number.
+#[test]
+fn a_viewed_file_is_read_from_its_first_row() {
+    let mut s = ChatScreen::new();
+    let messages = replies("реплика");
+    open_at(&mut s, gen_id(), &messages, FeedLanding::Tail);
+    screen_rows(&mut s, 40, 14);
+    s.set_file_progress(crate::features::file_command::FileProgress::Viewed(
+        chapter(),
+    ));
+    let rows = screen_rows(&mut s, 40, 14);
+    let header = rows
+        .iter()
+        .position(|r| r.contains("глава 1.md") && r.contains("20.0 KB"));
+    assert_eq!(header, Some(1), "right under the panel's border: {rows:?}");
+    assert!(
+        rows.iter()
+            .any(|r| r.contains("Дождь шёл") && !r.contains('*')),
+        "rendered, not shown as source: {rows:?}"
+    );
+    assert!(rows.iter().any(|r| r.contains("Абзац-0")), "{rows:?}");
+    assert!(!s.feed_view.is_following());
+    assert_eq!(
+        last_number(&s.feed) as usize,
+        messages.len(),
+        "not a message of the conversation"
+    );
+}
+
+/// The same file again is the same block, moved to the feed's end — and a jump's mark
+/// stays on its message when the block leaves from above it.
+#[test]
+fn viewing_a_file_again_moves_its_block() {
+    let mut s = ChatScreen::new();
+    let messages = replies("реплика");
+    let id = gen_id();
+    open_at(&mut s, id, &messages[..4], FeedLanding::Tail);
+    s.show_file(chapter());
+    for m in &messages[4..] {
+        s.echo_user_message(m.text.clone(), Some(m.id));
+    }
+    assert_eq!(viewed(&s), [4]);
+    s.feed_view.focus_message(&s.feed, messages[6].id, None);
+    s.show_file(chapter());
+    assert_eq!(viewed(&s), [messages.len()], "one block, at the end");
+    assert_eq!(
+        s.feed_view.marked(&s.feed),
+        Some(messages[6].id),
+        "the mark followed its message"
+    );
+    // Another file is a block of its own.
+    let mut other = chapter();
+    other.key = "story://c/s/chapter/2".into();
+    s.show_file(other);
+    assert_eq!(viewed(&s), [messages.len(), messages.len() + 1]);
+}
+
+/// While a reply is being written the block goes above it: under the streaming bubble it
+/// would end the feed, and the next chunk would open a second bubble.
+#[test]
+fn a_file_viewed_under_a_reply_does_not_split_it() {
+    let mut s = ChatScreen::new();
+    open_at(&mut s, gen_id(), &replies("реплика"), FeedLanding::Tail);
+    let turn = gen_id();
+    s.begin_generation(turn, None);
+    s.push_chunk(turn, "Начало ");
+    let bubbles = s.feed.len();
+    s.show_file(chapter());
+    s.push_chunk(turn, "и конец.");
+    assert_eq!(s.feed.len(), bubbles + 1, "one block came, no bubble did");
+    assert_eq!(s.feed.last().unwrap().text, "Начало и конец.");
+    assert_eq!(viewed(&s), [bubbles - 1]);
+    let rows = screen_rows(&mut s, 40, 14);
+    assert!(rows[1].contains("глава 1.md"), "{rows:?}");
+}
+
+/// A background run lands in the open chat while its chapter is being read: the feed is
+/// rebuilt from the stored messages, the block is put back under the message it stood
+/// under, and the reader stays on their row. Opening the chat again is what ends it.
+#[test]
+fn a_viewed_file_survives_a_refresh_and_leaves_with_the_chat() {
+    let mut s = ChatScreen::new();
+    let id = gen_id();
+    let mut messages = replies("реплика");
+    open_at(&mut s, id, &messages, FeedLanding::Tail);
+    s.show_file(chapter());
+    let mut second = chapter();
+    second.key = "story://c/s/chapter/2".into();
+    s.show_file(second);
+    s.show_file(chapter());
+    screen_rows(&mut s, 40, 14);
+    s.feed_view.scroll_down(9);
+    let reading = feed_body(&mut s);
+    assert!(
+        reading.iter().any(|r| r.contains("Абзац-5")),
+        "precondition: inside the text: {reading:?}"
+    );
+
+    messages.push(Message::assistant("пришло само"));
+    open_at(&mut s, id, &messages, FeedLanding::Hold);
+    assert_eq!(feed_body(&mut s), reading, "the rows did not move");
+    let at = messages.len() - 1;
+    assert_eq!(viewed(&s), [at, at + 1], "above what arrived");
+    let keys: Vec<&str> = s
+        .feed
+        .iter()
+        .filter_map(|m| m.viewed.as_ref().map(|v| v.key.as_str()))
+        .collect();
+    assert_eq!(
+        keys,
+        ["story://c/s/chapter/2", "story://c/s/chapter/1"],
+        "in the order they stood"
+    );
+
+    open_at(&mut s, id, &messages, FeedLanding::Tail);
+    assert!(viewed(&s).is_empty(), "the chat opened again");
+}
+
+/// A text viewed in a chat with no message yet stands above the first one that comes.
+#[test]
+fn a_file_viewed_in_an_empty_chat_stays_above_the_first_message() {
+    let mut s = ChatScreen::new();
+    let id = gen_id();
+    open_at(&mut s, id, &[], FeedLanding::Tail);
+    s.show_file(chapter());
+    open_at(&mut s, id, &replies("реплика"), FeedLanding::Hold);
+    assert_eq!(viewed(&s), [0]);
+}
+
+/// A text longer than the feed takes ends on the command that writes all of it.
+#[test]
+fn a_cut_text_names_the_way_to_the_rest() {
+    let mut s = ChatScreen::new();
+    open_at(&mut s, gen_id(), &[], FeedLanding::Tail);
+    let mut long = chapter();
+    long.kind = crate::features::file_view::ViewKind::Plain;
+    long.cut = Some("/file save #1".into());
+    s.show_file(long);
+    s.feed_view.scroll_to_bottom();
+    let rows = screen_rows(&mut s, 40, 14).join("\n");
+    assert!(rows.contains("/file save #1"), "{rows}");
+}
+
 /// A feed that follows its tail still does after a refresh, and shows what
 /// arrived.
 #[test]
@@ -3283,6 +3455,18 @@ fn file_command_intercepted_on_enter() {
     assert_eq!(
         s.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
         Some(ChatIntent::FileList)
+    );
+    type_str(&mut s, "/file view 1");
+    assert_eq!(
+        s.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Some(ChatIntent::FileView { target: "1".into() })
+    );
+    type_str(&mut s, "/file save глава 1.md  d:\\мои  книги");
+    assert_eq!(
+        s.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Some(ChatIntent::FileSave {
+            line: "глава 1.md  d:\\мои  книги".into()
+        })
     );
 }
 

@@ -150,6 +150,12 @@ pub fn render_marked(input: &str, width: usize, palette: &Palette, opts: RenderO
     writer.finish()
 }
 
+/// Whether a file with the extension `ext` is drawn in colour: a grammar answers it, and
+/// not the set's own plain-text one, which colours nothing.
+pub fn highlights(ext: &str) -> bool {
+    resolve_syntax(ext).is_some_and(|syntax| syntax.name != "Plain Text")
+}
+
 /// Highlights a code block `code` in language `lang` **with no enclosing
 /// ` ``` `** and no width wrapping — for embedding into feed tool cards (see
 /// [`crate::widgets::message_feed`]). Returns one line per source line,

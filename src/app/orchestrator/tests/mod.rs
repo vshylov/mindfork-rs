@@ -772,6 +772,7 @@ mod confirm;
 mod demo;
 mod dialogue;
 mod files;
+mod files_out;
 mod followups;
 mod followups_live;
 mod gateway_live;

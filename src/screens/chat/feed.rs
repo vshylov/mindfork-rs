@@ -7,6 +7,7 @@ use super::*;
 // (FSD), so the landing comes from `entities`, where both layers can see it —
 // the `LiveTurn` precedent.
 use crate::entities::feed_landing::{FeedLanding, FeedPlace};
+use crate::features::file_view::FileView;
 
 impl ChatScreen {
     /// Marks that the feed content changed (streaming, a new message, a note,
@@ -85,6 +86,13 @@ impl ChatScreen {
         // A jump's mark is a feed index, and a rebuild drops the feed's notes:
         // the message it is on is read here and found again below.
         let marked = refresh.then(|| self.feed_view.marked(&self.feed)).flatten();
+        // A text shown for reading is nobody's stored message either, and the person
+        // may be in the middle of it: a refresh puts it back.
+        let viewed = if refresh {
+            self.viewed_files()
+        } else {
+            Vec::new()
+        };
         // Switching chats resets the generation state: "orphaned" chunks of the
         // previous generation must not land in the new chat's feed.
         self.active_chat = Some(id);
@@ -141,6 +149,7 @@ impl ChatScreen {
             self.feed
                 .insert(0, FeedMessage::system(child.system_message.clone()));
         }
+        self.put_back(viewed);
         // The feed was replaced wholesale — recompute "is there a risk" from scratch (from
         // here on the flag only accumulates based on the last block).
         self.feed_has_risky = self.feed.iter().any(feed_msg_has_risky_glyph);
@@ -286,6 +295,7 @@ impl ChatScreen {
             model: None,
             voice: None,
             edited: false,
+            viewed: None,
         });
         self.mark_feed_changed();
         // User-initiated: you sent it, you want to see it (§4).
@@ -325,6 +335,7 @@ impl ChatScreen {
             model: self.gen_model.clone(),
             voice: None,
             edited: false,
+            viewed: None,
         });
         self.mark_feed_changed();
     }
@@ -348,6 +359,7 @@ impl ChatScreen {
                 model: self.gen_model.clone(),
                 voice: None,
                 edited: false,
+                viewed: None,
             });
         }
         self.mark_feed_changed();
@@ -495,6 +507,7 @@ impl ChatScreen {
             model: self.gen_model.clone(),
             voice: None,
             edited: false,
+            viewed: None,
         });
         self.mark_feed_changed();
         // Arrives on its own (the model chose to write another message) — §4.
@@ -542,6 +555,7 @@ impl ChatScreen {
                 model: self.gen_model.clone(),
                 voice: None,
                 edited: false,
+                viewed: None,
             });
         }
     }
@@ -890,7 +904,9 @@ impl ChatScreen {
             .iter()
             .enumerate()
             .rev()
-            .take_while(|(_, m)| m.role == FeedRole::Note && !m.is_numbered())
+            .take_while(|(_, m)| {
+                matches!(m.role, FeedRole::Note | FeedRole::File) && !m.is_numbered()
+            })
             .find_map(|(at, m)| (m.text == text).then_some(at))
     }
 
@@ -934,6 +950,65 @@ impl ChatScreen {
         self.mark_feed_changed();
         // Arrives on its own (an error, a late list-operation reply) — §4.
         self.feed_view.scroll_to_bottom_if_following();
+    }
+
+    /// Shows a text in the feed for reading (`/file view`, `/story view`;
+    /// docs/research/file-view-and-story-text.md §3.1): a block of its own, the view on
+    /// its first row. Showing the same thing again moves its block.
+    ///
+    /// It goes to the feed's end — or, while a reply is being written, above it: what
+    /// lands under a streaming bubble splits the reply in two
+    /// ([`Self::ensure_streaming_bubble`]).
+    pub fn show_file(&mut self, view: FileView) {
+        // The mark is a feed index, and blocks are about to move.
+        let marked = self.feed_view.marked(&self.feed);
+        self.feed
+            .retain(|m| m.viewed.as_ref().is_none_or(|v| v.key != view.key));
+        let item = FeedMessage::file(view);
+        self.feed_has_risky |= feed_msg_has_risky_glyph(&item);
+        let streaming = self
+            .generating
+            .then(|| self.feed.iter().rposition(|m| m.streaming))
+            .flatten();
+        let at = streaming.unwrap_or(self.feed.len());
+        self.feed.insert(at, item);
+        self.feed_view.remark(&self.feed, marked);
+        self.mark_feed_changed();
+        self.feed_view.show_block(at);
+    }
+
+    /// The texts shown for reading, each with the message it stands under.
+    fn viewed_files(&self) -> Vec<(Option<Uuid>, FeedMessage)> {
+        let mut under = None;
+        let mut viewed = Vec::new();
+        for item in &self.feed {
+            if item.role == FeedRole::File {
+                viewed.push((under, item.clone()));
+            } else if let Some(&id) = item.message_ids.last() {
+                under = Some(id);
+            }
+        }
+        viewed
+    }
+
+    /// Puts them back into a rebuilt feed, each under its message — at the feed's end
+    /// when that message has left it.
+    fn put_back(&mut self, viewed: Vec<(Option<Uuid>, FeedMessage)>) {
+        for (under, item) in viewed {
+            let after = match under {
+                None => 0,
+                Some(id) => self
+                    .feed
+                    .iter()
+                    .position(|m| m.message_ids.contains(&id))
+                    .map_or(self.feed.len(), |at| at + 1),
+            };
+            let shown = self.feed[after..]
+                .iter()
+                .take_while(|m| m.role == FeedRole::File)
+                .count();
+            self.feed.insert(after + shown, item);
+        }
     }
 
     /// The agentic loop is asking whether to run a dangerous tool call

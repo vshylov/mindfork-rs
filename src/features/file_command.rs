@@ -1,5 +1,6 @@
 //! Parses chat file-attachment slash-commands in the input box
 //! (`/file attach <path>`, `/file remove <name|#N>`, `/file list`,
+//! `/file view <name|#N>`, `/file save <name|#N> [path]`,
 //! `/file open <name|#N>`, `/file folder`). Pure,
 //! testable logic: the chat screen calls it on send; a recognized command turns
 //! into an intent, while an unrecognized string goes out as a regular message.
@@ -14,6 +15,7 @@
 //! See docs/file-attachments.md, spec §9.7.
 
 use crate::entities::attachment::{AttachMode, AttachmentInfo};
+use crate::features::file_view::FileView;
 use crate::shared::i18n::Locale;
 
 /// A recognized `/file` command.
@@ -30,6 +32,12 @@ pub enum FileCommand {
     Open { target: String },
     /// Open the chat's stored-files folder in the OS (`/file folder`).
     Folder,
+    /// Show a file's text in the feed (docs/research/file-view-and-story-text.md §3.1).
+    View { target: String },
+    /// Write one of the chat's files to disk (§3.2). The line after `save` as typed: the
+    /// name and the path may both hold spaces, and only the chat's list says where one
+    /// ends ([`split_save`](crate::features::file_view::split_save)).
+    Save { line: String },
 }
 
 /// Outcome of a `/file` command, for the feed note / status.
@@ -87,6 +95,17 @@ pub enum FileProgress {
     OpenedFolder {
         path: String,
         instead_of: Option<OpenedInstead>,
+    },
+    /// A text to show in the feed (`/file view`, `/story view`).
+    Viewed(FileView),
+    /// Something of the chat's was written to disk (`/file save`, `/story save`). `path` is
+    /// absolute: a relative one answers "where?" with the question again.
+    /// `detail` — what the reader should know about what was written, where there is
+    /// something: a story that is not finished.
+    Written {
+        name: String,
+        path: String,
+        detail: Option<String>,
     },
     /// Building the semantic index over a by-reference file is under way
     /// (a banner with a spinner; `done`/`total` are chunks).
@@ -186,12 +205,38 @@ pub fn parse(input: &str, loc: &Locale) -> Option<Result<FileCommand, String>> {
         }
     } else if sub.eq_ignore_ascii_case("folder") {
         Some(Ok(FileCommand::Folder))
+    } else if sub.eq_ignore_ascii_case("view") {
+        Some(match argument(&rest) {
+            Some(target) => Ok(FileCommand::View { target }),
+            None => Err(missing_target(loc)),
+        })
+    } else if sub.eq_ignore_ascii_case("save") {
+        let line = tail(input, 2);
+        Some(match argument(&rest) {
+            Some(_) => Ok(FileCommand::Save { line: line.into() }),
+            None => Err(missing_target(loc)),
+        })
     } else {
         Some(Err(loc.tf(
             "ui.file.err.unknown_subcommand",
             &[("sub", sub), ("usage", loc.t("ui.file.usage"))],
         )))
     }
+}
+
+fn missing_target(loc: &Locale) -> String {
+    loc.tf(
+        "ui.file.err.missing_target",
+        &[("usage", loc.t("ui.file.usage"))],
+    )
+}
+
+/// What follows the first `words` words of `input`, with the spacing it was typed with.
+fn tail(input: &str, words: usize) -> &str {
+    (0..words).fold(input.trim(), |rest, _| {
+        rest.split_once(char::is_whitespace)
+            .map_or("", |(_, rest)| rest.trim_start())
+    })
 }
 
 /// Joins the tokens after the subcommand into one argument: a path or name may
@@ -300,6 +345,27 @@ mod tests {
     }
 
     #[test]
+    fn parses_view_and_save() {
+        assert_eq!(
+            parse("/file view \"my notes.md\"", ru()),
+            Some(Ok(FileCommand::View {
+                target: "my notes.md".into()
+            }))
+        );
+        // The line of a `save` is kept as typed, its quotes and its spacing: where the
+        // name ends is the chat's to say.
+        assert_eq!(
+            parse("  /FILE  Save   #1  \"D:\\my  dir\\a.md\" ", ru()),
+            Some(Ok(FileCommand::Save {
+                line: "#1  \"D:\\my  dir\\a.md\"".into()
+            }))
+        );
+        for empty in ["/file view", "/file save", "/file save \"\""] {
+            assert!(matches!(parse(empty, ru()), Some(Err(_))), "{empty}");
+        }
+    }
+
+    #[test]
     fn delete_is_not_a_command() {
         // `delete` is deliberately unsupported (see the parser's comment).
         assert!(matches!(parse("/file delete a.txt", ru()), Some(Err(_))));
@@ -326,6 +392,8 @@ mod tests {
                 "/file attach",
                 "/file remove",
                 "/file open",
+                "/file view",
+                "/file save",
                 "/file purge x",
             ] {
                 let Some(Err(msg)) = parse(input, loc) else {

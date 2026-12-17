@@ -113,6 +113,17 @@ impl ChatScreen {
                 };
                 self.push_note(&msg);
             }
+            FileProgress::Viewed(view) => self.show_file(view),
+            FileProgress::Written { name, path, detail } => {
+                let mut msg = self
+                    .loc
+                    .tf("ui.file.written", &[("name", &name), ("path", &path)]);
+                if let Some(detail) = detail {
+                    msg.push_str(". ");
+                    msg.push_str(&detail);
+                }
+                self.push_note(&msg);
+            }
             FileProgress::Indexing { name, done, total } => {
                 // Reuses the background-indexing banner slot (see the `rag`
                 // field): both are "a background index is being built", and they

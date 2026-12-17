@@ -506,6 +506,8 @@ impl ChatScreen {
             Ok(FileCommand::List) => Some(ChatIntent::FileList),
             Ok(FileCommand::Open { target }) => Some(ChatIntent::FileOpen { target }),
             Ok(FileCommand::Folder) => Some(ChatIntent::FileFolder),
+            Ok(FileCommand::View { target }) => Some(ChatIntent::FileView { target }),
+            Ok(FileCommand::Save { line }) => Some(ChatIntent::FileSave { line }),
             Err(msg) => {
                 self.push_error(&self.loc.tf("ui.file.failed", &[("err", &msg)]));
                 None

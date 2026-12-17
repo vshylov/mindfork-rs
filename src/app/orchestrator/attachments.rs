@@ -123,7 +123,8 @@ fn store_original(
     })
 }
 
-/// What a launch handed to the desktop's handler came back as (internal channel, §13 U5).
+/// What a launch handed to the desktop's handler came back as (internal channel, §13 U5) —
+/// or a file read or written off the loop ([`super::files_out`]).
 pub(super) struct OpenResult {
     /// The chat the command was issued in. The launch runs off the loop and can outlast a
     /// switch of chats, so the note is addressed rather than sent to whichever feed is open
@@ -708,7 +709,7 @@ impl Orchestrator {
     /// numbered list, reporting the two refusals they share: nothing of that name, and a
     /// name several items carry — which lists each candidate's `#N` and source rather than
     /// guessing which was meant (docs/research/remove-by-shared-name.md).
-    fn resolve_file_handle(
+    pub(super) fn resolve_file_handle(
         &self,
         items: &[crate::features::chat_inputs::ChatInput],
         target: &str,
@@ -778,10 +779,15 @@ impl Orchestrator {
     /// as that chat's file. A **failure** is noted wherever the user is: it answers a
     /// command given a moment ago, it carries the path that makes it actionable, and a
     /// note is not kept with a chat — holding it for the chat it belongs to would lose it,
-    /// not deliver it later.
+    /// not deliver it later. A file **written** to disk is noted wherever the user is too:
+    /// the path is the whole answer, and nothing else on the screen shows it.
     pub(super) fn handle_open_result(&self, res: OpenResult) {
         let addressed = self.active_id == Some(res.chat_id);
-        if addressed || matches!(res.progress, FileProgress::Failed(_)) {
+        let answers = matches!(
+            res.progress,
+            FileProgress::Failed(_) | FileProgress::Written { .. }
+        );
+        if addressed || answers {
             self.emit_file_progress(res.progress);
         }
     }
@@ -873,11 +879,11 @@ impl Orchestrator {
         let _ = self.evt_tx.send(AppEvent::Attachments(items));
     }
 
-    fn emit_file_progress(&self, progress: FileProgress) {
+    pub(super) fn emit_file_progress(&self, progress: FileProgress) {
         let _ = self.evt_tx.send(AppEvent::FileProgress(progress));
     }
 
-    fn fail_file(&self, msg: &str) {
+    pub(super) fn fail_file(&self, msg: &str) {
         self.emit_file_progress(FileProgress::Failed(msg.to_string()));
     }
 }

@@ -288,6 +288,15 @@ pub enum ChatIntent {
     },
     /// Open the chat's stored-files folder in the OS (command `/file folder`).
     FileFolder,
+    /// Show a file's text in the feed (command `/file view <name|#N>`,
+    /// docs/research/file-view-and-story-text.md §3.1).
+    FileView {
+        target: String,
+    },
+    /// Write one of the chat's files to disk (command `/file save <name|#N> [path]`).
+    FileSave {
+        line: String,
+    },
     /// Attach a code project to the chat (command `/project attach <dir>`).
     /// See docs/history/code-workspace.md, spec §9.12.
     ProjectAttach {
