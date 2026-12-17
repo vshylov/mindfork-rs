@@ -3124,4 +3124,5 @@ commands refused during a reply against the code that refuses them; the batch th
 runtime. Ten mutations, each caught. **5349 green, 336 ignored.**
 
 **No live run**: the engine, the memory and the tools are not touched. The owner's look in
-Windows Terminal is still to come.
+a real Windows console, on a chat of their own: works, and a wide glyph under the list (the
+`⚒` of a tool's row) is whole again when the list uncovers it.

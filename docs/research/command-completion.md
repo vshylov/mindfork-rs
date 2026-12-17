@@ -446,7 +446,8 @@ Three stages, each with a branch and a pull request of its own.
 required for stage 1; a pty run of the built binary and the owner's look in Windows
 Terminal are. To look at there: the list covers rows of the feed that may hold wide
 glyphs, and uncovers them as it narrows — the case that leaves half a glyph behind
-(docs/lessons.md §5).
+(docs/lessons.md §5). **Stage 1 looked at by the owner** (2026-12-17, a real Windows
+console): works, the wide glyphs under the list included.
 
 **Documents**: spec §11.5 (the box), §11.7 (the keys), architecture §10, the manual, the
 README's keys, the help's *Shortcuts* tab for the six keys, CHANGELOG, the journal entry.

@@ -166,7 +166,8 @@ a checkout with a recent stable Rust. On a rented GPU box or in a container, the
   or `↑` for your last message), in the input box, nothing under it removed.
 - **A real TUI.** Markdown with tables and LaTeX, Mermaid drawn as text
   graphics, streamed "thoughts" in a foldable block, images in and out, search
-  across every conversation, spellcheck, emoji, mouse, themes — over your
+  across every conversation, commands completed as you type them (`/` lists
+  them), spellcheck, emoji, mouse, themes — over your
   terminal's own background, painted whole with the contrast held for you
   (a theme of your own is a file of one colour or of twenty), or no colours at
   all (`NO_COLOR` is honoured) — and an interface in English or Russian.
