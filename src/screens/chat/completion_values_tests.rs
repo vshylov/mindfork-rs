@@ -154,12 +154,15 @@ fn no_beginning_of_a_name_runs_anything() {
     }
 }
 
-/// `/file save` reads a path after the name: while one is typed there is no list, and the
-/// name alone says that one may follow.
+/// `/file save` reads a path after the name: in a folder with no others in it there is no
+/// list while one is typed, and the name alone says that one may follow.
 #[test]
 fn a_path_after_the_name_is_left_to_the_person() {
     let mut s = with_files(&["report.pdf", "2 parts.md"]);
     retype(&mut s, "/file save report.pdf ");
+    let (row, folder) = s.take_folder_request().expect("the folder of the path");
+    let empty = crate::features::command_paths::Folder::default();
+    s.set_folder(row, folder, std::sync::Arc::new(Ok(empty)));
     assert!(
         matches!(s.offer(), Some(Offer::Argument { whole: true, .. })),
         "{:?}",

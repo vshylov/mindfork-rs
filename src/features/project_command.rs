@@ -103,7 +103,7 @@ pub fn parse(input: &str, loc: &Locale) -> Option<Result<ProjectCommand, String>
     };
     // A path argument is required by `attach` alone; the other two take none, so
     // a missing one is only ever that command's error.
-    let attach = || match crate::features::slash::argument(&rest) {
+    let attach = || match crate::features::slash::path(input, 2) {
         Some(path) => Ok(ProjectCommand::Attach { path }),
         None => Err(loc.tf("ui.project.err.missing_path", &[("usage", usage())])),
     };

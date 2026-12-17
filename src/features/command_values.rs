@@ -25,6 +25,7 @@ use crate::shared::keys;
 use super::chat_inputs::{self, ChatInput};
 use super::command_catalog::Row;
 use super::file_view::split_save;
+use super::rag_command::{self, RagCommand};
 use super::story::whole::Whole;
 
 /// What a command names.
@@ -48,6 +49,8 @@ pub enum Kind {
     },
     /// A source of the knowledge base, or a folder of them.
     Source,
+    /// The format of an export: words alone, with a path beside them or in their place.
+    Format,
 }
 
 /// What a `/file` command does with the file: not each of them takes every file.
@@ -105,6 +108,7 @@ impl Kind {
             "/story view" => Self::Story { saved: false },
             "/story save" => Self::Story { saved: true },
             "/rag remove" => Self::Source,
+            "/export" => Self::Format,
             _ => return None,
         })
     }
@@ -154,11 +158,24 @@ pub struct Choices {
 }
 
 impl Choices {
+    /// Nothing the application has to name, and a path in the place of it.
+    pub fn a_path() -> Self {
+        Self {
+            path: PathBeside::Instead,
+            ..Self::default()
+        }
+    }
+
     fn new(values: impl IntoIterator<Item = Value>) -> Self {
         Self {
             values: values.into_iter().map(Arc::new).collect(),
             ..Self::default()
         }
+    }
+
+    /// Whether one of the things is called `text`, whole.
+    pub fn is_called(&self, text: &str) -> bool {
+        self.values.iter().any(|value| value.is_called(text))
     }
 
     /// The same, for a command that cannot choose among several by itself.
@@ -230,6 +247,18 @@ impl Value {
         }
     }
 
+    /// An entry of a folder: `written` is the path to it, `name` what it is found by.
+    /// `whole` — the name typed to its end is what the command takes.
+    pub fn path(name: &str, label: String, written: String, whole: bool, detail: String) -> Self {
+        Self {
+            written,
+            label,
+            detail,
+            names: vec![Name::new(name, Some(0), whole)],
+            told: false,
+        }
+    }
+
     /// The `number`-th thing of a list, which answers to its name and to its number.
     /// `reaches` — whether the command, given a text, takes this one and no other.
     fn numbered(number: usize, name: &str, detail: String, reaches: impl Fn(&str) -> bool) -> Self {
@@ -285,7 +314,7 @@ impl Value {
 }
 
 /// A name on one row of the screen.
-fn shown(name: &str) -> String {
+pub fn shown(name: &str) -> String {
     name.chars()
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect()
@@ -430,21 +459,27 @@ pub fn sources(infos: &[RagSourceInfo], loc: &Locale) -> Answer {
         path_value(
             &info.source,
             loc.tf("ui.complete.source", &[("chunks", &chunks)]),
+            loc,
         )
     });
     let folders = under.iter().filter(|(_, held)| **held > 1);
     let folders = folders.map(|(folder, held)| {
         let held = held.to_string();
-        path_value(folder, loc.tf("ui.complete.folder", &[("sources", &held)]))
+        path_value(
+            folder,
+            loc.tf("ui.complete.folder", &[("sources", &held)]),
+            loc,
+        )
     });
     vec![(Kind::Source, Choices::new(files.chain(folders)))]
 }
 
 /// A path, found by either separator.
-fn path_value(path: &str, detail: String) -> Value {
-    let mut value = Value::named(path, joined(path) == path, detail);
+fn path_value(path: &str, detail: String, loc: &Locale) -> Value {
+    let said = rag_command::parse(&format!("/rag remove {path}"), loc);
+    let reaches = matches!(said, Some(Ok(RagCommand::Delete { path: read })) if read == path);
+    let mut value = Value::named(path, reaches, detail);
     if path.contains('\\') {
-        let reaches = value.names[0].reaches;
         value
             .names
             .push(Name::new(&path.replace('\\', "/"), Some(0), reaches));
@@ -675,6 +710,15 @@ mod tests {
         assert!(choices.values[0].detail.contains('3'));
         assert!(choices.values[4].detail.contains('2'));
         assert!(choices.values[0].is_called("D:/Docs/a.md"));
+
+        // Typed to its end it is that source, unless the command would read another path.
+        let reaches = |path: &str| {
+            let answer = sources(&[info(path)], locale(Lang::En));
+            of(&answer, Kind::Source).values[0].names[0].reaches
+        };
+        assert!(reaches("d:\\docs\\two  spaces.md"));
+        assert!(!reaches("d:\\docs\\a -r b.md"));
+        assert!(!reaches("/docs/quote'"));
     }
 
     #[test]
@@ -703,7 +747,7 @@ mod tests {
             );
             kinds.push(kind);
         }
-        assert_eq!(kinds.len(), 16, "{kinds:?}");
+        assert_eq!(kinds.len(), 17, "{kinds:?}");
         assert_eq!(Asked::of_line("  /FILE view"), Some(Asked::Files));
         for text in ["", "/files", "/settings", "a /file"] {
             assert_eq!(Asked::of_line(text), None, "{text:?}");

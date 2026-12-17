@@ -1,6 +1,6 @@
 //! Completing a command while it is typed: what the line in the box could become, and
-//! whether it is whole already (docs/research/command-completion.md §3.4–§3.5, §3.11, spec
-//! §11.5). Pure: the chat screen keeps the highlight and the keys
+//! whether it is whole already (docs/research/command-completion.md §3.4–§3.5, §3.11–§3.12,
+//! spec §11.5). Pure: the chat screen keeps the highlight and the keys
 //! (`screens::chat::completion`), the list is drawn by `widgets::command_list`.
 //!
 //! One rule carries it: **`Enter` runs a line that is whole and completes one that is
@@ -14,8 +14,29 @@ use crate::shared::i18n::Locale;
 use crate::shared::keys;
 
 use super::command_catalog::{self as catalog, Reading, Row, Tail};
-use super::command_values::{Choices, Kind, PathBeside, Value, letters};
-use super::file_view::split_save;
+use super::command_paths::{self as paths, Folder, Look, PathUse};
+use super::command_values::{Choices, Kind, Name, PathBeside, Value, letters};
+use super::file_view::split_name;
+use super::rag_command::is_flag;
+
+/// What the application knows of the things a command takes.
+pub trait Knows {
+    /// What the command of `row` may name now; `None` — the application does not know, or
+    /// not yet.
+    fn choices(&self, row: &'static Row) -> Option<Choices>;
+
+    /// What it has read of `folder` for the command of `row`; `None` — it reads none for
+    /// this command now.
+    fn folder(&self, _row: &'static Row, _folder: &str) -> Option<Look> {
+        None
+    }
+}
+
+impl<F: Fn(&'static Row) -> Option<Choices>> Knows for F {
+    fn choices(&self, row: &'static Row) -> Option<Choices> {
+        self(row)
+    }
+}
 
 /// What the list has to say about a line.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,8 +46,13 @@ pub enum Offer {
     /// The command takes an argument only the person knows: its label and description,
     /// until the first letter of it.
     Argument { row: &'static Row, whole: bool },
-    /// The command names one of the things the application has, and there is none.
-    Nothing { row: &'static Row, whole: bool },
+    /// There is nothing to choose from: the command names one of the things the application
+    /// has and it has none, or the folder has nothing for it. `why` — a `ui.*` key.
+    Nothing {
+        row: &'static Row,
+        why: &'static str,
+        whole: bool,
+    },
     /// A word that looks like a command and is none.
     Unknown { word: String },
 }
@@ -136,25 +162,30 @@ fn after_beginning<'a>(text: &'a str, beginning: &str) -> Option<&'a str> {
 /// What `line`, with the cursor at character `cursor`, could become. `None` — it is not a
 /// command line, or the cursor is not in its last word, or nothing is known of what comes
 /// there.
-///
-/// `choices` — what the command of a row may name now; `None` — the application does not
-/// know, or not yet.
-pub fn offer(
-    line: &str,
-    cursor: usize,
-    loc: &Locale,
-    choices: &dyn Fn(&'static Row) -> Option<Choices>,
-) -> Option<Offer> {
+pub fn offer(line: &str, cursor: usize, loc: &Locale, app: &dyn Knows) -> Option<Offer> {
     if !line.trim_start().starts_with('/') {
         return None;
     }
     let runs = || catalog::classify(line, loc) == Reading::Runs;
-    if let Some((row, start)) = names_a_thing(line)
+    if let Some((row, start)) = takes_a_thing(line)
         && cursor >= start
-        && let Some(choices) = choices(row)
     {
-        let typed = line.chars().skip(start).collect();
-        return value(row, typed, start, &choices, runs(), loc);
+        let choices = app.choices(row);
+        let place = place_of_path(line, row, start, choices.as_ref());
+        let look = place.as_ref().and_then(|place| place.look(app));
+        match (choices, place) {
+            (_, Some(place)) if !place.instead => {
+                return (cursor >= place.start)
+                    .then(|| path(place, look, runs()))
+                    .flatten();
+            }
+            (Some(choices), place) => {
+                let typed = line.chars().skip(start).collect();
+                let beside = place.zip(look);
+                return value(row, typed, start, &choices, beside, runs(), loc);
+            }
+            (None, _) => {}
+        }
     }
     let chars: Vec<char> = line.chars().collect();
     let cursor = cursor.min(chars.len());
@@ -178,9 +209,21 @@ pub fn offer(
     }
 }
 
-/// The command of `line` that names one of the application's things, with a space typed
-/// after it, and where what names the thing starts, in characters.
-fn names_a_thing(line: &str) -> Option<(&'static Row, usize)> {
+/// The folder `line` needs read for the path being typed in it, and the command that takes
+/// the path.
+pub fn folder_of(line: &str, app: &dyn Knows) -> Option<(&'static Row, String)> {
+    if !line.trim_start().starts_with('/') {
+        return None;
+    }
+    let (row, start) = takes_a_thing(line)?;
+    let place = place_of_path(line, row, start, app.choices(row).as_ref())?;
+    let (folder, _) = place.split()?;
+    Some((row, folder.to_string()))
+}
+
+/// The command of `line` that names one of the application's things or takes a path, with a
+/// space typed after it, and where what follows it starts, in characters.
+fn takes_a_thing(line: &str) -> Option<(&'static Row, usize)> {
     let mut found = None;
     let mut end = 0;
     while let Some(word) = line[end..].split_whitespace().next() {
@@ -189,7 +232,8 @@ fn names_a_thing(line: &str) -> Option<(&'static Row, usize)> {
         let Some(row) = catalog::find(&line[..end]) else {
             break;
         };
-        if end < line.len() && Kind::of(row).is_some() {
+        let takes = Kind::of(row).is_some() || PathUse::of(row).is_some();
+        if end < line.len() && takes {
             let spaces = line[end..].chars().take_while(|c| c.is_whitespace());
             found = Some((row, line[..end].chars().count() + spaces.count()));
         }
@@ -268,27 +312,21 @@ fn value(
     typed: String,
     start: usize,
     choices: &Choices,
+    beside: Option<(Place, Look)>,
     runs: bool,
     loc: &Locale,
 ) -> Option<Offer> {
-    match past_the_name(&typed, choices) {
-        Some(Past::Path) => return None,
-        Some(Past::Space) => return Some(Offer::Argument { row, whole: runs }),
-        None => {}
-    }
-    let quotes = ['"', '\''];
-    let word = typed.trim().trim_matches(quotes).trim().to_lowercase();
+    let word = typed.trim().trim_matches(QUOTES).trim().to_lowercase();
     let words = catalog::under(row.line);
     if choices.values.is_empty() && words.count() == 0 {
-        return word
-            .is_empty()
-            .then_some(Offer::Nothing { row, whole: runs });
+        return word.is_empty().then_some(Offer::Nothing {
+            row,
+            why: "ui.complete.nothing",
+            whole: runs,
+        });
     }
-    let hits = naming(&word, row, choices, loc);
-    if hits.is_empty() {
-        return None;
-    }
-    let unfinished = if word.is_empty() {
+    let mut hits = naming(&word, row, choices, loc);
+    let mut unfinished = if word.is_empty() {
         choices.needed
     } else {
         // A name two things share is never one of them, and there may be no other to write.
@@ -296,6 +334,24 @@ fn value(
             .iter()
             .any(|h| h.exact || h.written().to_lowercase() == word)
     };
+    if let Some((place, Look::Read(found))) = &beside
+        && let Ok(folder) = found.as_ref()
+        && unfinished
+    {
+        let mut inside = inside(place, folder);
+        // A name and a path, to the command: `drafts of may` where a thing is called `drafts`.
+        inside
+            .hits
+            .retain(|hit| split_name(hit.written(), |t| choices.is_called(t)).is_none());
+        unfinished = !inside.whole;
+        hits.append(&mut inside.hits);
+    }
+    if hits.is_empty() {
+        // In a folder that is named it is a path, and the folder has something to say.
+        return beside
+            .filter(|(place, _)| place.split().is_some_and(|(folder, _)| !folder.is_empty()))
+            .and_then(|(place, look)| path(place, Some(look), runs));
+    }
     Some(Offer::Rows(Rows {
         hits,
         whole: runs && !unfinished,
@@ -305,22 +361,180 @@ fn value(
     }))
 }
 
-/// What stands after a name typed to its end, where a path may.
-enum Past {
-    Space,
-    Path,
+const QUOTES: [char; 2] = ['"', '\''];
+
+/// Where a path stands in the line.
+struct Place {
+    row: &'static Row,
+    used: PathUse,
+    /// Where it starts, in characters of the line; past the quote it opens with.
+    start: usize,
+    /// The path as far as it is typed.
+    typed: String,
+    /// A name may stand here as well: what is typed may be the beginning of either.
+    instead: bool,
 }
 
-fn past_the_name(typed: &str, choices: &Choices) -> Option<Past> {
-    if choices.path == PathBeside::No {
+/// Where the path of the command of `row` is, when it is one that is being typed. `start` —
+/// where what follows the command's words starts; `choices` — what it may name before the
+/// path.
+fn place_of_path(
+    line: &str,
+    row: &'static Row,
+    start: usize,
+    choices: Option<&Choices>,
+) -> Option<Place> {
+    let used = PathUse::of(row)?;
+    let at = line
+        .char_indices()
+        .nth(start)
+        .map_or(line.len(), |(i, _)| i);
+    let typed = &line[at..];
+    let (skipped, instead) = match choices {
+        Some(choices) => match after_the_name(typed, choices) {
+            Some(after) => (after, false),
+            None if choices.path == PathBeside::Instead && !typed.is_empty() => (0, true),
+            None => return None,
+        },
+        // A name comes first, and what there is to name is not known yet.
+        None if Kind::of(row).is_some() => return None,
+        // The flag after a path ends it: what stands there now is no beginning of a name.
+        None if used == PathUse::Document
+            && typed.split_whitespace().last().is_some_and(is_flag) =>
+        {
+            return None;
+        }
+        None => (flags(typed, used), false),
+    };
+    let quote = usize::from(!instead && typed[skipped..].starts_with(QUOTES));
+    let typed = &typed[skipped + quote..];
+    Some(Place {
+        row,
+        used,
+        start: line[..line.len() - typed.len()].chars().count(),
+        typed: typed.to_string(),
+        instead,
+    })
+}
+
+/// Where the path starts after a name typed to its end, in bytes: a space stands between
+/// them.
+fn after_the_name(typed: &str, choices: &Choices) -> Option<usize> {
+    if choices.path == PathBeside::No || choices.values.is_empty() {
         return None;
     }
-    let said = typed.trim_end();
-    let line = split_save(said, |t| choices.values.iter().any(|v| v.is_called(t)))?;
-    if line.path.is_some() {
-        return Some(Past::Path);
+    let (_, rest) = split_name(typed, |t| choices.is_called(t))?;
+    (!rest.is_empty()).then(|| typed.len() - rest.trim_start().len())
+}
+
+/// How much of `typed` the flags before a path take, in bytes.
+fn flags(typed: &str, used: PathUse) -> usize {
+    let mut rest = typed;
+    while used == PathUse::Document
+        && let Some((word, after)) = rest.split_once(char::is_whitespace)
+        && is_flag(word)
+    {
+        rest = after.trim_start();
     }
-    (said.len() < typed.len()).then_some(Past::Space)
+    typed.len() - rest.len()
+}
+
+impl Place {
+    fn split(&self) -> Option<(&str, &str)> {
+        paths::split(self.used, &self.typed)
+    }
+
+    fn look(&self, app: &dyn Knows) -> Option<Look> {
+        let (folder, _) = self.split()?;
+        app.folder(self.row, folder)
+    }
+
+    /// The beginning of a name in the folder, without what the command takes off its end.
+    fn name(&self) -> &str {
+        let name = self.split().map_or("", |(_, name)| name);
+        name.trim().trim_end_matches(QUOTES).trim_end()
+    }
+}
+
+/// A path is being typed, and nothing but a path may stand there (research §3.12).
+fn path(place: Place, look: Option<Look>, runs: bool) -> Option<Offer> {
+    let row = place.row;
+    let Some(look) = look else {
+        let waits = place.typed.is_empty();
+        return waits.then_some(Offer::Argument { row, whole: runs });
+    };
+    let nothing = |why| Offer::Nothing {
+        row,
+        why,
+        whole: runs,
+    };
+    let found = match look {
+        Look::Reading => return Some(nothing("ui.complete.folder_reading")),
+        Look::Read(found) => found,
+    };
+    let folder = match found.as_ref() {
+        Ok(folder) => folder,
+        Err(closed) => return Some(nothing(closed.why())),
+    };
+    let Inside { hits, whole } = inside(&place, folder);
+    if hits.is_empty() {
+        // The folder is the path itself to these two, and having none in it is no lack.
+        let itself = matches!(place.used, PathUse::Project | PathUse::Into);
+        return match place.name() {
+            "" if itself => Some(Offer::Argument { row, whole: runs }),
+            "" => Some(nothing("ui.complete.folder_empty")),
+            _ => None,
+        };
+    }
+    Some(Offer::Rows(Rows {
+        hits,
+        whole: runs && whole,
+        start: place.start,
+        of: Some(row),
+        typed: place.typed,
+    }))
+}
+
+/// What of a folder fits the path being typed.
+struct Inside {
+    hits: Vec<Hit>,
+    /// The path is one the command takes as it stands.
+    whole: bool,
+}
+
+fn inside(place: &Place, folder: &Folder) -> Inside {
+    let name = place.name();
+    let word = name.to_lowercase();
+    let begun = letters(&word);
+    let hidden = folder.hidden.iter().filter(|value| {
+        let begins = |name: &Name| name.letters.starts_with(&begun);
+        !begun.is_empty() && value.names.iter().any(begins)
+    });
+    let items: Vec<Item> = folder
+        .values
+        .iter()
+        .chain(hidden)
+        .cloned()
+        .map(Item::Value)
+        .collect();
+    // A new file may be called anything, and only the beginning of a folder is in its way.
+    let depth = if place.used == PathUse::Into {
+        Depth::Beginnings
+    } else {
+        Depth::Parts
+    };
+    let hits = fitting(&word, &items, depth);
+    let named = |hit: &Hit| {
+        let entry = hit.written().trim_end_matches(std::path::is_separator);
+        let entry = entry.rsplit(std::path::is_separator).next();
+        hit.exact && entry.is_some_and(|entry| paths::is_named(entry, name))
+    };
+    let whole = match name {
+        // The folder itself, with its separator or as the dot that stands for it.
+        "" | "." => place.used.takes_folders(),
+        _ => hits.iter().any(named) || folder.unlisted.iter().any(|n| paths::is_named(n, name)),
+    };
+    Inside { hits, whole }
 }
 
 /// The things `word` fits, and the known words beside them: by their names, then by what

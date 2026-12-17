@@ -19,6 +19,7 @@ use crate::features::chat_inputs::{self, ChatInput};
 use crate::features::file_command::FileProgress;
 use crate::features::file_view::{FileView, ViewKind, split_save};
 use crate::shared::i18n::Locale;
+use crate::shared::paths::typed_path;
 
 /// Where the bytes of something to write are.
 #[derive(Debug, Clone, PartialEq)]
@@ -53,7 +54,7 @@ impl WriteOut {
         let Some(path) = &self.path else {
             return PathBuf::from(&self.file_name);
         };
-        let to = PathBuf::from(path);
+        let to = typed_path(path);
         if path.ends_with(std::path::is_separator) || to.is_dir() {
             to.join(&self.file_name)
         } else {

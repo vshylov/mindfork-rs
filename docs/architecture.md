@@ -301,7 +301,8 @@ src/
 │  │  ├─ story_text.rs      `/story`: the chat's stories gathered (`Shelf` — attachments on
 │  │  │                     the loop, databases off it), one picked, shown or written out
 │  │  ├─ command_values.rs  what the commands of a family may name in the open chat, for the
-│  │  │                     list over the input box (spec §11.5), built off the loop
+│  │  │                     list over the input box (spec §11.5), built off the loop; the
+│  │  │                     folder a path is being typed in, read off it
 │  │  ├─ images.rs          images staged for the next message (`/image attach`):
 │  │  │                     capability probe + background decode/downscale → staging
 │  │  │                     (session-only, per chat), consumed by the send (spec §9.10).
@@ -463,7 +464,7 @@ src/
 │  │  ├─ completion.rs      completing a command while it is typed: the highlight, the
 │  │  │                     six keys, the mouse, two keys read in one batch (spec §11.5)
 │  │  ├─ completion_values.rs what the command being typed may name: the screen's own things,
-│  │  │                     and when the orchestrator is asked for the rest
+│  │  │                     and when the orchestrator is asked for the rest and for a folder
 │  │  ├─ rag.rs             RAG indexing progress banner (RagBanner: before/name/location/after,
 │  │  │                     fitted to the row at render time — location dropped, name elided)
 │  │  └─ render.rs          screen rendering; input_height: the input row grows with its
@@ -4614,7 +4615,7 @@ rows the list will take with the ones it took, since it covers and uncovers wide
 
 **What a command names** is `features/command_values.rs`: a `Kind` per catalogue row that
 names something, and `Choices` — the values, whether one is needed, whether a path may
-stand beside it. `offer` takes them through a closure, so it stays pure. The screen builds
+stand beside it. `offer` takes them through the trait `Knows`, so it stays pure. The screen builds
 the values it has the things for (`screens/chat/completion_values.rs`) when the offer is
 asked for, like the offer itself; the files, the stories and the sources are the
 orchestrator's. The loop of the runtime polls `take_values_request` as it polls the draft,
@@ -4625,6 +4626,19 @@ with one event. **A value is checked against the command's own resolver when it 
 alone, its `#N` otherwise, so the list cannot offer a line the command would refuse or
 read as something else. Nothing of it is stored; the answer goes when the box holds
 another command.
+
+**A path** is `features/command_paths.rs`: a `PathUse` per row that takes one, `split` (the
+folder as typed and the name begun in it) and `read`, which lists a folder for one command —
+each entry put through that command's parser, for the same reason as above. `command_completion`
+finds where the path stands (`place_of_path`: after the command's words, after a name typed to
+its end, or in the place of one) and asks `Knows::folder`, which answers `Reading` until the
+folder is here; `folder_of` is the same question for the loop, which polls
+`take_folder_request` and sends `AppCommand::ReadFolder`. The folder is read on the blocking
+pool, since a network drive may hold a read for a minute (`main` gives the pool two seconds on
+the way out), and `AppEvent::FolderRead` names the command and the folder, so a late one is
+dropped. The loop holds a dirty frame for it up to `FOLDER_WAIT`, polling the keyboard every
+`FOLDER_TICK` meanwhile: the list would close and open between two folders otherwise.
+`split` refuses a path that names a server on Windows, because opening one authenticates to it.
 
 **The mouse on every screen** (research §5.8, spec §11.3). `process_input_batch`
 hands a report to `handle_mouse_event`: the help dialog takes the wheel and nothing

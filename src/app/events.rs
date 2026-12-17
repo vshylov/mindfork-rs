@@ -271,6 +271,13 @@ pub enum AppCommand {
     /// input box (docs/research/command-completion.md §3.11). Asked as the command is
     /// typed; the answer is an `AppEvent::CommandValues`.
     CommandValues(crate::features::command_values::Asked),
+    /// Read the folder a path is being typed in, for the same list (§3.12 there): `command`
+    /// is what takes the path, `folder` the path as far as its last separator. The answer is
+    /// an `AppEvent::FolderRead`.
+    ReadFolder {
+        command: &'static crate::features::command_catalog::Row,
+        folder: String,
+    },
     /// Attach a code project to the active chat (the `/project attach <dir>`
     /// command). The directory is checked and canonicalized synchronously — it
     /// is a `stat`, not a read — and the result arrives as a `ProjectProgress`
@@ -534,6 +541,7 @@ impl AppCommand {
             | AppCommand::Story(_)
             // Asked by the list over the box while a command is typed.
             | AppCommand::CommandValues(_)
+            | AppCommand::ReadFolder { .. }
             | AppCommand::ImageAttach { .. }
             | AppCommand::ImageRemove { .. }
             | AppCommand::ImageList
@@ -688,6 +696,13 @@ pub enum AppEvent {
     CommandValues {
         chat: Uuid,
         answer: crate::features::command_values::Answer,
+    },
+    /// What a folder has for a command — the answer to [`AppCommand::ReadFolder`], dropped
+    /// by the screen when the path being typed is no longer in that folder.
+    FolderRead {
+        command: &'static crate::features::command_catalog::Row,
+        folder: String,
+        found: std::sync::Arc<crate::features::command_paths::Found>,
     },
     /// The open conversation's branches (docs/research/chat-branches.md
     /// §3.7): the marks its bubbles carry and its parked tails. Sent with

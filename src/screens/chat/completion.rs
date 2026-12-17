@@ -36,6 +36,13 @@ pub(super) struct Completion {
     feed_h: u16,
 }
 
+impl Completion {
+    /// Closed by the person: nothing is asked for a list that is not open.
+    pub(super) fn is_dismissed(&self) -> bool {
+        self.dismissed
+    }
+}
+
 /// The list as it is drawn.
 struct View<'a> {
     rows: Vec<CommandRow<'a>>,
@@ -74,12 +81,8 @@ impl ChatScreen {
         {
             return None;
         }
-        let offer = command_completion::offer(
-            &self.input.text(),
-            self.input.cursor().1,
-            self.loc,
-            &|row| self.choices(row),
-        )?;
+        let offer =
+            command_completion::offer(&self.input.text(), self.input.cursor().1, self.loc, self)?;
         // A transcript sends nothing, so "`Enter` sends it" is not true there.
         let unsent = matches!(offer, Offer::Unknown { .. }) && self.read_only();
         (!unsent).then_some(offer)
@@ -303,11 +306,11 @@ impl ChatScreen {
                     },
                 }
             }
-            Offer::Argument { row, whole } | Offer::Nothing { row, whole } => {
+            Offer::Argument { row, whole } | Offer::Nothing { row, whole, .. } => {
                 let mut only = self.command_row(row);
-                if matches!(offer, Offer::Nothing { .. }) {
+                if let Offer::Nothing { why, .. } = offer {
                     only.muted = true;
-                    only.description = self.loc.t("ui.complete.nothing").into();
+                    only.description = self.loc.t(why).into();
                 }
                 View {
                     rows: vec![only],

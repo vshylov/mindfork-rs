@@ -243,6 +243,15 @@ fn a_save_goes_where_it_was_told_and_never_over_a_file() {
         };
         assert!(msg.contains("no such folder"), "{msg}");
     }
+
+    // `~` is the home folder: the refusal names the place looked at.
+    let FileProgress::Failed(msg) = run(text_out(Some("~/no-such-folder-here/a.md".into()))) else {
+        panic!("refused");
+    };
+    let home = directories::BaseDirs::new().expect("a home folder");
+    let looked_at = home.home_dir().join("no-such-folder-here");
+    let looked_at = looked_at.display().to_string();
+    assert!(msg.contains(&looked_at), "{msg}");
 }
 
 #[test]

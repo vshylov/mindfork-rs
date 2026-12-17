@@ -6,9 +6,9 @@ the application*. **Fork F2 (§4) decided by the owner the same day, twice**: fi
 `Enter` runs the highlighted command at once, then, on reading this document, that it
 **completes the command first and runs it on the next press**. §3.4 is written to the
 second decision; F2 keeps what was measured about the first. **F1, F3, F4 and F5 decided by
-the owner the same day, as recommended.** **Stages 1 and 2 built** the same day
-(`feat/command-completion`, `feat/command-completion-values`); §7 and §8 record where the
-build left the design. Stage 3 is open.
+the owner the same day, as recommended.** **All three stages built** the same day
+(`feat/command-completion`, `feat/command-completion-values`,
+`feat/command-completion-paths`); §7, §8 and §9 record where the build left the design.
 
 ## 1. Summary
 
@@ -407,6 +407,69 @@ comes or goes. Until it is there the list says what it said in stage 1.
 
 **Nothing to choose from** is one muted row that says so.
 
+### 3.12 The paths (stage 3)
+
+Written before stage 3's code, 2026-12-17. The rule of §3.4 is not touched: a path is a
+name the list knows, so its beginning is completed and a whole one runs.
+
+| Command | What is listed | Whole is |
+|---|---|---|
+| `/file attach` | folders and files | a file |
+| `/image attach` | folders and pictures, by the extensions the application decodes | a file |
+| `/rag add` | folders and documents, by the extensions it indexes | a file or a folder |
+| `/project attach` | folders | a folder |
+| `/file save <name>`, `/story save`, `/export` — the path | folders: an existing file is refused | anything but the beginning of a folder's name |
+
+**One folder at a time.** What is typed up to the last separator is the folder, as typed;
+what follows is the beginning of a name in it. Nothing typed is the folder the application
+was started in, which is where the commands read a relative path from. A row is a name, a
+folder's with its separator, folders first; what is written is the folder as typed and the
+name, so nothing already in the box changes under the hand — neither the case of `d:\` nor
+a `/` typed on Windows. The size stands beside a file.
+
+**Into a folder and no further.** Taking a folder writes it with its separator, and the list
+shows what is in it: `Tab` by `Tab` down the tree. `/project attach` and `/rag add` take a
+folder, so there the line is whole at each step: nothing is highlighted by itself, `Enter`
+runs, and `↓` or `Tab` go deeper. To `/file attach` a folder is a beginning.
+
+**A folder is not read on the interface's thread**, nor on the orchestrator's loop: a
+network drive may not answer for a minute. `AppCommand::ReadFolder` → the blocking pool →
+`AppEvent::FolderRead`, which names the command and the folder it is about; an answer to
+what is no longer typed is dropped. The frame after the question waits for the answer up to
+30 ms: a local folder is read in less, and the list would close and open again at every
+step otherwise. After that the list says it is reading.
+
+**Nothing on the network is read before `Enter`.** A path that starts with two separators
+on Windows names a server, and asking it for a folder signs the person in to it. Pasting a
+line must not do that. Such a path is typed by hand, as today; a drive letter mapped to a
+share is the person's own and is read.
+
+**What is not listed**:
+
+- **a hidden entry** — a dot before the name, or the attribute on Windows — until its
+  beginning is typed; the same holds for `..`, for `~` and for the drives;
+- **what the command cannot be given.** Each row is put through the command's own parser,
+  as in §3.11: a name that ends in a quote loses it there, `-r` in a name is a flag to
+  `/rag add`. Two spaces in a row used to be lost in every one of these commands, which is
+  a defect of theirs and not a name nobody has: the parsers keep the line's spacing now;
+- **what is neither a file nor a folder**: reading a pipe would not end.
+
+A picture without an extension is not listed, and typed to its end it is whole all the same:
+the list guesses by the extension, `/image attach` reads the bytes.
+
+**The folder that is not there** gets one muted row that says so, the typo's answer before
+`Enter`; so does one that cannot be read, and one with nothing in it for the command.
+
+**`~` is the home folder** — in the commands too, which took it for a name until now. A
+list that opens `~/` over commands that refuse it would promise what they do not do, and
+no path is typed more often on Linux and macOS.
+
+**The case.** Names are matched in any case. A name typed to its end in another case is
+whole on Windows and macOS, where it opens the same file, and is completed to its own on
+Linux, where it opens none.
+
+**The most entries read from one folder is 10 000.** A name past them is typed by hand.
+
 ## 4. Forks
 
 **F1 — where the list stands.** **Decided by the owner (2026-12-17): (a).**
@@ -552,3 +615,24 @@ README's keys, the help's *Shortcuts* tab for the six keys, CHANGELOG, the journ
   `resolve_handle_by`: the test over the names that break things has a file named `7`.
 - **During a reply** a command that cannot run then has no values: its row says why, as in
   stage 1.
+
+## 9. Where the build left the design (stage 3)
+
+- **The beginning of a folder's name is completed in the path of a `save` too.** §3.4 has
+  free text always whole, and a new file may be called anything. But a press that writes a
+  file called `Exp` beside the folder `Exports` is the one this track was made against. A
+  folder is offered there by its beginning alone, so a name that is nobody's beginning runs
+  on one press.
+- **So `/export m` is completed to `/export md`**, where stage 1 ran it as a file called
+  `m`: the formats are names with a path in their place, as the stories of `/story save`.
+- **Beside a name the folders come with the first letter.** The bare `/story save ` and
+  `/export ` list their names alone: the question there is *which story*, not *where*.
+- **A quote a path is pasted with stays in the box**, and what is completed goes after it.
+  The commands take it off, closed or not.
+- **The frame is held rather than the question asked early.** Stage 2 asks at the family's
+  word; a folder is known only when the path enters it. Holding the frame for 30 ms needs
+  nothing read ahead: 1000 entries are read in 12 ms by a debug build, 10 000 in 120.
+- **A folder with no folders in it says nothing of that to `/project attach` and to a
+  `save`**: it is the path itself there, and the row is the command's own.
+- **The flag after a path ends it.** `/rag add docs/ -r` is a line to run, though a file in
+  `docs` has `-r` in its name.

@@ -34,6 +34,23 @@ pub const PORTABLE_DATA_SUBDIR: &str = "data";
 /// ignores everything else (`features/spellcheck/dict.rs`).
 pub const DICTIONARIES_README: &str = "README.txt";
 
+/// A path as a person types it after a command: `~` is their home folder, as in every
+/// shell. `~name`, another person's, is a name like any other.
+pub fn typed_path(path: &str) -> PathBuf {
+    let home = || directories::BaseDirs::new().map(|dirs| dirs.home_dir().to_path_buf());
+    under_home(path, home).unwrap_or_else(|| PathBuf::from(path))
+}
+
+/// `path` with its `~` written out; `None` — it has none, or there is no home.
+fn under_home(path: &str, home: impl Fn() -> Option<PathBuf>) -> Option<PathBuf> {
+    let rest = path.strip_prefix('~')?;
+    if rest.is_empty() {
+        return home();
+    }
+    let inside = rest.strip_prefix(std::path::is_separator)?;
+    Some(home()?.join(inside.trim_start_matches(std::path::is_separator)))
+}
+
 /// Storage mode for user data, set by the `defaults.json` defaults file next
 /// to the executable (the `mode` field, plus `path` for `path`). No/empty
 /// marker → [`DataLocation::Portable`] (backward compatibility: existing
@@ -666,6 +683,23 @@ fn exe_location(exe: PathBuf) -> Result<(PathBuf, OsString)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tilde_is_the_home_folder() {
+        let home = || Some(PathBuf::from("home"));
+        let of = |path: &str| under_home(path, home);
+        assert_eq!(of("~"), Some("home".into()));
+        assert_eq!(of("~/a b/c.md"), Some(Path::new("home").join("a b/c.md")));
+        assert_eq!(of("~/"), Some(Path::new("home").join("")));
+        // A second separator does not make the rest a path from the root.
+        assert_eq!(of("~//etc"), Some(Path::new("home").join("etc")));
+        for name in ["~anna/notes", "a/~/b", "notes~", ""] {
+            assert_eq!(of(name), None, "{name:?}");
+            assert_eq!(typed_path(name), PathBuf::from(name));
+        }
+        assert_eq!(under_home("~/a", || None), None, "nowhere to go");
+        assert!(typed_path("~/a").is_absolute());
+    }
 
     #[test]
     fn files_live_under_root() {

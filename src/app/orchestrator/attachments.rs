@@ -31,6 +31,7 @@ use crate::features::file_command::{FileProgress, OpenedInstead, StoredInfo};
 use crate::features::tools::rag::ChunkParams;
 use crate::shared::api::{EmbedRole, Embedder};
 use crate::shared::i18n::Locale;
+use crate::shared::paths::typed_path;
 use crate::shared::storage::Storage;
 
 use super::Orchestrator;
@@ -168,7 +169,7 @@ impl Orchestrator {
         let tx = self.attach_tx.clone();
         let (dir, listed) = self.attach_snapshot(chat_id);
         tokio::task::spawn_blocking(move || {
-            let outcome = extract_file(std::path::Path::new(&path), loc, hint);
+            let outcome = extract_file(&typed_path(&path), loc, hint);
             let _ = tx.send(AttachResult::prepare(chat_id, outcome, &dir, &listed, loc));
         });
     }

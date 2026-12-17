@@ -132,6 +132,11 @@ pub(super) fn apply_event(
         AppEvent::OpenEdit { chat, target } => screen.open_edit(chat, target),
         AppEvent::Branches(view) => screen.set_branches(*view),
         AppEvent::CommandValues { chat, answer } => screen.set_command_values(chat, answer),
+        AppEvent::FolderRead {
+            command,
+            folder,
+            found,
+        } => screen.set_folder(command, folder, found),
         AppEvent::GenerationStarted {
             generation_id,
             model,

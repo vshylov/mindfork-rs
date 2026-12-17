@@ -11,6 +11,7 @@ use crate::app::events::{AppEvent, FeedLanding};
 use crate::entities::chat::FeedView;
 use crate::features::export_command::ExportFormat;
 use crate::features::profile_command::ChatSystemEdit;
+use crate::shared::paths::typed_path;
 
 use super::Orchestrator;
 
@@ -581,7 +582,7 @@ impl Orchestrator {
         };
 
         let target = match path {
-            Some(p) => PathBuf::from(p),
+            Some(p) => typed_path(p),
             None => PathBuf::from(crate::features::chat_export::export_filename(
                 &chat.title,
                 format.extension(),

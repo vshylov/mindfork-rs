@@ -34,6 +34,7 @@ use crate::shared::api::VisionSupport;
 use crate::shared::config::{ImageSettings, ServerMode};
 use crate::shared::i18n::Locale;
 use crate::shared::image_gen::{Aspect, Drawing, ImageRequest, Missing, Picture, Spent};
+use crate::shared::paths::typed_path;
 
 use super::Orchestrator;
 
@@ -165,7 +166,7 @@ impl Orchestrator {
         if image_fetch::looks_like_url(&path) {
             self.stage_image(Staging::Url(path));
         } else {
-            self.stage_image(Staging::Local(ImageSource::File(path.into())));
+            self.stage_image(Staging::Local(ImageSource::File(typed_path(&path))));
         }
     }
 

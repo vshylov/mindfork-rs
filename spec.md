@@ -4593,7 +4593,7 @@ Design record: [docs/history/in-feed-search.md](docs/history/in-feed-search.md).
     letters on); else its letters in order (from three); else its beginning by the keys of
     the Russian layout; else a word of the row's own words or of the part of the
     description the list shows, in another grammatical form too. Within a tier the rows
-    stand in the help tab's order. Beside free text (`/system`, `/export`) the known words
+    stand in the help tab's order. Beside free text (`/system`) the known words
     are offered by their beginnings alone, and nothing is highlighted.
   - **A command that cannot run now** — in a sub-agent transcript, while a reply is being
     written — stays in the list muted, with the reason for a description. **A word that is
@@ -4631,7 +4631,31 @@ Design record: [docs/history/in-feed-search.md](docs/history/in-feed-search.md).
       (`AppCommand::CommandValues`): asked for once, when the family's word is typed, and
       again when one comes or goes; the answer names its chat. Until it is here the list
       is what it is for free text.
-  - **Not yet**: paths on the disk — stage 3 of the design.
+  - **A path** (`features/command_paths.rs`) — of `/file attach`, `/image attach`, `/rag
+    add`, `/project attach`, and the one `/file save`, `/story save` and `/export` write
+    to. What is typed up to the last separator is the folder, nothing typed the one the
+    application was started in; the list is what that folder holds **for the command**:
+    folders first, then any file, the pictures or the documents, with their sizes — and
+    folders alone where the command takes a folder or writes a new file.
+    - **Taking a folder enters it.** It is written with its separator, the one already
+      typed, and nothing before it is changed. Where a folder is what the command takes
+      (`/rag add`, `/project attach`, a place to write to) the line is whole at every step
+      and `Tab` or `↓` go deeper; to `/file attach` a folder is a beginning.
+    - **The path of a `save`** is completed only by the beginning of a folder's name: any
+      other is a new file's, and runs.
+    - **Listed only by their beginnings**: hidden entries (a dot, the attribute of Windows),
+      `..`, and from an empty path `~` and the drives. **Not listed**: what the command's
+      own parser would hand on as another path, what is neither a file nor a folder, the
+      entries past 10 000.
+    - **A row in the list's place** says that there is no such folder, that it cannot be
+      read, that it has nothing for the command, or that it is being read.
+    - **Read off the interface's thread and the orchestrator's loop**
+      (`AppCommand::ReadFolder` → `AppEvent::FolderRead`), one folder at a time, when the
+      path enters it. The frame waits for the answer up to 30 ms, so that the list does not
+      close between two folders. **On Windows a path that names a server** (`\\host\…`) is
+      never read before the line runs: asking a server signs the person in to it.
+    - **`~`** is the home folder to all of these commands, not to the list alone
+      (`paths::typed_path`), and a path keeps the spacing it was typed with.
 
 ### 11.6. The settings screen
 

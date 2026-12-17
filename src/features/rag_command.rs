@@ -5,6 +5,7 @@
 //! the caller passes its `Locale`.
 //! See spec §9.3 (RAG).
 
+use super::slash;
 use crate::shared::i18n::Locale;
 
 /// A recognized RAG command.
@@ -39,10 +40,9 @@ pub fn parse(input: &str, loc: &Locale) -> Option<Result<RagCommand, String>> {
             &[("usage", loc.t("ui.rag.usage"))],
         )));
     };
-    let rest: Vec<&str> = tokens.collect();
 
     if sub.eq_ignore_ascii_case("add") {
-        let (path, recursive) = match extract_path(&rest, loc) {
+        let (path, recursive) = match extract_path(slash::tail(input, 2), loc) {
             Ok(parts) => parts,
             Err(msg) => return Some(Err(msg)),
         };
@@ -52,7 +52,7 @@ pub fn parse(input: &str, loc: &Locale) -> Option<Result<RagCommand, String>> {
         // not supported: users worried it would delete the file itself on disk).
         // Deletion doesn't need `-r` (a directory is removed with all its contents), but
         // we accept and ignore it so the syntax stays symmetric with `add`.
-        let (path, _recursive) = match extract_path(&rest, loc) {
+        let (path, _recursive) = match extract_path(slash::tail(input, 2), loc) {
             Ok(parts) => parts,
             Err(msg) => return Some(Err(msg)),
         };
@@ -69,26 +69,39 @@ pub fn parse(input: &str, loc: &Locale) -> Option<Result<RagCommand, String>> {
     }
 }
 
-/// Extracts the path and the recursion flag from the tokens after the subcommand. The path may contain
-/// spaces (we gather non-flag tokens), strip surrounding quotes.
-fn extract_path(tokens: &[&str], loc: &Locale) -> Result<(String, bool), String> {
-    let mut recursive = false;
-    let mut path_parts: Vec<&str> = Vec::new();
-    for tok in tokens {
-        match *tok {
-            "-r" | "--recursive" => recursive = true,
-            _ => path_parts.push(tok),
-        }
-    }
-    let joined = path_parts.join(" ");
-    let path = joined.trim().trim_matches(|c| c == '"' || c == '\'').trim();
-    if path.is_empty() {
-        return Err(loc.tf(
+/// Extracts the path and the recursion flag from what follows the subcommand. The path may
+/// contain spaces, which are kept as typed, and loses the quotes around it.
+fn extract_path(line: &str, loc: &Locale) -> Result<(String, bool), String> {
+    let recursive = line.split_whitespace().any(is_flag);
+    match slash::argument(&[&without_flags(line)]) {
+        Some(path) => Ok((path, recursive)),
+        None => Err(loc.tf(
             "ui.rag.err.missing_path",
             &[("usage", loc.t("ui.rag.usage"))],
-        ));
+        )),
     }
-    Ok((path.to_string(), recursive))
+}
+
+/// Whether a word of `/rag add` is the flag of recursion.
+pub fn is_flag(word: &str) -> bool {
+    matches!(word, "-r" | "--recursive")
+}
+
+/// `line` without the flags at its ends, where they are typed. One among the path's own
+/// words is a flag too, and there the spacing cannot be kept.
+fn without_flags(line: &str) -> String {
+    let mut path = line.trim();
+    while let Some(flag) = path.split_whitespace().next().filter(|w| is_flag(w)) {
+        path = path[flag.len()..].trim_start();
+    }
+    while let Some(flag) = path.split_whitespace().last().filter(|w| is_flag(w)) {
+        path = path[..path.len() - flag.len()].trim_end();
+    }
+    if path.split_whitespace().any(is_flag) {
+        let words: Vec<&str> = path.split_whitespace().filter(|w| !is_flag(w)).collect();
+        return words.join(" ");
+    }
+    path.to_string()
 }
 
 #[cfg(test)]
@@ -143,6 +156,28 @@ mod tests {
         assert_eq!(
             parse("/rag add \"d:\\my docs\"", ru()),
             add("d:\\my docs", false)
+        );
+    }
+
+    /// Two spaces in a name are two, wherever the flag stands; and a flag among the path's
+    /// own words is a flag still.
+    #[test]
+    fn a_path_keeps_its_spacing() {
+        for (line, path, recursive) in [
+            ("/rag add d:\\a  b.md", "d:\\a  b.md", false),
+            ("/rag add d:\\a  b  -r", "d:\\a  b", true),
+            ("/rag add -r  --recursive \"d:\\a  b\" ", "d:\\a  b", true),
+            ("/rag add a -r  b.md", "a b.md", true),
+            ("/rag add d:\\a-r", "d:\\a-r", false),
+        ] {
+            assert_eq!(parse(line, ru()), add(path, recursive), "{line:?}");
+        }
+        assert!(matches!(parse("/rag add -r", ru()), Some(Err(_))));
+        assert_eq!(
+            parse("/rag remove d:\\a  b", ru()),
+            Some(Ok(RagCommand::Delete {
+                path: "d:\\a  b".into()
+            }))
         );
     }
 

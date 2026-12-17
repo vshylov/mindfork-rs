@@ -1,11 +1,15 @@
 //! Chat screen — what the command being typed may name (docs/research/command-completion.md
-//! §3.11, spec §11.5): the things the screen has, and the orchestrator's answer about the
-//! ones it has not. Part of the [`super`] module.
+//! §3.11–§3.12, spec §11.5): the things the screen has, the orchestrator's answer about the
+//! ones it has not, and the folder a path is being typed in. Part of the [`super`] module.
+
+use std::sync::Arc;
 
 use super::commands::TASK_KINDS;
 use super::popups::first_line;
 use super::*;
 use crate::features::command_catalog::Row;
+use crate::features::command_completion::{Knows, folder_of};
+use crate::features::command_paths::{Found, Look};
 use crate::features::command_values::{self as values, Answer, Asked, Choices, Kind, Value};
 
 /// How much of a message the list reads: what it can show, and what it is found by.
@@ -18,13 +22,34 @@ pub(super) struct Known {
     asked: Option<(Uuid, Asked)>,
     /// The last answer about that chat. It stays in use while a newer one is on its way.
     answer: Option<(Uuid, Answer)>,
+    /// The folder a path is being typed in, and the command that takes the path; what was
+    /// read there, once it was.
+    folder: Option<(&'static Row, String)>,
+    read: Option<Arc<Found>>,
 }
 
 #[cfg(test)]
 impl Known {
     /// Nothing asked and nothing answered.
     pub(super) fn is_empty(&self) -> bool {
-        self.asked.is_none() && self.answer.is_none()
+        self.asked.is_none() && self.answer.is_none() && self.folder.is_none()
+    }
+}
+
+impl Knows for ChatScreen {
+    fn choices(&self, row: &'static Row) -> Option<Choices> {
+        self.choices_of(row)
+    }
+
+    fn folder(&self, row: &'static Row, folder: &str) -> Option<Look> {
+        if row.refused(self.read_only(), self.generating).is_some() {
+            return None;
+        }
+        let known = &self.completion.known;
+        let same = known.folder.as_ref();
+        let read = known.read.clone();
+        let read = read.filter(|_| same.is_some_and(|(of, at)| *of == row && at == folder));
+        Some(read.map_or(Look::Reading, Look::Read))
     }
 }
 
@@ -34,8 +59,7 @@ impl ChatScreen {
     pub fn take_values_request(&mut self) -> Option<Asked> {
         let wanted = self.values_wanted();
         if wanted.is_none() {
-            self.completion.known = Known::default();
-            return None;
+            self.completion.known.answer = None;
         }
         if self.completion.known.asked == wanted {
             return None;
@@ -45,15 +69,51 @@ impl ChatScreen {
     }
 
     fn values_wanted(&self) -> Option<(Uuid, Asked)> {
-        // The draft's box alone holds a command, and a transcript has nothing of its own.
-        let typed = self.input.first_non_whitespace() == Some('/')
-            && self.input.line_count() == 1
-            && self.edit.is_none()
-            && !self.read_only();
-        if !typed {
+        // A transcript has nothing of its own.
+        if !self.box_may_hold_a_command() || self.read_only() {
             return None;
         }
         Some((self.active_chat?, Asked::of_line(&self.input.text())?))
+    }
+
+    /// The draft's box alone holds one, and on one line.
+    fn box_may_hold_a_command(&self) -> bool {
+        self.input.first_non_whitespace() == Some('/')
+            && self.input.line_count() == 1
+            && self.edit.is_none()
+    }
+
+    /// The folder to be read now, once: the one a path is being typed in. The loop sends it
+    /// (`AppCommand::ReadFolder`).
+    pub fn take_folder_request(&mut self) -> Option<(&'static Row, String)> {
+        let wanted = self.folder_wanted();
+        if self.completion.known.folder == wanted {
+            return None;
+        }
+        self.completion.known.read = None;
+        self.completion.known.folder = wanted.clone();
+        wanted
+    }
+
+    fn folder_wanted(&self) -> Option<(&'static Row, String)> {
+        if !self.box_may_hold_a_command() || self.completion.is_dismissed() {
+            return None;
+        }
+        let (row, folder) = folder_of(&self.input.text(), self)?;
+        let runs = row.refused(self.read_only(), self.generating).is_none();
+        runs.then_some((row, folder))
+    }
+
+    /// Whether the folder asked for is still being read.
+    pub fn folder_is_awaited(&self) -> bool {
+        self.completion.known.folder.is_some() && self.completion.known.read.is_none()
+    }
+
+    /// What was read; nothing is done with a folder that is no longer typed.
+    pub fn set_folder(&mut self, row: &'static Row, folder: String, found: Arc<Found>) {
+        if self.completion.known.folder == Some((row, folder)) {
+            self.completion.known.read = Some(found);
+        }
     }
 
     /// The orchestrator's answer; one about a chat that is no longer open is dropped.
@@ -70,7 +130,7 @@ impl ChatScreen {
 
     /// What the command of `row` may name now. `None` — nothing of the application's, or
     /// the answer is not here yet, or the command cannot run now, which its row says.
-    pub(super) fn choices(&self, row: &'static Row) -> Option<Choices> {
+    fn choices_of(&self, row: &'static Row) -> Option<Choices> {
         let kind = Kind::of(row)?;
         if row.refused(self.read_only(), self.generating).is_some() {
             return None;
@@ -83,6 +143,7 @@ impl ChatScreen {
             Kind::Editable => Some(values::counted(self.message_values(takes_an_edit))),
             Kind::Branch => Some(values::counted(self.branch_values())),
             Kind::Run => self.run_choices(),
+            Kind::Format => Some(Choices::a_path()),
             Kind::File(_) | Kind::Story { .. } | Kind::Source => {
                 let (chat, answer) = self.completion.known.answer.as_ref()?;
                 let found = answer.iter().find(|(of, _)| *of == kind)?;

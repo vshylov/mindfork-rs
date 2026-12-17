@@ -1103,6 +1103,19 @@ part of the name, or the number; a message is found by a word in it too
 on the next, so you see which file `/file remove` is about to take. If two files have the
 same name, the list writes the number instead.
 
+A path on your disk is completed too: after `/file attach`, `/image attach`, `/rag add` and
+`/project attach`, and where `/file save`, `/story save` and `/export` ask where to write.
+The list shows one folder at a time, with only what the command can take: pictures for
+`/image attach`, folders for `/project attach`. Choose a folder and the list goes into it.
+
+- With nothing typed it is the folder you started mindfork in. `..` goes up, `~` is your
+  home folder, and on Windows a letter finds a drive.
+- Hidden files are listed once you type the beginning of their name.
+- `/project attach` and `/rag add` take a folder, so `Enter` runs the command as soon as
+  you are in one; `Tab` or `↓` go deeper.
+- A network path that starts with `\\` is not looked into while you type: write it out
+  by hand.
+
 | Command | What it does |
 |---|---|
 | `/file attach <path>` · `/file remove <name\|#N>` · `/file list` | attach a text file to this chat / detach it / list attachments |

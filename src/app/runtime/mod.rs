@@ -358,6 +358,13 @@ fn esc_target(back: &Option<Back>) -> EscTarget {
 /// The input polling period (the repaint tick).
 const TICK: Duration = Duration::from_millis(50);
 
+/// How long a frame waits for the folder a path has just entered, and how often it looks
+/// for the answer (docs/research/command-completion.md §3.12). A local folder is read in
+/// less; a frame drawn without it would close the list over the box, and the next one open
+/// it again, at every step down a path.
+const FOLDER_WAIT: Duration = Duration::from_millis(30);
+const FOLDER_TICK: Duration = Duration::from_millis(2);
+
 // A spinner frame is drawn on the first tick after its step's boundary, so two
 // of them can land as little as `SPINNER_STEP - TICK` apart — and that gap has
 // to outlast Windows Terminal's 100 ms output-idle debounce, or the terminal
@@ -668,6 +675,8 @@ fn run_loop(
     let mut backend_gone = false;
     // What the terminal was last asked for about the mouse — off at start.
     let mut mouse = MouseCapture::default();
+    // When the folder of a path being typed was last asked for.
+    let mut folder_asked = Instant::now();
     while !quit {
         let drained = drain_events(&mut evt_rx, |event| {
             apply_event(
@@ -718,6 +727,11 @@ fn run_loop(
         if let Some(asked) = screen.take_values_request() {
             let _ = cmd_tx.send(AppCommand::CommandValues(asked));
         }
+        if let Some((command, folder)) = screen.take_folder_request() {
+            let _ = cmd_tx.send(AppCommand::ReadFolder { command, folder });
+            folder_asked = Instant::now();
+        }
+        let folder_due = frame_waits_for_folder(&screen, folder_asked.elapsed());
         // The mouse follows the frame about to be drawn (research F7): every
         // change that could move it — a key, a screen opened or closed, a
         // settings snapshot — also makes the frame dirty, so the request
@@ -725,7 +739,7 @@ fn run_loop(
         if let Some(on) = mouse.change(mouse_wanted(&screen, drawn.placeholder)) {
             let _ = ask_mouse(on, &mut stdout());
         }
-        if dirty {
+        if dirty && !folder_due {
             draw_frame(
                 terminal,
                 &mut screen,
@@ -746,6 +760,7 @@ fn run_loop(
             &mut clipboard,
             &mut dirty,
             drawn.placeholder,
+            if folder_due { FOLDER_TICK } else { TICK },
         )? {
             quit = true;
         }
@@ -1271,7 +1286,12 @@ fn mouse_wanted(screen: &ChatScreen, placeholder: Option<WayOut>) -> bool {
     placeholder.is_none() && screen.mouse_capture()
 }
 
-/// One input tick: polls `source` for [`TICK`], collects the available
+/// Whether the next frame is held for a folder asked for `since` ago ([`FOLDER_WAIT`]).
+fn frame_waits_for_folder(screen: &ChatScreen, since: Duration) -> bool {
+    since < FOLDER_WAIT && screen.folder_is_awaited()
+}
+
+/// One input tick: polls `source` for `wait` ([`TICK`]), collects the available
 /// events into a batch (chasing a paste's tail — see [`read_batch_from`]) and
 /// processes it. Sets `dirty` when the batch holds an event; returns `true`
 /// if quitting was requested.
@@ -1292,8 +1312,9 @@ fn handle_input_tick(
     clipboard: &mut Option<arboard::Clipboard>,
     dirty: &mut bool,
     placeholder: Option<WayOut>,
+    wait: Duration,
 ) -> Result<bool> {
-    if !source.poll(TICK)? {
+    if !source.poll(wait)? {
         return Ok(false);
     }
     let batch = read_batch_from(source)?;

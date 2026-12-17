@@ -9,11 +9,10 @@
 //!
 //! See docs/history/code-workspace.md.
 
-use std::path::PathBuf;
-
 use crate::app::events::AppEvent;
 use crate::entities::workspace::{CommandSlot, Workspace};
 use crate::features::project_command::{ProjectProgress, SlotAction};
+use crate::shared::paths::typed_path;
 
 use super::Orchestrator;
 
@@ -307,8 +306,7 @@ impl Orchestrator {
 /// back from the model as a path we would have to accept. Errors are the OS's
 /// own text — the caller wraps them in a localized sentence.
 fn canonical_dir(path: &str) -> Result<String, String> {
-    let expanded = PathBuf::from(path);
-    let canonical = expanded.canonicalize().map_err(|e| e.to_string())?;
+    let canonical = typed_path(path).canonicalize().map_err(|e| e.to_string())?;
     if !canonical.is_dir() {
         return Err(String::from("not a directory"));
     }
@@ -322,6 +320,7 @@ fn canonical_dir(path: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
 
     #[test]
     fn a_directory_canonicalizes_to_a_readable_path() {
@@ -332,6 +331,17 @@ mod tests {
             "the verbatim prefix must not survive: {root}"
         );
         assert!(PathBuf::from(&root).is_dir());
+    }
+
+    /// `~` is the home folder to every command that takes a path
+    /// (docs/research/command-completion.md §3.12).
+    #[test]
+    fn a_tilde_is_the_home_folder() {
+        let home = directories::BaseDirs::new().expect("a home folder");
+        let there = canonical_dir(&home.home_dir().to_string_lossy()).unwrap();
+        for typed in ["~", "~/"] {
+            assert_eq!(canonical_dir(typed).as_ref(), Ok(&there), "{typed}");
+        }
     }
 
     /// A file is the mistake worth naming separately: `/project attach` on a
