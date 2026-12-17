@@ -47,7 +47,7 @@ use crate::widgets::impersonation_preview;
 use crate::widgets::input_box::{FieldGesture, InputBox};
 use crate::widgets::local_server_picker::{LocalServerAction, LocalServerPickerState};
 use crate::widgets::message_feed::{
-    FeedMessage, FeedRole, MessageFeed, Tap, last_number, number_of, numbered_item,
+    FeedMessage, FeedRole, MessageFeed, Tap, last_number, number_of, numbered_item, numbered_items,
 };
 use crate::widgets::profile_list::{ProfileListAction, ProfileListState};
 use crate::widgets::row_picker::{PickerRow, RowPickerAction, RowPickerState};
@@ -1530,6 +1530,7 @@ impl ChatScreen {
 mod attachments;
 mod commands;
 mod completion;
+mod completion_values;
 mod edit;
 mod feed;
 mod images;
@@ -1542,5 +1543,7 @@ mod render;
 
 #[cfg(test)]
 mod completion_tests;
+#[cfg(test)]
+mod completion_values_tests;
 #[cfg(test)]
 mod tests;

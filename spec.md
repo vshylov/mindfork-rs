@@ -4576,7 +4576,7 @@ Design record: [docs/history/in-feed-search.md](docs/history/in-feed-search.md).
   `widgets/command_list.rs`). With `/` as the box's first character, a list of commands
   stands on the feed's last rows — up to eight, scrolling, as wide as the feed, which is
   neither resized nor dimmed — and the rest of the highlighted word after the cursor,
-  muted. After the command the list has its subcommands.
+  muted. After the command the list has its subcommands, then the things it may name.
   - **`Enter` runs a line that is whole and completes one that is not; one press never
     does both.** A line is whole when a parser takes it without an error and its last
     word is not an unfinished one of a closed set; free text is always whole. Nothing is
@@ -4609,8 +4609,29 @@ Design record: [docs/history/in-feed-search.md](docs/history/in-feed-search.md).
   - **Two keys in one batch** read as a paste (above); with a command in the box a run of
     `Enter` is one `Enter` — the second would act on a line no frame has shown — and a
     `Tab` after letters completes. A paste the terminal reports as one is never keys.
-  - **Not yet**: the values a command takes (a profile, a file of the chat) and paths on
-    the disk — stages 2 and 3 of the design.
+  - **What a command names** (`features/command_values.rs`): the chat's files for `/file
+    view|save|open|remove`, its stories, the knowledge base's sources, the profiles and the
+    personas, the pictures waiting to be sent, the messages and the branches, the
+    sub-agents at work. Everything after the command's words is the name, spaces and all,
+    and the list is titled with the command's syntax.
+    - **What is written reaches that thing alone**: its name, and its `#N` where the
+      command would find another one by that name too. A name typed to its end is whole,
+      though a longer one begins with it, and so is a number: its row stays in the list,
+      the last look at what is about to be acted on. A beginning is completed, where
+      `/new` and `/profile delete` used to take it.
+    - **Found by** the tiers above over the name; a message, a branch and a sub-agent also
+      by the words they say. A file the command would refuse is not offered (a picture to
+      `/file remove`, an archive to `/file view`); a kind of `/tasks stop` that is not
+      running is muted.
+    - **`/story view|save` and `/subagents stop` with several to choose from** are not
+      whole without a name. With none of a kind there is one muted row that says so.
+    - **A folder of sources** is offered after them: `/rag remove <folder>` takes
+      everything under it, and the row says how many that is.
+    - **The files, the stories and the sources are the orchestrator's**
+      (`AppCommand::CommandValues`): asked for once, when the family's word is typed, and
+      again when one comes or goes; the answer names its chat. Until it is here the list
+      is what it is for free text.
+  - **Not yet**: paths on the disk — stage 3 of the design.
 
 ### 11.6. The settings screen
 

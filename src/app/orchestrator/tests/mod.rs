@@ -763,6 +763,7 @@ mod cached_tokens_live;
 mod character_card;
 mod character_card_live;
 mod chats;
+mod command_values;
 mod compaction;
 mod companion_carry_live;
 mod companion_memory;

@@ -6,9 +6,9 @@ the application*. **Fork F2 (§4) decided by the owner the same day, twice**: fi
 `Enter` runs the highlighted command at once, then, on reading this document, that it
 **completes the command first and runs it on the next press**. §3.4 is written to the
 second decision; F2 keeps what was measured about the first. **F1, F3, F4 and F5 decided by
-the owner the same day, as recommended.** **Stage 1 built** the same day
-(`feat/command-completion`); §7 records where the build left the design. Stages 2 and 3
-are open.
+the owner the same day, as recommended.** **Stages 1 and 2 built** the same day
+(`feat/command-completion`, `feat/command-completion-values`); §7 and §8 record where the
+build left the design. Stage 3 is open.
 
 ## 1. Summary
 
@@ -277,10 +277,7 @@ description — until the first letter of the text.
 | `/story view`, `save` | the chat's stories | **the orchestrator** |
 | `/rag remove` | the sources | **the orchestrator** |
 
-The last three are asked for once, when the list reaches that argument, and the list is
-drawn when they come. An answer for a line that has changed since is dropped. A name with
-a space is written in quotes where a path may follow it (`/file save`, `/story save`),
-which those parsers read already.
+How these are read, matched, written and kept fresh is §3.11.
 
 **Stage 3 — paths on the disk**, for `/file attach`, `/image attach`, `/rag add`,
 `/project attach` and the path of a `save`. A folder is read off the interface's thread —
@@ -353,6 +350,62 @@ A paste the terminal reports as one (`Event::Paste`, on unix) is never read as k
 
 An `Enter` glued to a letter still puts a line break into the box, as today. It is not part
 of this track.
+
+### 3.11 The values (stage 2)
+
+Written before stage 2's code, 2026-12-17. F3 (a) decides what `Enter` does with a name;
+this is the rest.
+
+**The argument is everything after the command's words**, not its last word: a file is
+called *annual report.pdf*. The list is titled with the command's own syntax
+(`/file save <name|#N> [path]`), which is what a person looks for at that point.
+
+**What is written reaches that thing alone.** A value is written by its name where the
+command, given that name, finds this one and no other, and by its `#N` where it does not:
+two files called `notes.md`, a name with two spaces in a row (the parsers join words with
+one). The question is put to the command's own resolver (`chat_inputs::resolve`,
+`split_save`) when the values are built, so the list cannot promise what the command
+refuses. Names with spaces need **no quotes** in `/file save`: it takes the longest run of
+words that names something. One kind does, a name that starts with a number
+(`2 parts.md` reads as file 2 and a path), and gets them.
+
+**Whole** is a name or a number typed to its end. `3` is a file's number, so it is whole,
+and the list keeps the row of file 3: the last look at what is about to be removed.
+
+**Found by** the tiers of §3.5 over the name, and by the words of what the thing says:
+`/fork sourdough` finds the message that mentions it and writes its number. Letters left out
+are allowed only a little (a run of letters a third longer than the typed ones), since in a
+long name any few letters stand in order somewhere.
+
+**What the command would refuse is not offered.** `/file remove` takes no picture out of
+its message, `/file view` shows no archive, `/file open` opens no address. A number of
+such a file typed by hand is answered by the command, as today. Two closed sets stay
+whole and mute what cannot be stopped now, as §3.6 has it: the kinds of `/tasks stop`.
+
+**Where the command cannot choose by itself**, its bare form is not whole: `/story view `
+in a chat with two stories answers today with *which one*, and the list is that question
+already asked. The same for `/subagents stop ` with two runs out.
+
+**A path in the place of the name.** `/story save out.md` writes the chat's only story, so
+beside a path names are offered by their beginnings alone, as words are beside free text.
+Once a name is typed whole and something follows it, the list is gone: that is stage 3's.
+
+**A folder of the knowledge base.** `/rag remove d:\docs` removes everything under it, and
+that text is also the beginning of every file there. Were it completed to the first file,
+the folder could not be named; were it whole without a word, a beginning would remove a
+folder. So the folders that hold two sources or more are values themselves, after the
+sources, with their count: typed to its end, the folder stands alone in the list and says
+how much goes with it.
+
+**Asked for when the family's word is typed** (`/file`, `/story`, `/rag`), not at the
+argument: by the time the argument is reached the answer is there, and the list does not
+open twice. `AppCommand::CommandValues`, answered by one event with the values of every
+command of the family, built off the interface's thread; the stories and the sources are
+read off the orchestrator's loop too. The answer names its chat. It is dropped when the box
+no longer holds the family's word, and asked for again when a file, a chapter or a source
+comes or goes. Until it is there the list says what it said in stage 1.
+
+**Nothing to choose from** is one muted row that says so.
 
 ## 4. Forks
 
@@ -480,3 +533,21 @@ README's keys, the help's *Shortcuts* tab for the six keys, CHANGELOG, the journ
 - **One commit, not two**: without the completion the catalogue has functions nobody
   calls, which the lint refuses. The help tab's 74 rows were compared before and after and
   are the same, in the same order.
+
+## 8. Where the build left the design (stage 2)
+
+- **The offer is kept for the length of a frame.** Stage 1 asked for it wherever it was
+  needed, at the price of a string comparison over a hundred rows. The messages of a long
+  chat are thousands, and four parts of a frame ask; nothing changes the box while a frame
+  is drawn, so it is drawn from one.
+- **Only the rows near the window are drawn**, the rest of a long list being blank items:
+  5000 sources cost 108 ms a frame, most of it rows nobody sees.
+- **A value's label is cut in its middle** and its description at the end, where a
+  command's are cut at the end and after the first clause. The end of a path is the file,
+  and the first clause of somebody's message is not a summary of it.
+- **The profile and the persona of the open chat are marked** in the list, as `/profile
+  list` marks them.
+- **A bare number is a place in the list only where no file is called that**, the rule of
+  `resolve_handle_by`: the test over the names that break things has a file named `7`.
+- **During a reply** a command that cannot run then has no values: its row says why, as in
+  stage 1.

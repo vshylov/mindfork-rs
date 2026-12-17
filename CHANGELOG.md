@@ -25,6 +25,12 @@ split by subsystem.
   by a word of its description in your language, and with the Russian layout left on. A
   command typed whole runs on one press, as before. A word that is no command says so
   before it is sent to the model.
+- **What a command names is completed too.** After `/file view`, `/file remove` and the
+  like the list shows the chat's files with their numbers; after `/new` your profiles,
+  after `/fork` and `/edit` the messages, which are found by a word in them as well; the
+  same for stories, the sources of the knowledge base, impersonation profiles, branches,
+  pictures not sent yet and sub-agents at work. `Enter` writes the name out and the next
+  one runs the command, so what `/file remove` is about to take stands in front of you.
 - **A file of the chat is read in the feed, and saved to disk.** `/file view <name|#N>`
   shows its text from the first line — markdown rendered, code highlighted — as a block
   that is not part of the conversation and goes when the chat is opened again.
@@ -36,6 +42,12 @@ split by subsystem.
   title, every chapter word for word. It works for stories already written, for one that
   is not finished yet, and after its chapters were taken out of the chat. The assistant
   knows the commands and names them when you ask for the whole story.
+
+### Changed
+
+- **A part of a profile's name is completed before it is acted on.** `/new wri`,
+  `/profile delete wri`, `/impersonation use` and `/impersonation delete` took the part at
+  once; now the first `Enter` writes the name out and the second runs the command.
 
 ### Fixed
 

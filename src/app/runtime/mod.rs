@@ -713,6 +713,11 @@ fn run_loop(
         if let Some(draft) = screen.take_dirty_draft() {
             let _ = cmd_tx.send(AppCommand::SetDraft(draft));
         }
+        // A command typed in the box may name things only the orchestrator has; the list
+        // over it is drawn with them when they come (spec §11.5).
+        if let Some(asked) = screen.take_values_request() {
+            let _ = cmd_tx.send(AppCommand::CommandValues(asked));
+        }
         // The mouse follows the frame about to be drawn (research F7): every
         // change that could move it — a key, a screen opened or closed, a
         // settings snapshot — also makes the frame dirty, so the request

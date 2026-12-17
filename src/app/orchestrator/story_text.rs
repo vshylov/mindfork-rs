@@ -106,7 +106,7 @@ fn lines(stories: &[Whole], loc: &'static Locale) -> Vec<StoryLine> {
 }
 
 /// Which chapters there are, of how many, and the one that waits.
-fn state(story: &Whole, loc: &'static Locale) -> String {
+pub(super) fn state(story: &Whole, loc: &'static Locale) -> String {
     if story.chapters.is_empty() {
         return loc.t("ui.story.no_chapters").to_string();
     }
