@@ -352,6 +352,7 @@ impl ChatScreen {
         Self::try_compact_command,
         Self::try_project_command,
         Self::try_file_command,
+        Self::try_story_command,
         Self::try_image_command,
         Self::try_tts_command,
         // The registry of typed routes (`/settings`, `/find`, `/regen`, …).
@@ -416,6 +417,7 @@ impl ChatScreen {
             "/file",
             "/image",
             "/project",
+            "/story",
             "/regen",
             "/retry",
             "/takeback",
@@ -506,8 +508,27 @@ impl ChatScreen {
             Ok(FileCommand::List) => Some(ChatIntent::FileList),
             Ok(FileCommand::Open { target }) => Some(ChatIntent::FileOpen { target }),
             Ok(FileCommand::Folder) => Some(ChatIntent::FileFolder),
+            Ok(FileCommand::View { target }) => Some(ChatIntent::FileView { target }),
+            Ok(FileCommand::Save { line }) => Some(ChatIntent::FileSave { line }),
             Err(msg) => {
-                self.push_error(&self.loc.tf("ui.file.failed", &[("err", &msg)]));
+                self.push_refusal(&self.loc.tf("ui.file.failed", &[("err", &msg)]));
+                None
+            }
+        })
+    }
+
+    /// The chat's stories as whole texts (`/story …`,
+    /// docs/research/file-view-and-story-text.md §3.3) — not a message either, and
+    /// works during generation: it reads what is written. Returns `None` when the
+    /// text is not a `/story` command.
+    fn try_story_command(&mut self, text: &str) -> Option<Option<ChatIntent>> {
+        let parsed = crate::features::story_command::parse(text, self.loc)?;
+        self.input.clear();
+        self.mark_input_changed();
+        Some(match parsed {
+            Ok(command) => Some(ChatIntent::Story(command)),
+            Err(msg) => {
+                self.push_refusal(&msg);
                 None
             }
         })
@@ -1167,6 +1188,7 @@ impl ChatScreen {
             || crate::features::reindex_command::parse(&text, self.loc).is_some()
             || crate::features::compact_command::parse(&text, self.loc).is_some()
             || crate::features::file_command::parse(&text, self.loc).is_some()
+            || crate::features::story_command::parse(&text, self.loc).is_some()
             || crate::features::project_command::parse(&text, self.loc).is_some()
             || crate::features::image_command::parse(&text, self.loc).is_some()
             || crate::features::tts_command::parse(&text).is_some()

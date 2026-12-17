@@ -6,6 +6,9 @@ use super::*;
 use crate::entities::attachment::format_bytes;
 use crate::features::file_command::{FileProgress, StoredInfo, mode_label};
 
+/// The most of a name the status bar's *saved* takes: its other chips keep their places.
+const WRITTEN_CHIP_COLS: usize = 32;
+
 impl ChatScreen {
     /// Updates the active chat's attachment cards (`AppEvent::Attachments`) —
     /// the source for the status-bar chip.
@@ -86,7 +89,7 @@ impl ChatScreen {
                 dir,
             } => {
                 let text = format_file_list(&items, &stored, &images, &dir, self.loc);
-                self.push_note(&text);
+                self.push_answer(&text);
             }
             FileProgress::Opened { name, path } => {
                 let msg = self
@@ -112,6 +115,35 @@ impl ChatScreen {
                     None => self.loc.tf("ui.file.opened_folder", &[("path", &path)]),
                 };
                 self.push_note(&msg);
+            }
+            FileProgress::Viewed(view) => self.show_file(view),
+            FileProgress::Written { name, path, detail } => {
+                let mut msg = self
+                    .loc
+                    .tf("ui.file.written", &[("name", &name), ("path", &path)]);
+                if let Some(detail) = detail {
+                    msg.push_str(". ");
+                    msg.push_str(&detail);
+                }
+                self.push_note(&msg);
+                // Nothing is left to do, so a reader keeps their place: the status bar
+                // says it is done, and the path waits at the feed's end.
+                if !self.feed_view.is_following() {
+                    let short = crate::shared::wrap::truncate_to_width(&name, WRITTEN_CHIP_COLS).0;
+                    let chip = self.loc.tf("ui.file.written_chip", &[("name", &short)]);
+                    self.show_copy_outcome(chip, false);
+                }
+            }
+            FileProgress::Stories(stories) => {
+                let mut msg = self.loc.t("ui.story.list_header").to_string();
+                for (i, story) in stories.iter().enumerate() {
+                    let i = (i + 1).to_string();
+                    msg.push_str(&self.loc.tf(
+                        "ui.story.list_item",
+                        &[("i", &i), ("name", &story.name), ("state", &story.state)],
+                    ));
+                }
+                self.push_answer(&msg);
             }
             FileProgress::Indexing { name, done, total } => {
                 // Reuses the background-indexing banner slot (see the `rag`
@@ -152,7 +184,7 @@ impl ChatScreen {
                 self.push_note(&msg);
             }
             FileProgress::Failed(err) => {
-                self.push_error(&self.loc.tf("ui.file.failed", &[("err", &err)]));
+                self.push_refusal(&self.loc.tf("ui.file.failed", &[("err", &err)]));
             }
         }
     }

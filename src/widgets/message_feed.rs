@@ -22,6 +22,7 @@ use crate::entities::chat_branch::LineMark as VariantMark;
 use crate::entities::feed_landing::FeedPlace;
 use crate::entities::message::{Message, MessageRole};
 use crate::entities::profile::CharacterNames;
+use crate::features::file_view::{FileView, ViewKind};
 use crate::features::tools::present::{self, ToolBlock};
 use crate::shared::config::CodeBlockBackground;
 use crate::shared::i18n::Locale;
@@ -60,6 +61,9 @@ pub enum FeedRole {
     System,
     /// A service note (errors, "generation cancelled").
     Note,
+    /// A text shown for reading (`/file view`, `/story view`): the screen's, as a note is,
+    /// and drawn with a header and by what it is ([`FeedMessage::viewed`]).
+    File,
 }
 
 /// A tool block in the feed: tool name, arguments, and result. See spec §11.3.
@@ -138,6 +142,24 @@ pub struct FeedMessage {
     /// docs/research/message-edit.md §3.6): drawn as a muted `edited` beside
     /// the role header. A reply's bubble is edited when any of its rounds is.
     pub edited: bool,
+    /// What a [`FeedRole::File`] item shows besides its text
+    /// (docs/research/file-view-and-story-text.md §3.1); `None` on every other.
+    pub viewed: Option<Box<Viewed>>,
+}
+
+/// The header of a text shown for reading, and how its body is drawn.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Viewed {
+    /// The block's own id: no stored message stands behind it, and a feed rebuilt under
+    /// the reader still has to find the row they were on ([`MessageFeed::place`]).
+    pub id: Uuid,
+    /// What is shown, whatever it is called ([`FileView::key`]).
+    pub key: String,
+    pub name: String,
+    pub detail: String,
+    pub kind: ViewKind,
+    /// The text goes on: the command that writes all of it.
+    pub cut: Option<String>,
 }
 
 impl FeedMessage {
@@ -155,6 +177,7 @@ impl FeedMessage {
             model: None,
             voice: None,
             edited: false,
+            viewed: None,
         }
     }
 
@@ -170,7 +193,34 @@ impl FeedMessage {
             model: None,
             voice: None,
             edited: false,
+            viewed: None,
         }
+    }
+
+    /// A text shown for reading.
+    pub fn file(view: FileView) -> Self {
+        Self {
+            role: FeedRole::File,
+            viewed: Some(Box::new(Viewed {
+                id: Uuid::new_v4(),
+                key: view.key,
+                name: view.name,
+                detail: view.detail,
+                kind: view.kind,
+                cut: view.cut,
+            })),
+            ..Self::note(view.text)
+        }
+    }
+
+    /// The id a row of this item is found again by: its first stored message's, or a
+    /// viewed text's own. `None` for what a rebuild of the feed drops — a note, a
+    /// transcript's persona, a reply still being written.
+    fn place_id(&self) -> Option<Uuid> {
+        self.message_ids
+            .first()
+            .copied()
+            .or_else(|| self.viewed.as_ref().map(|v| v.id))
     }
 
     /// Whether this item is a message of the conversation, and so takes a
@@ -187,7 +237,7 @@ impl FeedMessage {
         match self.role {
             FeedRole::User | FeedRole::Assistant => true,
             FeedRole::Note => !self.message_ids.is_empty(),
-            FeedRole::System => false,
+            FeedRole::System | FeedRole::File => false,
         }
     }
 
@@ -246,6 +296,7 @@ impl FeedMessage {
                 .filter(|m| !m.is_empty()),
             voice: msg.voice.map(|v| v.seconds),
             edited: msg.edited_at.is_some(),
+            viewed: None,
         })
     }
 
@@ -1293,14 +1344,14 @@ impl MessageFeed {
     pub fn place(&self, messages: &[FeedMessage]) -> Option<FeedPlace> {
         let drawn = self.drawn.as_ref()?;
         let (block, row) = drawn.locate(drawn.scroll);
-        if let Some(&message) = messages.get(block).and_then(|m| m.message_ids.first()) {
+        if let Some(message) = messages.get(block).and_then(FeedMessage::place_id) {
             return Some(FeedPlace { message, row });
         }
         messages
             .iter()
             .skip(block + 1)
-            .find_map(|m| m.message_ids.first())
-            .map(|&message| FeedPlace { message, row: 0 })
+            .find_map(FeedMessage::place_id)
+            .map(|message| FeedPlace { message, row: 0 })
     }
 
     /// Puts the view back on a place read earlier ([`Self::place`]): the next
@@ -1317,6 +1368,12 @@ impl MessageFeed {
             row: place.row,
         });
         true
+    }
+
+    /// Puts the view on the first row of the feed item at `block`: a text the person has
+    /// just asked to read is read from its beginning.
+    pub fn show_block(&mut self, block: usize) {
+        self.land(Pending::Row { block, row: 0 });
     }
 
     /// Shows the bubble holding the message `id`, whose content has just
@@ -2500,6 +2557,19 @@ fn build_message_block(
             content_from = body.len();
             push_body(&mut body, item, palette, inner, opts);
         }
+        // Headed by its own name, which is a file's and keeps its case. A blank row
+        // under it: the text opens with a heading of its own as often as not, in the
+        // same colour, and the two read as one.
+        FeedRole::File => {
+            if let Some(viewed) = item.viewed.as_deref() {
+                let name = format!("{} {}", glyphs.chats_icon, viewed.name);
+                let detail = Some(viewed.detail.as_str()).filter(|d| !d.is_empty());
+                push_header(&mut body, &name, palette.accent, detail, palette, None);
+                body.push(Line::default());
+                content_from = body.len();
+                push_viewed(&mut body, &item.text, viewed, palette, inner, opts, loc);
+            }
+        }
         // A note has no header: its number ends its own first row.
         FeedRole::Note => {
             push_body(&mut body, item, palette, inner, opts);
@@ -3051,6 +3121,7 @@ fn message_fingerprint(item: &FeedMessage) -> u64 {
         FeedRole::Assistant => 1,
         FeedRole::Note => 2,
         FeedRole::System => 3,
+        FeedRole::File => 4,
     };
     role_tag.hash(&mut h);
     item.text.hash(&mut h);
@@ -3061,6 +3132,7 @@ fn message_fingerprint(item: &FeedMessage) -> u64 {
     item.model.hash(&mut h);
     item.voice.hash(&mut h);
     item.edited.hash(&mut h);
+    item.viewed.hash(&mut h);
     item.tools.len().hash(&mut h);
     for tc in &item.tools {
         tc.name.hash(&mut h);
@@ -3322,8 +3394,12 @@ fn numbers(messages: &[FeedMessage]) -> impl Iterator<Item = Option<u32>> + '_ {
 /// projection's own id mapping ([`FeedMessage::message_ids`]): an agentic
 /// round's messages merge many-to-one, so any of them finds its bubble.
 /// `None` for a message the feed does not show.
+///
+/// A viewed text answers to the id it has of its own ([`Viewed::id`]).
 fn block_of(messages: &[FeedMessage], id: Uuid) -> Option<usize> {
-    messages.iter().position(|m| m.message_ids.contains(&id))
+    messages
+        .iter()
+        .position(|m| m.message_ids.contains(&id) || m.viewed.as_ref().is_some_and(|v| v.id == id))
 }
 
 /// The feed item that shows `#number` — what a command that names a message
@@ -3378,7 +3454,7 @@ fn rail_of(role: FeedRole, marked: bool, palette: &Palette) -> Rail {
         match role {
             FeedRole::User => palette.user,
             FeedRole::Assistant => palette.assistant,
-            FeedRole::System | FeedRole::Note => palette.muted,
+            FeedRole::System | FeedRole::Note | FeedRole::File => palette.muted,
         }
     };
     let glyph = if !palette.mono {
@@ -3389,7 +3465,7 @@ fn rail_of(role: FeedRole, marked: bool, palette: &Palette) -> Rail {
         match role {
             FeedRole::User => RAIL_MONO_USER,
             FeedRole::Assistant => RAIL_MONO_ASSISTANT,
-            FeedRole::System | FeedRole::Note => RAIL_MONO_QUIET,
+            FeedRole::System | FeedRole::Note | FeedRole::File => RAIL_MONO_QUIET,
         }
     };
     Rail { glyph, color }
@@ -3980,6 +4056,39 @@ fn clamp_boundary(text: &str, mut off: usize) -> usize {
     off.min(text.len())
 }
 
+/// Adds the body of a text shown for reading, by its kind, and — when there is more of it
+/// than the feed takes — where the rest is.
+fn push_viewed(
+    lines: &mut Body,
+    text: &str,
+    viewed: &Viewed,
+    palette: &Palette,
+    width: usize,
+    opts: markdown::RenderOpts,
+    loc: &'static Locale,
+) {
+    match &viewed.kind {
+        ViewKind::Markdown => {
+            lines.extend_marked(markdown::render_marked(text, width, palette, opts));
+        }
+        ViewKind::Code { lang } => {
+            for line in markdown::highlight_code(text, lang, palette) {
+                lines.push(line);
+            }
+        }
+        ViewKind::Plain => {
+            for line in text.trim_end_matches('\n').split('\n') {
+                lines.push(Line::from(line.to_string()));
+            }
+        }
+    }
+    if let Some(save) = &viewed.cut {
+        let more = loc.tf("ui.feed.file_cut", &[("save", save)]);
+        lines.push(Line::default());
+        lines.push(Line::from(Span::styled(more, palette.muted_style())));
+    }
+}
+
 /// Adds the message body: markdown for user, dim text for notes.
 fn push_body(
     lines: &mut Body,
@@ -4063,6 +4172,7 @@ mod tests {
             model: None,
             voice: None,
             edited: false,
+            viewed: None,
         }
     }
 

@@ -40,6 +40,7 @@ mod compaction;
 mod consolidation;
 mod embed_guard;
 mod engines;
+mod files_out;
 mod followups;
 mod generation;
 mod images;
@@ -66,6 +67,7 @@ mod self_consolidation;
 mod settings;
 mod slots;
 mod story_runs;
+mod story_text;
 mod tasks;
 mod title;
 mod tool_loop;
@@ -856,7 +858,8 @@ struct Orchestrator {
     /// The turn reserved for a message whose pasted images wait for their names.
     parked: Option<pasted_names::ParkedTurn>,
     /// Channel for what a launch handed to the desktop's handler came back as (`/file open`,
-    /// `/file folder`; a blocking task → the loop). See [`attachments`].
+    /// `/file folder`), and for a file read or written off the loop (`/file view`,
+    /// `/file save`); a blocking task → the loop. See [`attachments`], [`files_out`].
     open_tx: UnboundedSender<OpenResult>,
     /// Images staged for each chat's **next** message (`/image attach`, spec §9.10).
     /// Session-only and deliberately not persisted: what was staged but never sent is a
@@ -1127,6 +1130,9 @@ impl Orchestrator {
             AppCommand::FileList => self.handle_file_list(),
             AppCommand::FileOpen { target } => self.handle_file_open(target),
             AppCommand::FileFolder => self.handle_file_folder(),
+            AppCommand::FileView { target } => self.handle_file_view(target),
+            AppCommand::FileSave { line } => self.handle_file_save(&line),
+            AppCommand::Story(command) => self.handle_story(command),
             AppCommand::ProjectAttach { path } => self.handle_project_attach(path),
             AppCommand::ProjectDetach => self.handle_project_detach(),
             AppCommand::ProjectStatus => self.handle_project_status(),

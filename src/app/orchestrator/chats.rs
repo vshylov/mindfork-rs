@@ -18,7 +18,7 @@ use super::Orchestrator;
 /// the path as given when it cannot (`canonicalize` needs the file to exist, so
 /// this is called *after* the write — and on the failure paths it falls back
 /// rather than hiding the name).
-fn display_path(path: &Path) -> String {
+pub(super) fn display_path(path: &Path) -> String {
     std::fs::canonicalize(path)
         .map(|p| {
             // Windows' canonical form carries the `\\?\` verbatim prefix, which

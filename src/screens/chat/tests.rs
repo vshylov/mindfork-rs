@@ -844,6 +844,290 @@ fn a_refresh_leaves_a_reader_on_the_rows_they_are_reading() {
     );
 }
 
+/// A chapter as `/file view` sends it: a heading and more lines than a 40x14 frame has.
+fn chapter() -> crate::features::file_view::FileView {
+    let body: Vec<String> = (0..30).map(|i| format!("Абзац-{i} главы.")).collect();
+    crate::features::file_view::FileView::new(
+        "story://c/s/chapter/1".into(),
+        "глава 1.md".into(),
+        "20.0 KB".into(),
+        &format!(
+            "## Жёлтый пуховик\n\n**Дождь** шёл.\n\n{}",
+            body.join("\n\n")
+        ),
+        crate::features::file_view::ViewKind::Markdown,
+        "/file save #1".into(),
+    )
+}
+
+fn viewed(s: &ChatScreen) -> Vec<usize> {
+    let is_file = |(_, m): &(usize, &FeedMessage)| m.role == FeedRole::File;
+    s.feed
+        .iter()
+        .enumerate()
+        .filter(is_file)
+        .map(|(at, _)| at)
+        .collect()
+}
+
+/// `/file view` (docs/research/file-view-and-story-text.md §3.1): the text is read from
+/// its beginning, so the view stands on the block's first row — its header — and not at
+/// the feed's end, where a note would have left it. Markdown is rendered, and the block is
+/// no message: it takes no number.
+#[test]
+fn a_viewed_file_is_read_from_its_first_row() {
+    let mut s = ChatScreen::new();
+    let messages = replies("реплика");
+    open_at(&mut s, gen_id(), &messages, FeedLanding::Tail);
+    screen_rows(&mut s, 40, 14);
+    s.set_file_progress(crate::features::file_command::FileProgress::Viewed(
+        chapter(),
+    ));
+    let rows = screen_rows(&mut s, 40, 14);
+    let header = rows
+        .iter()
+        .position(|r| r.contains("глава 1.md") && r.contains("20.0 KB"));
+    assert_eq!(header, Some(1), "right under the panel's border: {rows:?}");
+    // The block's header and the text's own heading are two things: a row between them.
+    let inside = |row: &str| row.chars().filter(|c| c.is_alphanumeric()).count();
+    assert_eq!(
+        inside(&rows[2]),
+        0,
+        "a blank row under the header: {rows:?}"
+    );
+    assert!(rows[3].contains("Жёлтый пуховик"), "{rows:?}");
+    assert!(
+        rows.iter()
+            .any(|r| r.contains("Дождь шёл") && !r.contains('*')),
+        "rendered, not shown as source: {rows:?}"
+    );
+    assert!(rows.iter().any(|r| r.contains("Абзац-0")), "{rows:?}");
+    assert!(!s.feed_view.is_following());
+    assert_eq!(
+        last_number(&s.feed) as usize,
+        messages.len(),
+        "not a message of the conversation"
+    );
+}
+
+/// The same file again is the same block, moved to the feed's end — and a jump's mark
+/// stays on its message when the block leaves from above it.
+#[test]
+fn viewing_a_file_again_moves_its_block() {
+    let mut s = ChatScreen::new();
+    let messages = replies("реплика");
+    let id = gen_id();
+    open_at(&mut s, id, &messages[..4], FeedLanding::Tail);
+    s.show_file(chapter());
+    for m in &messages[4..] {
+        s.echo_user_message(m.text.clone(), Some(m.id));
+    }
+    assert_eq!(viewed(&s), [4]);
+    s.feed_view.focus_message(&s.feed, messages[6].id, None);
+    s.show_file(chapter());
+    assert_eq!(viewed(&s), [messages.len()], "one block, at the end");
+    assert_eq!(
+        s.feed_view.marked(&s.feed),
+        Some(messages[6].id),
+        "the mark followed its message"
+    );
+    // Another file is a block of its own.
+    let mut other = chapter();
+    other.key = "story://c/s/chapter/2".into();
+    s.show_file(other);
+    assert_eq!(viewed(&s), [messages.len(), messages.len() + 1]);
+}
+
+/// While a reply is being written the block goes above it: under the streaming bubble it
+/// would end the feed, and the next chunk would open a second bubble.
+#[test]
+fn a_file_viewed_under_a_reply_does_not_split_it() {
+    let mut s = ChatScreen::new();
+    open_at(&mut s, gen_id(), &replies("реплика"), FeedLanding::Tail);
+    let turn = gen_id();
+    s.begin_generation(turn, None);
+    s.push_chunk(turn, "Начало ");
+    let bubbles = s.feed.len();
+    s.show_file(chapter());
+    s.push_chunk(turn, "и конец.");
+    assert_eq!(s.feed.len(), bubbles + 1, "one block came, no bubble did");
+    assert_eq!(s.feed.last().unwrap().text, "Начало и конец.");
+    assert_eq!(viewed(&s), [bubbles - 1]);
+    let rows = screen_rows(&mut s, 40, 14);
+    assert!(rows[1].contains("глава 1.md"), "{rows:?}");
+}
+
+/// A background run lands in the open chat while its chapter is being read: the feed is
+/// rebuilt from the stored messages, the block is put back under the message it stood
+/// under, and the reader stays on their row. Opening the chat again is what ends it.
+#[test]
+fn a_viewed_file_survives_a_refresh_and_leaves_with_the_chat() {
+    let mut s = ChatScreen::new();
+    let id = gen_id();
+    let mut messages = replies("реплика");
+    open_at(&mut s, id, &messages, FeedLanding::Tail);
+    // The refresh drops this note, and every row under it moves up: the reader's row is
+    // found by the block it is in, not by its number.
+    s.push_note("заметка");
+    s.show_file(chapter());
+    let mut second = chapter();
+    second.key = "story://c/s/chapter/2".into();
+    s.show_file(second);
+    s.show_file(chapter());
+    screen_rows(&mut s, 40, 14);
+    s.feed_view.scroll_down(10);
+    let reading = feed_body(&mut s);
+    assert!(
+        reading.iter().any(|r| r.contains("Абзац-5")),
+        "precondition: inside the text: {reading:?}"
+    );
+
+    messages.push(Message::assistant("пришло само"));
+    open_at(&mut s, id, &messages, FeedLanding::Hold);
+    assert_eq!(feed_body(&mut s), reading, "the rows did not move");
+    let at = messages.len() - 1;
+    assert_eq!(viewed(&s), [at, at + 1], "above what arrived");
+    let keys: Vec<&str> = s
+        .feed
+        .iter()
+        .filter_map(|m| m.viewed.as_ref().map(|v| v.key.as_str()))
+        .collect();
+    assert_eq!(
+        keys,
+        ["story://c/s/chapter/2", "story://c/s/chapter/1"],
+        "in the order they stood"
+    );
+
+    open_at(&mut s, id, &messages, FeedLanding::Tail);
+    assert!(viewed(&s).is_empty(), "the chat opened again");
+}
+
+/// A text viewed in a chat with no message yet stands above the first one that comes.
+#[test]
+fn a_file_viewed_in_an_empty_chat_stays_above_the_first_message() {
+    let mut s = ChatScreen::new();
+    let id = gen_id();
+    open_at(&mut s, id, &[], FeedLanding::Tail);
+    s.show_file(chapter());
+    open_at(&mut s, id, &replies("реплика"), FeedLanding::Hold);
+    assert_eq!(viewed(&s), [0]);
+}
+
+/// With a chapter open for reading, the feed's end is far below the view. A save leaves the
+/// reader where they are and is said on the status bar; an answer they have to act on — a
+/// refusal, a list — is what the feed goes to. Found on the owner's real story: the note
+/// was written, and nothing on the screen changed.
+#[test]
+fn an_answer_under_a_viewed_file_is_seen() {
+    use crate::features::file_command::FileProgress;
+    let reading = || {
+        let mut s = ChatScreen::new();
+        open_at(&mut s, gen_id(), &[], FeedLanding::Tail);
+        s.show_file(chapter());
+        screen_rows(&mut s, 60, 14);
+        s
+    };
+    let written = || FileProgress::Written {
+        name: "Простой турист".into(),
+        path: "/книги/турист.md".into(),
+        detail: None,
+    };
+    let mut s = reading();
+    let before = screen_rows(&mut s, 60, 14)[..8].to_vec();
+    s.set_file_progress(written());
+    let rows = screen_rows(&mut s, 60, 14);
+    assert_eq!(rows[..8], before, "the reader keeps their place");
+    let said = s.copy_outcome().expect("said on the status bar");
+    assert_eq!(said, ("сохранено: Простой турист", false));
+
+    for answer in [
+        FileProgress::Failed("уже существует".into()),
+        FileProgress::Stories(Vec::new()),
+        FileProgress::Listed {
+            items: Vec::new(),
+            stored: Vec::new(),
+            images: Vec::new(),
+            dir: String::new(),
+        },
+    ] {
+        let mut s = reading();
+        s.set_file_progress(answer);
+        let said = s.feed.last().unwrap().text.clone();
+        let rows = screen_rows(&mut s, 60, 14).join("\n");
+        let head: String = said.chars().take(20).collect();
+        assert!(
+            rows.contains(&head),
+            "{said:?} is not on the screen:\n{rows}"
+        );
+    }
+
+    // At the feed's end the note is in view, and the bar has nothing to add.
+    let mut s = ChatScreen::new();
+    open_at(&mut s, gen_id(), &replies("реплика"), FeedLanding::Tail);
+    screen_rows(&mut s, 60, 14);
+    s.set_file_progress(written());
+    assert_eq!(s.copy_outcome(), None);
+}
+
+/// `/story` reaches the orchestrator whatever it asks, its list is one numbered note, and
+/// a subcommand there is not is answered on the spot.
+#[test]
+fn a_story_command_is_sent_and_its_list_is_numbered() {
+    use crate::features::file_command::{FileProgress, StoryLine};
+    use crate::features::story_command::StoryCommand;
+    let mut s = ChatScreen::new();
+    s.set_server_status(ready_statuses());
+    type_str(&mut s, "/story save сказка.md");
+    assert_eq!(
+        s.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Some(ChatIntent::Story(StoryCommand::Save {
+            line: "сказка.md".into()
+        }))
+    );
+    type_str(&mut s, "/story print");
+    let sent = s.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    assert_eq!(sent, None);
+    assert!(s.feed.last().unwrap().text.contains("/story view"));
+
+    let line = |name: &str, state: &str| StoryLine {
+        name: name.into(),
+        state: state.into(),
+    };
+    s.set_file_progress(FileProgress::Stories(vec![
+        line("Простой турист", "главы: 1–3 из 3"),
+        line("harbour", "главы: 1"),
+    ]));
+    let note = &s.feed.last().unwrap().text;
+    assert!(
+        note.contains("#1 Простой турист — главы: 1–3 из 3") && note.contains("#2 harbour"),
+        "{note}"
+    );
+    s.set_file_progress(FileProgress::Written {
+        name: "Простой турист".into(),
+        path: "/книги/турист.md".into(),
+        detail: Some("главы: 1–3 из 3".into()),
+    });
+    let note = &s.feed.last().unwrap().text;
+    assert!(
+        note.contains("/книги/турист.md") && note.contains("из 3"),
+        "{note}"
+    );
+}
+
+/// A text longer than the feed takes ends on the command that writes all of it.
+#[test]
+fn a_cut_text_names_the_way_to_the_rest() {
+    let mut s = ChatScreen::new();
+    open_at(&mut s, gen_id(), &[], FeedLanding::Tail);
+    let mut long = chapter();
+    long.kind = crate::features::file_view::ViewKind::Plain;
+    long.cut = Some("/file save #1".into());
+    s.show_file(long);
+    s.feed_view.scroll_to_bottom();
+    let rows = screen_rows(&mut s, 40, 14).join("\n");
+    assert!(rows.contains("/file save #1"), "{rows}");
+}
+
 /// A feed that follows its tail still does after a refresh, and shows what
 /// arrived.
 #[test]
@@ -3283,6 +3567,18 @@ fn file_command_intercepted_on_enter() {
     assert_eq!(
         s.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
         Some(ChatIntent::FileList)
+    );
+    type_str(&mut s, "/file view 1");
+    assert_eq!(
+        s.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Some(ChatIntent::FileView { target: "1".into() })
+    );
+    type_str(&mut s, "/file save глава 1.md  d:\\мои  книги");
+    assert_eq!(
+        s.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
+        Some(ChatIntent::FileSave {
+            line: "глава 1.md  d:\\мои  книги".into()
+        })
     );
 }
 
@@ -5776,6 +6072,10 @@ fn every_command_family_is_highlighted_as_it_is_typed() {
         "/reindex",
         "/compact",
         "/file attach x.txt",
+        "/file view #1",
+        "/file save #1 a.md",
+        "/story",
+        "/story save",
         "/project attach .",
         "/project status",
         "/project test-cmd cargo test",
@@ -5904,6 +6204,7 @@ mod read_only_transcript {
             "/clone",
             "/compact",
             "/file attach x.txt",
+            "/story view",
             "/image attach x.png",
             "/project attach .",
         ] {
@@ -8424,6 +8725,9 @@ mod branch_commands {
         c.s.push_error("engine is busy");
         c.s.set_branches(at_end());
         assert_eq!(said(&c), 1, "the note still stands under the error");
+        c.s.show_file(chapter());
+        c.s.set_branches(at_end());
+        assert_eq!(said(&c), 1, "and above a text opened for reading");
 
         // The line continued past it: the place has a bubble and a mark now,
         // and the note above the bubble is left as it was said.

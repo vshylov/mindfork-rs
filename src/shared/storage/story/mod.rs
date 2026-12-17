@@ -35,8 +35,8 @@ use actor::{Actor, Job};
 
 pub use stats::{StoryStats, story_stats_of_file, story_stats_of_image};
 #[cfg(test)]
-pub use status::ChapterState;
-pub use status::{StoryStatus, story_status_of};
+pub use status::{ChapterState, GivenChapter};
+pub use status::{StoryStatus, StoryText, story_status_of, story_text_of};
 pub use writers::{AuthorWriter, RunLogWriter};
 
 /// Why the story database refused or failed. The texts are for logs and for

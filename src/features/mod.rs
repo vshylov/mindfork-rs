@@ -28,6 +28,7 @@ pub mod doc_extract;
 pub mod exit_command;
 pub mod export_command;
 pub mod file_command;
+pub mod file_view;
 pub mod followups;
 pub mod image_command;
 pub mod image_fetch;
@@ -56,6 +57,7 @@ pub mod spellcheck;
 // with the last of them.
 #[allow(dead_code)]
 pub mod story;
+pub mod story_command;
 pub mod terminal_input;
 pub mod themes;
 pub mod time_row;

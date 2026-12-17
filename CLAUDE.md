@@ -190,10 +190,10 @@ Backend selection: `MINDFORK_ENGINE_URL` (external, any OpenAI server) OR
 rented instead of hosted — `python tools/e2e_hf.py run`, see
 `docs/history/remote-e2e-hf.md`.
 
-## Status (2026-12-15, version 0.31.0)
+## Status (2026-12-17, version 0.31.0)
 
-The **M0–M9** plan is done, plus extensive post-M9 work — **5269 unit tests
-green, 328 `#[ignore]`** (live smokes + real-clipboard round trips + the
+The **M0–M9** plan is done, plus extensive post-M9 work — **5306 unit tests
+green, 336 `#[ignore]`** (live smokes + real-clipboard round trips + the
 screenshot-dump and demo-reel regenerators).
 
 **This list is pointers, not summaries.** One line per track, newest first: what
@@ -205,6 +205,11 @@ loaded in full at the start of every session and is capped at 30 000 bytes by
 being recent is dropped, not shortened.
 
 <!-- cyrillic-ok:start -->
+- **A chat's file read and saved, a story as one text** (2026-12-17): `/file view` in the
+  feed, the screen's alone; `/file save`, never over a file; `/story view|save` join the
+  chapters, the database filling those detached. Live **GO**
+  ([docs/research/file-view-and-story-text.md](docs/research/file-view-and-story-text.md),
+  [docs/journal/stories.md](docs/journal/stories.md)).
 - **A message edited in place — `/edit N`** (2026-12-15): the input box becomes the
   message's editor, the box being typed in set aside whole with its undo history; `↑`
   in an empty box edits the last message; the person's messages and replies, nothing

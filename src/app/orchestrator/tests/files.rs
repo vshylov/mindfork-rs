@@ -19,14 +19,14 @@ use crate::features::tools::{ChatEffect, Tool, ToolContext, ToolImage, ToolOutco
 use crate::shared::api::VisionSupport;
 use crate::shared::api::contract::{ChatStream, FinishReason, ToolCallDelta};
 
-const PNG: &[u8] = b"\x89PNG\r\n\x1a\nnot-really-pixels";
+pub(super) const PNG: &[u8] = b"\x89PNG\r\n\x1a\nnot-really-pixels";
 
 fn listing(name: &str) -> ChatFile {
     ChatFile::new(name, FileOrigin::Sandbox, PNG)
 }
 
 /// A bare orchestrator's one open chat; returns its id.
-fn open_chat(orch: &mut Orchestrator) -> Uuid {
+pub(super) fn open_chat(orch: &mut Orchestrator) -> Uuid {
     let profile = Profile::new("P", "sys");
     let chat = Chat::from_profile(&profile, "t");
     let id = chat.id;
@@ -48,7 +48,7 @@ fn files_of(orch: &Orchestrator, chat_id: Uuid) -> Vec<String> {
 }
 
 /// What the bare orchestrator has emitted so far.
-fn drain(rx: &mut UnboundedReceiver<AppEvent>) -> Vec<AppEvent> {
+pub(super) fn drain(rx: &mut UnboundedReceiver<AppEvent>) -> Vec<AppEvent> {
     std::iter::from_fn(|| rx.try_recv().ok()).collect()
 }
 
@@ -79,7 +79,7 @@ fn prepared(
     )
 }
 
-fn failure(events: Vec<AppEvent>) -> Option<String> {
+pub(super) fn failure(events: Vec<AppEvent>) -> Option<String> {
     events.into_iter().find_map(|e| match e {
         AppEvent::FileProgress(FileProgress::Failed(msg)) => Some(msg),
         _ => None,

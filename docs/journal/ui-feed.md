@@ -10,7 +10,7 @@ why, what was measured and what was rejected — the reasoning behind the code, 
 its current shape. For the current shape read the reference documents named above;
 for the traps that recur across areas read [lessons.md](../lessons.md).
 
-## Entries (64)
+## Entries (65)
 
 - Post-M9: mouse-wheel feed scrolling (done)
 - Post-M9: own markdown renderer (tables + LaTeX + theme) (done)
@@ -76,6 +76,7 @@ for the traps that recur across areas read [lessons.md](../lessons.md).
 - Post-M9: where the feed stands after an activation — a variant switch, a reference, the way back (done)
 - Post-M9: what arrives in the open chat by itself touches nothing of the person's (done)
 - Post-M9: a rewrap keeps the line on the view's first row, and a search hit lands on its match (done)
+- Post-M9: a chat's file read in the feed, and saved to disk (done)
 
 ### Post-M9: mouse-wheel feed scrolling (done)
 - **The mouse wheel scrolls the feed** on par with `PageUp/PageDown`. `ratatui::init()`
@@ -4051,3 +4052,53 @@ Stage 1's 16 checks still pass.
   the same line, and back at 100 columns it was the row it had been.
 - **`Ctrl+T` and `Ctrl+O`** in the middle of a chat: works perfectly.
 - **A search hit** deep in a long reply: works perfectly.
+
+### Post-M9: a chat's file read in the feed, and saved to disk (done)
+
+2026-12-17. Asked for by the owner after the first real story written with the story tools:
+a chapter lands as an attachment with no file behind it, so `/file open` refused it, and
+nothing else showed it or wrote it out. Design and forks:
+[docs/research/file-view-and-story-text.md](../research/file-view-and-story-text.md)
+(F1, F3, F4 the owner's, as recommended). The second half, the story as one text, is in
+[stories.md](stories.md).
+
+**What was done.**
+
+- **`/file view <name|#N>`** — a feed item of its own role, `FeedRole::File`: a header
+  with the name and size, the body by the name's extension (markdown, code, plain), the
+  view on its first row. Not stored, not sent, not numbered.
+- **`/file save <name|#N> [path]`** — the chat's copy byte for byte, or the text where
+  that is all there is; `create_new`, so never over a file; the absolute path in the note.
+- Both read the disk off the loop and answer through `/file open`'s channel.
+
+**Decisions.**
+
+- **The block has an id of its own.** A refresh rebuilds the feed from stored messages, and
+  a background run landing in the open chat is one — exactly what a chat with a story has.
+  The viewed items are taken out with the message each stands under and put back, and the
+  reader's row is found by the block's id.
+- **Above a reply being written**, not under it: under the streaming bubble the next chunk
+  opens a second one (docs/lessons.md §5).
+- **The line of a `save` is split where the list is known.** The chapters' names hold
+  spaces and so do paths. Quotes, else `#N`, else the longest run of leading words that
+  names a file.
+- **The cap is measured.** On a debug build 400 KB costs 11 ms a frame and 0.12 s
+  (markdown) to 1.3 s (highlighted code) once; 10,000 lines bound the rows, since the feed
+  scrolls by a `u16` of them.
+
+**Found by looking at the real story.** With every test green, the owner's chat was drawn
+through the commands, and `/story save` after `/story view` changed nothing on the screen:
+its note stood under 400 rows. The same had always been true of `/file list` for anyone who
+had scrolled up. An answer the person acts on takes the feed to itself now
+(`push_answer`); a save keeps the reader's place and is said on the status bar.
+
+**Checked.** 25 mutants over both halves, one build (`MF_MUTANT`): 24 killed at first; the
+survivor, a reader's row found by the block's id, needed a note *above* the block for the
+rows to shift, and the refresh test has one now. The built binary in a hidden console
+(`mindfork demo`): a 55 KB text attached, viewed from its first row, paged, saved byte for
+byte with `saved: …` on the bar, the second save refused in view. 5306 tests green. The
+commands are the person's and reach no model: no live run is due for this half.
+
+**The owner's look** (Windows Terminal, 2026-12-17, the real story): both commands work. One
+change asked for and made: a blank row under the block's header, which ran together with
+the heading the text itself opens with.

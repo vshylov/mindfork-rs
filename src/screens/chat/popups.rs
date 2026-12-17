@@ -238,7 +238,7 @@ impl ChatScreen {
             let who = match item.role {
                 FeedRole::User => glyphs.user_icon,
                 FeedRole::Assistant => glyphs.assistant_icon,
-                FeedRole::System | FeedRole::Note => glyphs.system_icon,
+                FeedRole::System | FeedRole::Note | FeedRole::File => glyphs.system_icon,
             };
             rows.push(PickerRow {
                 lead: format!("#{number} {who}"),
