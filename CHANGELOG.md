@@ -49,9 +49,22 @@ split by subsystem.
   title, every chapter word for word. It works for stories already written, for one that
   is not finished yet, and after its chapters were taken out of the chat. The assistant
   knows the commands and names them when you ask for the whole story.
+- **Paths are completed in the settings too.** A field that holds a model, a projector, a
+  `llama-server` binary, Python, the file tools' folder, an MCP server's command or the
+  file to import servers from shows a list under its editor: the GGUF models of a folder
+  (a split model once, with how many of its parts are there), the programs, the `.json`
+  files, and the folders on the way. `Tab` writes the highlighted row, `Enter` writes it
+  while the path is not finished and saves it once it is, `Esc` closes the list. An empty
+  field starts from the folder of the setting next to it, your home folder and the drives;
+  a name nothing in the folder is called is said so before it is saved.
 
 ### Changed
 
+- **A path saved in the settings has its `~` written out**, and the quotes it was pasted
+  in are dropped: `~/models/x.gguf` is stored as the full path, which `llama-server`,
+  Python and an MCP server all understand. Before, the `~` was kept and nothing read it.
+- **Sizes past a gigabyte are shown in GB** — `4.6 GB` rather than `4737.3 MB` — in the
+  chat's files and the completion lists.
 - **A part of a profile's name is completed before it is acted on.** `/new wri`,
   `/profile delete wri`, `/impersonation use` and `/impersonation delete` took the part at
   once; now the first `Enter` writes the name out and the second runs the command.

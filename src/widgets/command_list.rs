@@ -1,10 +1,12 @@
 //! The list of commands over the input box while one is typed
-//! (docs/research/command-completion.md §3.1, spec §11.5).
+//! (docs/research/command-completion.md §3.1, spec §11.5), and of the paths under a
+//! settings field's editor (docs/research/settings-path-completion.md §3.1).
 //!
 //! Not a popup: it takes no keys and no focus, dims nothing and asks for no room of its
 //! own — it is drawn over the feed's last rows, or not at all where the feed is too short
-//! ([`height`]). What its rows are and which one is highlighted is the chat screen's
-//! (`screens::chat::completion`).
+//! ([`height`]); on the settings screen in the rows a caller found for it ([`render_in`]).
+//! What its rows are and which one is highlighted is the screen's
+//! (`screens::chat::completion`, `screens::settings::paths`).
 
 use std::borrow::Cow;
 
@@ -79,9 +81,17 @@ pub fn height(rows: usize, feed_h: u16) -> u16 {
     if rows == 0 || feed_h < FEED_MIN {
         return 0;
     }
-    let rows = u16::try_from(rows).unwrap_or(ROWS_MAX).min(ROWS_MAX);
-    (rows + BORDER).min(feed_h - 1)
+    wanted(rows).min(feed_h - 1)
 }
+
+/// The rows of the screen a list of `rows` takes where it has all it wants.
+pub fn wanted(rows: usize) -> u16 {
+    let rows = u16::try_from(rows).unwrap_or(ROWS_MAX).min(ROWS_MAX);
+    rows + BORDER
+}
+
+/// The fewest rows of the screen a list is worth drawing in: its border and three rows.
+pub const SMALLEST: u16 = ROWS_MIN + BORDER;
 
 /// Draws the list on the last rows of `feed`. Its border stands where the feed's would:
 /// the two are as wide, so the list reads as a panel between the conversation and the box
@@ -104,6 +114,24 @@ pub fn render(
         height: h,
         ..feed
     };
+    render_in(frame, area, rows, highlighted, frames, scroll, palette);
+}
+
+/// Draws the list in all of `area`, which a caller has found room for: its border, and the
+/// rows that fit inside it.
+pub fn render_in(
+    frame: &mut Frame,
+    area: Rect,
+    rows: &[CommandRow<'_>],
+    highlighted: Option<usize>,
+    frames: &Frames<'_>,
+    scroll: &mut ListScroll,
+    palette: &Palette,
+) {
+    let h = area.height;
+    if h <= BORDER || rows.is_empty() {
+        return;
+    }
     frame.render_widget(Clear, area);
     let on_border = usize::from(area.width.saturating_sub(4));
     let block = palette

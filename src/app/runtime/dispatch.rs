@@ -137,6 +137,16 @@ pub(super) fn apply_event(
             folder,
             found,
         } => screen.set_folder(row, folder, found),
+        // A settings field's folder: a screen that has been closed meanwhile drops it.
+        AppEvent::FolderRead {
+            asker: PathFor::Field(used),
+            folder,
+            found,
+        } => {
+            if let ActiveScreen::Settings(settings) = active {
+                settings.set_folder(used, folder, found);
+            }
+        }
         AppEvent::GenerationStarted {
             generation_id,
             model,

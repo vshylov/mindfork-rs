@@ -80,7 +80,7 @@ impl SettingsScreen {
         self.render_fields(frame, fields_area, &defaults);
 
         // The editor on top — with a real cursor (`InputBox::render` requires `&mut`).
-        self.render_editor_popup(frame, area, &palette);
+        self.render_editor_popup(frame, area, inner, &palette);
 
         // The Choice-field picker popup — on top (the editor/choice are closed while
         // searching).
@@ -191,10 +191,27 @@ impl SettingsScreen {
             .is_some_and(|d| value_text(&d.kind, loc) != value_text(&f.kind, loc))
     }
 
-    /// Draws the field editor popup, when one is open (a no-op otherwise).
-    fn render_editor_popup(&mut self, frame: &mut Frame, area: Rect, palette: &Palette) {
+    /// Draws the field editor popup, when one is open (a no-op otherwise), and under it
+    /// the list of a field that holds a path (docs/research/settings-path-completion.md
+    /// §3.1) — in `inner`, the panel's rows.
+    fn render_editor_popup(
+        &mut self,
+        frame: &mut Frame,
+        area: Rect,
+        inner: Rect,
+        palette: &Palette,
+    ) {
         let loc = self.loc();
         let newline_key = self.config.interface.newline_key;
+        let Some(multiline) = self.editor.as_ref().map(|e| e.multiline) else {
+            return;
+        };
+        let popup = if multiline {
+            centered_rect(80, 40, multiline_popup_height(area), area)
+        } else {
+            centered_rect(60, 30, 3, area)
+        };
+        let paths = self.path_layout(popup, inner);
         let Some(editor) = self.editor.as_mut() else {
             return;
         };
@@ -207,6 +224,9 @@ impl SettingsScreen {
                 "ui.editor.multiline_footer",
                 &[("newline", crate::shared::keys::newline_chord(newline_key))],
             )
+        } else if paths.is_drawn() {
+            // The list's legend says what `Enter` and `Esc` do now.
+            loc.t("ui.settings.ui.editor_bare").to_string()
         } else {
             loc.t("ui.settings.ui.editor_single").to_string()
         };
@@ -218,11 +238,6 @@ impl SettingsScreen {
             ),
             None => base_title,
         };
-        let popup = if editor.multiline {
-            centered_rect(80, 40, multiline_popup_height(area), area)
-        } else {
-            centered_rect(60, 30, 3, area)
-        };
         // A large multiline popup (system message/greeting)
         // dims the background so it doesn't blend in; compact single-line strips —
         // don't (an in-place edit).
@@ -230,9 +245,12 @@ impl SettingsScreen {
             dim_background(frame, palette);
         }
         frame.render_widget(Clear, popup);
-        editor
-            .input
-            .render(frame, popup, RenderOpts::focused(&title), palette);
+        let opts = RenderOpts {
+            rest: &paths.rest,
+            ..RenderOpts::focused(&title)
+        };
+        editor.input.render(frame, popup, opts, palette);
+        self.render_path_list(frame, paths);
     }
 
     /// Draws the Choice-field picker popup: the option list, the current one marked.

@@ -384,14 +384,18 @@ fn cut_point(text: &str, budget: usize) -> usize {
         .unwrap_or(end)
 }
 
-/// A compact human-readable file size (`840 B`, `12.3 KB`, `1.4 MB`) — shown to
+/// A compact human-readable file size (`840 B`, `12.3 KB`, `1.4 MB`, `4.6 GB`) — shown to
 /// the user in notes/`/file list` and to the model in the pinned block, so it
 /// lives here rather than in either consumer.
 pub fn format_bytes(bytes: usize) -> String {
     const KB: f64 = 1024.0;
     const MB: f64 = KB * 1024.0;
+    // A model's weights are gigabytes (docs/research/settings-path-completion.md §3.1).
+    const GB: f64 = MB * 1024.0;
     let b = bytes as f64;
-    if b >= MB {
+    if b >= GB {
+        format!("{:.1} GB", b / GB)
+    } else if b >= MB {
         format!("{:.1} MB", b / MB)
     } else if b >= KB {
         format!("{:.1} KB", b / KB)
@@ -704,6 +708,7 @@ mod tests {
         assert_eq!(format_bytes(840), "840 B");
         assert_eq!(format_bytes(12_595), "12.3 KB");
         assert_eq!(format_bytes(1_468_006), "1.4 MB");
+        assert_eq!(format_bytes(4_967_497_184), "4.6 GB");
     }
 
     #[test]

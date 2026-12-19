@@ -5317,6 +5317,39 @@ message**: it's multiline by nature, so it's edited in a **large multiline popup
 with long-line wrapping, where `Shift+Enter` inserts a line break and `Enter`
 commits (like in the chat input box, see [11.5](#115-input-and-editing-spellcheck)).
 
+**A field that holds one path** completes it as the chat completes a command's path
+(§11.5, a folder at a time, the same reader and matcher;
+docs/research/settings-path-completion.md). The fourteen fields: the three binaries,
+the three models, the two projectors and the two draft models of `llama-server`, Python,
+the file tools' folder, an MCP server's command and the import's file; not the argument
+lines (`extra_args`, an MCP server's arguments), whose paths sit inside a command line.
+
+- **What is listed** goes by the field: folders first, then the GGUF files a model's field
+  takes — a split model by its first part only, with its parts there and their size
+  together (`3 parts · 61.2 GB`, `1 of 2 parts …` when one is missing), a projector marked
+  by its `mmproj` name — the programs (`PATHEXT` on Windows, the executable bit elsewhere,
+  less the shared libraries), the `.json` files of the import, and folders alone for the
+  file tools' folder. A file not listed is still taken typed to its end.
+- **Where it starts.** An empty field lists the places: the folder of the setting beside
+  it (the model's, for its projector and its draft; the assistant's, for the other slots'
+  model and binary), the folder Claude Desktop keeps its config in (the import), `~/`,
+  and the drives or `/`. Never the folder the application was started in: a relative path
+  would be read from wherever the next start happens to be. **A bare name** (`npx`,
+  `python3`) or a relative path gets no list; it is saved as before.
+- **The list stands under the strip**, over it where only there it fits, else on the side
+  with more room; a window with no room for it keeps the rest of the name after the
+  cursor. The strip's title gives way to the list's legend.
+- **The keys**: `↑`/`↓` choose; `Tab` — and `→` at the text's end — completes by the
+  highlighted row and never saves; **`Enter` completes a path that is not whole and saves
+  one that is**, never both in one press (an empty field is whole: the default); `Esc`
+  closes the list, which stays closed while the editor is open (`Tab` opens it again),
+  and the next `Esc` closes the editor. A click highlights a row, a double click is
+  `Enter` there, the wheel scrolls it.
+- **A name nothing in the folder is called** is said so in one muted row, *`Enter` saves
+  it as typed*: a warning, not a refusal — the drive may be out.
+- **Saved** trimmed, without the quotes it was pasted in, and with `~` written out as the
+  home folder, which none of the settings' readers knows (`~name` stays a name).
+
 **The "API Key" field** (the Model/Impersonation/Embeddings/Speech subsections, in
 every mode that can need a key — the clouds and `external`; a managed server is a
 local process and shows none) — a special case of a text field: its **value is a
@@ -5383,6 +5416,7 @@ docs/history/external-api-key.md.
 | `Ctrl+U` | write a message as the user (impersonation, §11.8) |
 | `Ctrl+E` | take back the last exchange: the text is returned to the input box, the exchange stays as a branch (§11.7) |
 | `Tab` (a command being typed) | complete it from the list over the box; `Enter` completes too and runs the command once it is whole, `↑`/`↓` choose, `Esc` closes the list (§11.5) |
+| `Tab` (a settings field that holds a path) | complete the path from the list under the editor; `Enter` completes too and saves it once it is whole, `↑`/`↓` choose, `Esc` closes the list and the next one the editor (§11.6) |
 | `↑` (empty input box) | edit the person's last message in place (`/edit N` for any other; §11.5, §11.7) |
 | `/tts [N\|all\|stop\|pause\|resume]` | speak the chat's messages / stop / pause / resume (§11.9) |
 | `Ctrl+K` | clear all text in the input box (undo it — `Ctrl+Z`) |

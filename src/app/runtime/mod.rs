@@ -733,7 +733,16 @@ fn run_loop(
             let _ = cmd_tx.send(AppCommand::ReadFolder { asker, folder });
             folder_asked = Instant::now();
         }
-        let folder_due = frame_waits_for_folder(&screen, folder_asked.elapsed());
+        // The same for a settings field that holds a path
+        // (docs/research/settings-path-completion.md §3.8).
+        if let ActiveScreen::Settings(settings) = &mut active
+            && let Some((used, folder)) = settings.take_folder_request()
+        {
+            let asker = PathFor::Field(used);
+            let _ = cmd_tx.send(AppCommand::ReadFolder { asker, folder });
+            folder_asked = Instant::now();
+        }
+        let folder_due = frame_waits_for_folder(&screen, &active, folder_asked.elapsed());
         // The mouse follows the frame about to be drawn (research F7): every
         // change that could move it — a key, a screen opened or closed, a
         // settings snapshot — also makes the frame dirty, so the request
@@ -1289,8 +1298,9 @@ fn mouse_wanted(screen: &ChatScreen, placeholder: Option<WayOut>) -> bool {
 }
 
 /// Whether the next frame is held for a folder asked for `since` ago ([`FOLDER_WAIT`]).
-fn frame_waits_for_folder(screen: &ChatScreen, since: Duration) -> bool {
-    since < FOLDER_WAIT && screen.folder_is_awaited()
+fn frame_waits_for_folder(screen: &ChatScreen, active: &ActiveScreen, since: Duration) -> bool {
+    let settings = matches!(active, ActiveScreen::Settings(s) if s.folder_is_awaited());
+    since < FOLDER_WAIT && (screen.folder_is_awaited() || settings)
 }
 
 /// One input tick: polls `source` for `wait` ([`TICK`]), collects the available

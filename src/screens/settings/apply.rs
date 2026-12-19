@@ -462,6 +462,7 @@ impl SettingsScreen {
             input,
             multiline,
             error: None,
+            paths: paths::path_use(id).map(paths::PathList::new),
         });
     }
 
@@ -471,6 +472,12 @@ impl SettingsScreen {
         // the rest of the configuration to judge (an MCP server id has to be
         // unique among the others), and a validator holding the editor borrow
         // could not look at it.
+        // The list under a path field's strip takes its keys first: `Enter` on a
+        // name begun completes it and saves nothing
+        // (docs/research/settings-path-completion.md §3.4–§3.5).
+        if self.path_key(&key) {
+            return None;
+        }
         let ed = self.editor.as_ref()?;
         // The key is the one being edited here: a choice changed a row up
         // applies to the very next editor opened (spec §11.5).
@@ -813,6 +820,15 @@ impl SettingsScreen {
 
     /// Applies text from the editor to a field and returns a save intent.
     pub(super) fn apply_text(&mut self, id: FieldId, text: &str) -> Option<SettingsIntent> {
+        // A path is saved without its quotes and with `~` written out
+        // (docs/research/settings-path-completion.md §3.7).
+        let saved;
+        let text = if paths::path_use(id).is_some() {
+            saved = paths::saved_path(text);
+            saved.as_str()
+        } else {
+            text
+        };
         let trimmed = text.trim();
         // The secret isn't stored in the config working copy — it goes as a separate
         // intent (the orchestrator encrypts it with the machine key). Empty input =

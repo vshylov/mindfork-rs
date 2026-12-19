@@ -253,6 +253,18 @@ pub(super) fn process_input_batch(
                     quit |= handle_key_event(key, screen, active, help, back, cmd_tx, clipboard);
                 }
             }
+            // The same under a settings field's list of paths
+            // (docs/research/settings-path-completion.md §3.10).
+            Chunk::Paste(text) if matches!(&*active, ActiveScreen::Settings(s) if s.keys_of_batch(&text).is_some()) => {
+                if let ActiveScreen::Settings(settings) = active
+                    && let Some((typed, key)) = settings.keys_of_batch(&text)
+                {
+                    let typed = typed.to_string();
+                    settings.handle_paste(&typed);
+                    let key = KeyEvent::new(key, KeyModifiers::NONE);
+                    quit |= handle_key_event(key, screen, active, help, back, cmd_tx, clipboard);
+                }
+            }
             // A clipboard paste: on the settings screen — into the active field editor; in
             // the chat — into the input box (never sends); the list has no paste target.
             // `Chunk::Paste` — a reconstruction from key events (Windows); we reconcile it

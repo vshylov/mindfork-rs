@@ -7,6 +7,9 @@ completed, by the pattern of the commands' completion*
 `/file attach` and the rest). **The forks of §4 decided by the owner the same day**: F1 (a),
 the list under the strip and over it where the height is short; **F2 (b)**, `Esc` closes the
 list first, as in the chat; F3, F4, F5 and F6 (a), as recommended. §3 is written to them.
+**Built** the same day in two stages (`refactor/disk-paths-asker`,
+`feat/settings-path-completion`); §7 records where the build left the design. **The owner's
+look** in Windows Terminal, the same day: works well.
 
 ## 1. Summary
 
@@ -247,7 +250,8 @@ muted rows (`ui.complete.no_folder`, …), with the wording of the last fitted t
 A `~` in the strip — written by the list or typed — is **written out when the field is
 saved** (F3): `~/work/GGUF/x.gguf` is stored as `/home/<name>/work/GGUF/x.gguf`, which every
 reader of the setting understands. The field shows the stored value afterwards, so what is
-kept is in view. `~name`, another person's, stays a name, as in `typed_path`.
+kept is in view. `~name`, another person's, stays a name, as in `typed_path`. The quotes a
+path was pasted in go too — the opening one even when it is not closed (§7).
 
 ### 3.8 Reading the folder
 
@@ -408,3 +412,24 @@ run** with F3 (a): the engine, the memory and the tools are not touched.
 **Documents**: spec §11.6 (the settings) and §11.7 (the keys), architecture §10, the
 manual's settings chapter, the settings help rows, CHANGELOG, the journal entry
 (`docs/journal/ui-screens.md`).
+
+## 7. Where the build left the design
+
+- **An empty field asks for a folder too**: the folder `""`, which `read` answers for a
+  field with the places (§3.3), off the interface's thread like any other — the
+  config folder of the import is asked whether it is there. The neighbouring setting's
+  folder is the screen's to add, from its working copy of the config.
+- **A list of one or two rows is drawn.** The smallest height a list is worth (§3.9) is
+  for a list that is cut; one muted row needs three, and the first build refused it in
+  every window.
+- **The rest of a name had never been drawn in a single-line box**: the widget's
+  single-line path, which every settings editor takes, did not read `rest`. Found by the
+  first small-window test, fixed in the widget (`SingleLine`).
+- **An opening quote is dropped on save even when nothing closes it.** The list completes
+  past the quote and leaves it standing, so `"/m/gem`, `Enter`, `Enter` would have saved a
+  quote; one a name ends with, that nothing opened, stays.
+- **`Esc` closes the list when it is seen** — drawn, or the rest of a name after the
+  cursor in a window with no room for the list — as the chat's `seen` does; §3.4's "where
+  the list is not drawn" is the case with neither.
+- **Sizes past a gigabyte in GB** (§3.1) for every list and the chat's files alike:
+  `format_bytes` is one function.

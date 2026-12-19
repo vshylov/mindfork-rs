@@ -326,6 +326,14 @@ impl KeyOutcome {
     }
 }
 
+/// What [`InputBox::render`] hands its single-line path: the options it reads there.
+struct SingleLine<'a> {
+    focused: bool,
+    command: bool,
+    placeholder: &'a str,
+    rest: &'a str,
+}
+
 /// Input-box render parameters — a bundle instead of six positional arguments
 /// (a precedent — `StatusModel`, SOLID stage 4a). `title` — the border's title;
 /// `focused` places the cursor and (on an empty field) hides the placeholder
@@ -1751,7 +1759,13 @@ impl InputBox {
         // The mask always goes through the single-line path — it's the only one
         // where it applies (a safety net in case the field was masked while `single_line == false`).
         if self.single_line || self.mask {
-            self.render_single_line(frame, inner, focused, command, placeholder, palette);
+            let line = SingleLine {
+                focused,
+                command,
+                placeholder,
+                rest,
+            };
+            self.render_single_line(frame, inner, line, palette);
             return;
         }
 
@@ -1876,11 +1890,15 @@ impl InputBox {
         &mut self,
         frame: &mut Frame,
         inner: Rect,
-        focused: bool,
-        command: bool,
-        placeholder: &str,
+        opts: SingleLine<'_>,
         palette: &Palette,
     ) {
+        let SingleLine {
+            focused,
+            command,
+            placeholder,
+            rest,
+        } = opts;
         let view_w = inner.width.max(1) as usize;
         self.last_width = view_w;
         // The mask substitutes characters **before** any width calculations:
@@ -1944,6 +1962,14 @@ impl InputBox {
         if focused {
             let cursor_x = inner.x + (cursor_vw - self.hscroll) as u16;
             let x = cursor_x.min(inner.x + inner.width.saturating_sub(1));
+            // The rest of a name being completed, cut at the strip's end; a secret has none.
+            let room = usize::from((inner.x + inner.width).saturating_sub(cursor_x));
+            if !rest.is_empty() && !self.mask && room > 0 {
+                let muted = palette.muted_style();
+                frame
+                    .buffer_mut()
+                    .set_stringn(cursor_x, inner.y, rest, room, muted);
+            }
             frame.set_cursor_position((x, inner.y));
         }
     }

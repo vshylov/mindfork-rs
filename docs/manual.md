@@ -821,6 +821,27 @@ Eight sections, and these four are the ones worth a visit early.
 Every field has a description under the list, and `/` opens a search across every
 setting in every section.
 
+**A path is completed as you type it.** In a field that holds one file or folder —
+a model, a projector, a `llama-server` binary, Python, the file tools' folder, an MCP
+server's command or the file to import servers from — a list under the editor shows
+what the folder holds for that field: the GGUF models (a split model once, by its
+first part, with how many parts are there), the programs, the `.json` files, and the
+folders on the way. `Tab` writes the highlighted row, `↑`/`↓` choose, and `Enter`
+writes it too while the path is not finished and saves it once it is — one press
+never does both. An empty field starts from the places: the folder of the setting
+next to it (the model's, for its projector), your home folder, the drives.
+
+- **`Esc`** closes the list, and it stays closed while you edit: `Enter` then saves
+  what you typed as it stands. `Tab` brings the list back; a second `Esc` closes the
+  editor.
+- **A name nothing in the folder is called** gets one grey row saying so. `Enter`
+  still saves it — the drive may simply be out.
+- **`~` is written out** when the field is saved, and the quotes a path was pasted
+  in are dropped: what is stored is what every program understands.
+- **A bare program name** (`npx`, `python3`) gets no list and is saved as typed: the
+  system finds it on its own. A relative path gets none either, because it would be
+  read from whatever folder the app happens to be started in next time.
+
 **Colour mode.** *Interface → Colour mode* decides whose colours the screen is
 drawn in:
 
