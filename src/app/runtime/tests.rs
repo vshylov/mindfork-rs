@@ -300,7 +300,8 @@ fn a_frame_waits_for_a_folder_and_not_for_long() {
     let (row, folder) = screen.take_folder_request().expect("a folder");
     assert!(frame_waits_for_folder(&screen, at_once));
     assert!(!frame_waits_for_folder(&screen, FOLDER_WAIT));
-    let found = crate::features::command_paths::read(row, &folder, screen.loc());
+    let asker = PathFor::Command(row);
+    let found = crate::features::command_paths::read(asker, &folder, screen.loc());
     let mut active = ActiveScreen::Chat;
     let (cmd_tx, _cmd_rx) = tokio::sync::mpsc::unbounded_channel();
     apply_event(
@@ -310,7 +311,7 @@ fn a_frame_waits_for_a_folder_and_not_for_long() {
         &mut None,
         &cmd_tx,
         AppEvent::FolderRead {
-            command: row,
+            asker,
             folder,
             found: found.into(),
         },

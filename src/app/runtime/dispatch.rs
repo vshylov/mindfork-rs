@@ -133,10 +133,10 @@ pub(super) fn apply_event(
         AppEvent::Branches(view) => screen.set_branches(*view),
         AppEvent::CommandValues { chat, answer } => screen.set_command_values(chat, answer),
         AppEvent::FolderRead {
-            command,
+            asker: PathFor::Command(row),
             folder,
             found,
-        } => screen.set_folder(command, folder, found),
+        } => screen.set_folder(row, folder, found),
         AppEvent::GenerationStarted {
             generation_id,
             model,

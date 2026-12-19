@@ -37,6 +37,7 @@ use uuid::Uuid;
 use crate::app::events::{
     AppCommand, AppEvent, BackgroundKind, ClipboardImage, FeedLanding, FeedPlace, TaskList,
 };
+use crate::features::command_paths::PathFor;
 use crate::features::spellcheck::{SpellChecker, dict};
 use crate::screens::changes::{ChangesIntent, ChangesScreen};
 use crate::screens::chat::{ChatIntent, ChatScreen};
@@ -727,8 +728,9 @@ fn run_loop(
         if let Some(asked) = screen.take_values_request() {
             let _ = cmd_tx.send(AppCommand::CommandValues(asked));
         }
-        if let Some((command, folder)) = screen.take_folder_request() {
-            let _ = cmd_tx.send(AppCommand::ReadFolder { command, folder });
+        if let Some((row, folder)) = screen.take_folder_request() {
+            let asker = PathFor::Command(row);
+            let _ = cmd_tx.send(AppCommand::ReadFolder { asker, folder });
             folder_asked = Instant::now();
         }
         let folder_due = frame_waits_for_folder(&screen, folder_asked.elapsed());
