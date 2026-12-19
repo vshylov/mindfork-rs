@@ -8,7 +8,8 @@ completed, by the pattern of the commands' completion*
 the list under the strip and over it where the height is short; **F2 (b)**, `Esc` closes the
 list first, as in the chat; F3, F4, F5 and F6 (a), as recommended. §3 is written to them.
 **Built** the same day in two stages (`refactor/disk-paths-asker`,
-`feat/settings-path-completion`); §7 records where the build left the design.
+`feat/settings-path-completion`); §7 records where the build left the design. **The owner's
+look** in Windows Terminal, the same day: works well.
 
 ## 1. Summary
 

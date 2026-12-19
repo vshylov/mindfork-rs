@@ -4303,8 +4303,8 @@ line and switches nothing**.
   stood over the strip; `nope` gave *nothing here is called so; Enter saves it as typed*;
   `Esc` closed the list, the next the editor.
 - **No live model run** (research §6): the engine, the memory and the tools are not
-  touched. The owner's look in Windows Terminal is the remaining check — the list covers
-  the field pane and the description panel.
+  touched. **The owner's look in Windows Terminal**, the same day: works well — the list
+  over the field pane and the description panel included.
 - **Docs.** spec §11.6 (a paragraph), §11.7 (a row); architecture §10; the manual §8;
   the settings help row (`Tab`); CHANGELOG (Added, Changed). Unit tests 5433 green,
   336 `#[ignore]`.
