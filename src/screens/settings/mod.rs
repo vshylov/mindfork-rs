@@ -56,6 +56,7 @@ pub(crate) static HELP_SECTION: HelpSection = HelpSection {
         ("Tab / Shift+Tab", "ui.help.set_sections"),
         ("↑/↓", "ui.help.set_rows"),
         ("Enter", "ui.help.set_enter"),
+        ("Tab", "ui.help.set_path"),
         ("←/→", "ui.help.set_cycle"),
         ("Space", "ui.help.set_toggle"),
         ("Del", "ui.help.set_reset"),
@@ -971,6 +972,9 @@ struct Editor {
     /// language: the editor doesn't close on `Enter`, the label turns red.
     /// `None` — the input is valid.
     error: Option<String>,
+    /// The list of names under the strip, for a field that holds a path
+    /// (docs/research/settings-path-completion.md); `None` — another field.
+    paths: Option<paths::PathList>,
 }
 
 /// Focus: the left section menu or the field list on the right.
@@ -1163,11 +1167,14 @@ mod catalog;
 mod choice;
 mod helpers;
 mod mouse;
+mod paths;
 mod picker;
 mod render;
 mod review;
 mod search;
 mod spec;
 
+#[cfg(test)]
+mod paths_tests;
 #[cfg(test)]
 mod tests;

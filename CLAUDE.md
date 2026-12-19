@@ -192,7 +192,7 @@ rented instead of hosted — `python tools/e2e_hf.py run`, see
 
 ## Status (2026-12-19, version 0.31.0)
 
-The **M0–M9** plan is done, plus extensive post-M9 work — **5407 unit tests
+The **M0–M9** plan is done, plus extensive post-M9 work — **5433 unit tests
 green, 336 `#[ignore]`** (live smokes + real-clipboard round trips + the
 screenshot-dump and demo-reel regenerators).
 
@@ -205,6 +205,12 @@ loaded in full at the start of every session and is capped at 30 000 bytes by
 being recent is dropped, not shortened.
 
 <!-- cyrillic-ok:start -->
+- **A path completed in the settings — track complete** (2026-12-19, two stages): the
+  fourteen fields that hold one path get the commands' list under the editor, by what the
+  field takes (GGUF, a program, `.json`, a folder); an empty field starts from the places,
+  `~` is written out on save
+  ([docs/research/settings-path-completion.md](docs/research/settings-path-completion.md),
+  [docs/journal/ui-screens.md](docs/journal/ui-screens.md)).
 - **Completing a command while it is typed — track complete** (2026-12-17, three stages):
   `/` opens a list over the box, `Enter` completes a line that is not whole and runs one
   that is; one catalogue (`features/command_catalog.rs`) for the list and the help tab;
@@ -366,10 +372,6 @@ being recent is dropped, not shortened.
   forks decided; stages 1–2 built — secrets, the lock, the keys, CI on macOS, the
   `aarch64-macos` archive, `install.sh`, a Homebrew tap; stage 3, a rented Mac day,
   done — defects in §14.7 ([docs/research/macos.md](docs/research/macos.md)).
-- **A pod's failures say what they are** — a managed server that dies shows the
-  error it logged (a CUDA build newer than the driver names `cuda-12`), a port
-  another program holds is refused, one death is one relaunch. Live **GO**
-  ([docs/journal/engine.md](docs/journal/engine.md), spec §3.4).
 - **The `max` effort is a stored value** — added with no schema step: 0.13.0,
   measured, refuses settings that hold it and leaves a chat that holds it out of
   its list in silence. `settings.json` and the chat files are stamped 4 → 5, and
@@ -381,11 +383,6 @@ being recent is dropped, not shortened.
   model with no list refuses the parameter and is asked again without it. Live
   **GO**, seven models
   ([docs/research/effort-tiers.md](docs/research/effort-tiers.md) §9, spec §8.1,
-  [docs/journal/engine.md](docs/journal/engine.md)).
-- **Thinking on the Claude 4.5 generation** — it has no adaptive mode and thinking
-  is on by default, so every turn on `claude-haiku-4-5` was a `400`. The refusal is
-  asked once more as `{type:"enabled", budget_tokens}`: the effort as the budget,
-  half the reply's cap at most. Live **GO**, three models (spec §8.1,
   [docs/journal/engine.md](docs/journal/engine.md)).
 - **Reasoning effort: the nearest tier a model has, and `max` — track complete**
   (2026-10-01, two stages). Ten OpenAI models take five different sets, and

@@ -247,6 +247,7 @@ fn ctrl_q_and_f10_quit() {
         input: InputBox::new(),
         multiline: false,
         error: None,
+        paths: None,
     });
     assert_eq!(s.handle_key(ctrl('q')), Some(SettingsIntent::Quit));
 }

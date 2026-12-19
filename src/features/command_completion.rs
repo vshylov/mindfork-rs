@@ -376,14 +376,45 @@ pub struct TypedPath {
 }
 
 impl TypedPath {
+    /// The text of a settings field that holds a path, as the list under its editor follows
+    /// it (docs/research/settings-path-completion.md §3.3): nothing typed, which the places
+    /// answer, or a path from the root, the home folder or a drive, past the spaces and the
+    /// quote it may be pasted with. `None` — a name the list does not follow: a program the
+    /// system finds by it (`npx`), or a path from the folder the application was started
+    /// in, which the setting would be read from at whatever start comes next.
+    pub fn in_field(used: PathUse, text: &str) -> Option<Self> {
+        let path = text.trim_start();
+        let path = path.strip_prefix(QUOTES).unwrap_or(path);
+        let mut chars = path.chars();
+        let first = chars.next();
+        let drive = cfg!(windows)
+            && first.is_some_and(|c| c.is_ascii_alphabetic())
+            && chars.next() == Some(':');
+        let followed = match first {
+            None => true,
+            Some(c) => c == '~' || std::path::is_separator(c) || drive,
+        };
+        followed.then(|| Self {
+            used,
+            start: text.chars().count() - path.chars().count(),
+            typed: path.to_string(),
+        })
+    }
+
+    /// Nothing is typed of the path.
+    pub fn is_empty(&self) -> bool {
+        self.typed.is_empty()
+    }
+
     /// The folder to read for the path, with its separator, and the beginning of a name in
     /// it. `None` — nothing is read for it ([`paths::split`]).
     pub fn split(&self) -> Option<(&str, &str)> {
         paths::split(self.used, &self.typed)
     }
 
-    /// The beginning of a name in the folder, without what the command takes off its end.
-    fn name(&self) -> &str {
+    /// The beginning of a name in the folder, without what the command takes off its end;
+    /// empty — the folder's own path ends what is typed.
+    pub fn name(&self) -> &str {
         let name = self.split().map_or("", |(_, name)| name);
         name.trim().trim_end_matches(QUOTES).trim_end()
     }
@@ -1108,5 +1139,57 @@ mod tests {
         ] {
             assert_eq!(brief(text), first);
         }
+    }
+
+    /// A setting's path is followed from the root, the home folder or a drive, past the
+    /// spaces and the quote it is pasted with; a bare name is not.
+    #[test]
+    fn a_settings_path_is_followed_from_where_it_is_absolute() {
+        let field = |text: &str| TypedPath::in_field(PathUse::Gguf, text);
+        let empty = field("").unwrap();
+        assert!(empty.is_empty());
+        assert_eq!(empty.split(), Some(("", "")));
+        let quoted = field("  \"~/work/goo").unwrap();
+        assert_eq!((quoted.start, quoted.typed.as_str()), (3, "~/work/goo"));
+        assert_eq!(quoted.split(), Some(("~/work/", "goo")));
+        assert_eq!(quoted.name(), "goo");
+        assert_eq!(field("/usr/").unwrap().name(), "");
+        assert_eq!(field("'/opt/a b.gguf'").unwrap().name(), "a b.gguf");
+        for bare in ["npx", "models/x.gguf", "./x.gguf", "x"] {
+            assert!(field(bare).is_none(), "{bare}");
+        }
+        assert_eq!(field("C:\\models").is_some(), cfg!(windows));
+    }
+
+    /// The rows of a setting's folder are no command's, and start where its path does.
+    #[test]
+    fn a_settings_path_is_matched_as_a_commands() {
+        let value = |name: &str, whole| {
+            let written = format!("/m/{name}");
+            Arc::new(Value::path(
+                name,
+                name.into(),
+                written,
+                whole,
+                String::new(),
+            ))
+        };
+        let folder = Folder {
+            values: vec![value("GGUF/", false), value("gemma.gguf", true)],
+            ..Folder::default()
+        };
+        let typed = TypedPath::in_field(PathUse::Gguf, " /m/gem").unwrap();
+        let rows = typed.rows(&folder);
+        assert_eq!((rows.start, rows.whole), (1, false));
+        assert!(rows.of.is_none());
+        assert_eq!(rows.rest(0), "ma.gguf");
+        assert_eq!(rows.written(0).as_deref(), Some("/m/gemma.gguf"));
+        let whole = TypedPath::in_field(PathUse::Gguf, "/m/gemma.gguf").unwrap();
+        assert!(whole.rows(&folder).whole);
+        // A folder is the way to a model, and the folder of the file tools the path itself.
+        let folder_only = TypedPath::in_field(PathUse::Gguf, "/m/").unwrap();
+        assert!(!folder_only.rows(&folder).whole);
+        let root = TypedPath::in_field(PathUse::Folder, "/m/").unwrap();
+        assert!(root.rows(&folder).whole);
     }
 }

@@ -293,16 +293,19 @@ fn a_tick_of_dropped_events_marks_nothing_dirty() {
 fn a_frame_waits_for_a_folder_and_not_for_long() {
     let mut screen = ChatScreen::new();
     let at_once = Duration::from_millis(1);
-    assert!(!frame_waits_for_folder(&screen, at_once), "none is asked");
+    let mut active = ActiveScreen::Chat;
+    assert!(
+        !frame_waits_for_folder(&screen, &active, at_once),
+        "none is asked"
+    );
     for c in "/file attach ".chars() {
         screen.handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
     }
     let (row, folder) = screen.take_folder_request().expect("a folder");
-    assert!(frame_waits_for_folder(&screen, at_once));
-    assert!(!frame_waits_for_folder(&screen, FOLDER_WAIT));
+    assert!(frame_waits_for_folder(&screen, &active, at_once));
+    assert!(!frame_waits_for_folder(&screen, &active, FOLDER_WAIT));
     let asker = PathFor::Command(row);
     let found = crate::features::command_paths::read(asker, &folder, screen.loc());
-    let mut active = ActiveScreen::Chat;
     let (cmd_tx, _cmd_rx) = tokio::sync::mpsc::unbounded_channel();
     apply_event(
         &mut screen,
@@ -316,7 +319,53 @@ fn a_frame_waits_for_a_folder_and_not_for_long() {
             found: found.into(),
         },
     );
-    assert!(!frame_waits_for_folder(&screen, at_once), "it is here");
+    assert!(
+        !frame_waits_for_folder(&screen, &active, at_once),
+        "it is here"
+    );
+}
+
+/// A settings field's folder is asked of the orchestrator as a command's is, the frame
+/// waits for it, and the answer reaches the field's list; two keys read in one batch are
+/// keys under it (docs/research/settings-path-completion.md §3.8, §3.10).
+#[test]
+fn a_settings_path_is_answered_through_the_loop() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("gemma.gguf"), "1").unwrap();
+    let root = format!("{}/", dir.path().display()).replace('\\', "/");
+    let mut h = Harness::new();
+    let config = crate::shared::config::AppConfig::default();
+    let mut settings = SettingsScreen::new(config, Vec::new(), Vec::new());
+    settings.edit_model_path(&format!("{root}ge"));
+    h.active = ActiveScreen::Settings(Box::new(settings));
+    let at_once = Duration::from_millis(1);
+    let ActiveScreen::Settings(settings) = &mut h.active else {
+        unreachable!()
+    };
+    let (used, folder) = settings.take_folder_request().expect("a folder");
+    assert_eq!(folder, root);
+    assert!(frame_waits_for_folder(&h.screen, &h.active, at_once));
+    let asker = PathFor::Field(used);
+    let found = crate::features::command_paths::read(asker, &folder, h.screen.loc());
+    h.apply(AppEvent::FolderRead {
+        asker,
+        folder,
+        found: found.into(),
+    });
+    assert!(
+        !frame_waits_for_folder(&h.screen, &h.active, at_once),
+        "it is here"
+    );
+    h.feed_batch(&[KeyCode::Char('m'), KeyCode::Tab]);
+    let ActiveScreen::Settings(settings) = &h.active else {
+        unreachable!()
+    };
+    let text = settings.edited_text();
+    assert_eq!(
+        text,
+        Some(format!("{root}gemma.gguf")),
+        "completed, not a paste"
+    );
 }
 
 #[cfg(windows)]

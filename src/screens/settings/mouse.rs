@@ -44,6 +44,9 @@ impl SettingsScreen {
         if self.picker.is_some() {
             return self.picker_mouse(mouse, unit);
         }
+        if let Some(taken) = self.path_mouse(mouse, unit) {
+            return taken;
+        }
         if let Some(editor) = self.editor.as_mut() {
             self.field_gesture.on_mouse(&mut editor.input, mouse, unit);
             return None;
