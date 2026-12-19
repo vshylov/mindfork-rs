@@ -12,18 +12,17 @@
 use super::Orchestrator;
 use super::story_text::{Shelf, state};
 use crate::app::events::AppEvent;
-use crate::features::command_catalog::Row;
-use crate::features::command_paths;
+use crate::features::command_paths::{self, PathFor};
 use crate::features::command_values::{self as values, Answer, Asked};
 
 impl Orchestrator {
     /// Answers the list about a folder of the disk.
-    pub(super) fn handle_read_folder(&self, command: &'static Row, folder: String) {
+    pub(super) fn handle_read_folder(&self, asker: PathFor, folder: String) {
         let (tx, loc) = (self.evt_tx.clone(), self.ui_locale());
         tokio::task::spawn_blocking(move || {
-            let found = command_paths::read(command, &folder, loc).into();
+            let found = command_paths::read(asker, &folder, loc).into();
             let _ = tx.send(AppEvent::FolderRead {
-                command,
+                asker,
                 folder,
                 found,
             });

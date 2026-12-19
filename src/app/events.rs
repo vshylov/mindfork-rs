@@ -271,11 +271,11 @@ pub enum AppCommand {
     /// input box (docs/research/command-completion.md §3.11). Asked as the command is
     /// typed; the answer is an `AppEvent::CommandValues`.
     CommandValues(crate::features::command_values::Asked),
-    /// Read the folder a path is being typed in, for the same list (§3.12 there): `command`
-    /// is what takes the path, `folder` the path as far as its last separator. The answer is
-    /// an `AppEvent::FolderRead`.
+    /// Read the folder a path is being typed in, for the same list (§3.12 there): `asker` is
+    /// what takes the path, `folder` the path as far as its last separator. The answer is an
+    /// `AppEvent::FolderRead`.
     ReadFolder {
-        command: &'static crate::features::command_catalog::Row,
+        asker: crate::features::command_paths::PathFor,
         folder: String,
     },
     /// Attach a code project to the active chat (the `/project attach <dir>`
@@ -697,10 +697,10 @@ pub enum AppEvent {
         chat: Uuid,
         answer: crate::features::command_values::Answer,
     },
-    /// What a folder has for a command — the answer to [`AppCommand::ReadFolder`], dropped
+    /// What a folder has for what asked — the answer to [`AppCommand::ReadFolder`], dropped
     /// by the screen when the path being typed is no longer in that folder.
     FolderRead {
-        command: &'static crate::features::command_catalog::Row,
+        asker: crate::features::command_paths::PathFor,
         folder: String,
         found: std::sync::Arc<crate::features::command_paths::Found>,
     },

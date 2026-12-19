@@ -132,17 +132,17 @@ async fn the_sources_are_those_of_the_chats_profile() {
 /// command and the folder it is about.
 #[tokio::test]
 async fn a_folder_is_read_for_the_command_that_asked() {
-    use crate::features::command_paths::Closed;
+    use crate::features::command_paths::{Closed, PathFor};
     let (dir, orch, mut rx) = bare_orch_rx();
     std::fs::create_dir(dir.path().join("books")).unwrap();
     std::fs::write(dir.path().join("a.md"), "text").unwrap();
     let root = format!("{}/", dir.path().display());
     let row = |line: &str| crate::features::command_catalog::find(line).unwrap();
     let mut read = async |line: &str, folder: &str| {
-        orch.handle_read_folder(row(line), folder.to_string());
+        orch.handle_read_folder(PathFor::Command(row(line)), folder.to_string());
         let answered = wait_for(&mut rx, |e| matches!(e, AppEvent::FolderRead { .. })).await;
         let Some(AppEvent::FolderRead {
-            command,
+            asker: PathFor::Command(command),
             folder: of,
             found,
         }) = answered

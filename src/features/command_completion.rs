@@ -175,7 +175,7 @@ pub fn offer(line: &str, cursor: usize, loc: &Locale, app: &dyn Knows) -> Option
         let look = place.as_ref().and_then(|place| place.look(app));
         match (choices, place) {
             (_, Some(place)) if !place.instead => {
-                return (cursor >= place.start)
+                return (cursor >= place.path.start)
                     .then(|| path(place, look, runs()))
                     .flatten();
             }
@@ -217,7 +217,7 @@ pub fn folder_of(line: &str, app: &dyn Knows) -> Option<(&'static Row, String)> 
     }
     let (row, start) = takes_a_thing(line)?;
     let place = place_of_path(line, row, start, app.choices(row).as_ref())?;
-    let (folder, _) = place.split()?;
+    let (folder, _) = place.path.split()?;
     Some((row, folder.to_string()))
 }
 
@@ -338,7 +338,7 @@ fn value(
         && let Ok(folder) = found.as_ref()
         && unfinished
     {
-        let mut inside = inside(place, folder);
+        let mut inside = place.path.rows(folder);
         // A name and a path, to the command: `drafts of may` where a thing is called `drafts`.
         inside
             .hits
@@ -349,7 +349,7 @@ fn value(
     if hits.is_empty() {
         // In a folder that is named it is a path, and the folder has something to say.
         return beside
-            .filter(|(place, _)| place.split().is_some_and(|(folder, _)| !folder.is_empty()))
+            .filter(|(place, _)| (place.path.split()).is_some_and(|(folder, _)| !folder.is_empty()))
             .and_then(|(place, look)| path(place, Some(look), runs));
     }
     Some(Offer::Rows(Rows {
@@ -363,14 +363,79 @@ fn value(
 
 const QUOTES: [char; 2] = ['"', '\''];
 
-/// Where a path stands in the line.
-struct Place {
-    row: &'static Row,
+/// A path being typed, apart from what takes it: what is listed for it, and where in the
+/// line it stands (research §3.12). A command's path is one, and so is the text of a
+/// setting that holds a path (docs/research/settings-path-completion.md §3.11).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TypedPath {
     used: PathUse,
     /// Where it starts, in characters of the line; past the quote it opens with.
     start: usize,
     /// The path as far as it is typed.
     typed: String,
+}
+
+impl TypedPath {
+    /// The folder to read for the path, with its separator, and the beginning of a name in
+    /// it. `None` — nothing is read for it ([`paths::split`]).
+    pub fn split(&self) -> Option<(&str, &str)> {
+        paths::split(self.used, &self.typed)
+    }
+
+    /// The beginning of a name in the folder, without what the command takes off its end.
+    fn name(&self) -> &str {
+        let name = self.split().map_or("", |(_, name)| name);
+        name.trim().trim_end_matches(QUOTES).trim_end()
+    }
+
+    /// What of `folder` fits the path, the rows of no command. [`Rows::whole`] — the path is
+    /// taken as it stands; no hits — nothing in the folder fits.
+    pub fn rows(&self, folder: &Folder) -> Rows {
+        let name = self.name();
+        let word = name.to_lowercase();
+        let begun = letters(&word);
+        let hidden = folder.hidden.iter().filter(|value| {
+            let begins = |name: &Name| name.letters.starts_with(&begun);
+            !begun.is_empty() && value.names.iter().any(begins)
+        });
+        let items: Vec<Item> = folder
+            .values
+            .iter()
+            .chain(hidden)
+            .cloned()
+            .map(Item::Value)
+            .collect();
+        // A new file may be called anything, and only the beginning of a folder is in its way.
+        let depth = if self.used == PathUse::Into {
+            Depth::Beginnings
+        } else {
+            Depth::Parts
+        };
+        let hits = fitting(&word, &items, depth);
+        let named = |hit: &Hit| {
+            let entry = hit.written().trim_end_matches(std::path::is_separator);
+            let entry = entry.rsplit(std::path::is_separator).next();
+            hit.exact && entry.is_some_and(|entry| paths::is_named(entry, name))
+        };
+        let whole = match name {
+            // The folder itself, with its separator or as the dot that stands for it.
+            "" | "." => self.used.takes_folders(),
+            _ => hits.iter().any(named) || folder.unlisted.iter().any(|n| paths::is_named(n, name)),
+        };
+        Rows {
+            hits,
+            whole,
+            start: self.start,
+            of: None,
+            typed: self.typed.clone(),
+        }
+    }
+}
+
+/// Where a command's path stands in the line.
+struct Place {
+    row: &'static Row,
+    path: TypedPath,
     /// A name may stand here as well: what is typed may be the beginning of either.
     instead: bool,
 }
@@ -408,13 +473,12 @@ fn place_of_path(
     };
     let quote = usize::from(!instead && typed[skipped..].starts_with(QUOTES));
     let typed = &typed[skipped + quote..];
-    Some(Place {
-        row,
+    let path = TypedPath {
         used,
         start: line[..line.len() - typed.len()].chars().count(),
         typed: typed.to_string(),
-        instead,
-    })
+    };
+    Some(Place { row, path, instead })
 }
 
 /// Where the path starts after a name typed to its end, in bytes: a space stands between
@@ -440,19 +504,9 @@ fn flags(typed: &str, used: PathUse) -> usize {
 }
 
 impl Place {
-    fn split(&self) -> Option<(&str, &str)> {
-        paths::split(self.used, &self.typed)
-    }
-
     fn look(&self, app: &dyn Knows) -> Option<Look> {
-        let (folder, _) = self.split()?;
+        let (folder, _) = self.path.split()?;
         app.folder(self.row, folder)
-    }
-
-    /// The beginning of a name in the folder, without what the command takes off its end.
-    fn name(&self) -> &str {
-        let name = self.split().map_or("", |(_, name)| name);
-        name.trim().trim_end_matches(QUOTES).trim_end()
     }
 }
 
@@ -460,7 +514,7 @@ impl Place {
 fn path(place: Place, look: Option<Look>, runs: bool) -> Option<Offer> {
     let row = place.row;
     let Some(look) = look else {
-        let waits = place.typed.is_empty();
+        let waits = place.path.typed.is_empty();
         return waits.then_some(Offer::Argument { row, whole: runs });
     };
     let nothing = |why| Offer::Nothing {
@@ -476,65 +530,21 @@ fn path(place: Place, look: Option<Look>, runs: bool) -> Option<Offer> {
         Ok(folder) => folder,
         Err(closed) => return Some(nothing(closed.why())),
     };
-    let Inside { hits, whole } = inside(&place, folder);
-    if hits.is_empty() {
+    let rows = place.path.rows(folder);
+    if rows.hits.is_empty() {
         // The folder is the path itself to these two, and having none in it is no lack.
-        let itself = matches!(place.used, PathUse::Project | PathUse::Into);
-        return match place.name() {
+        let itself = matches!(place.path.used, PathUse::Folder | PathUse::Into);
+        return match place.path.name() {
             "" if itself => Some(Offer::Argument { row, whole: runs }),
             "" => Some(nothing("ui.complete.folder_empty")),
             _ => None,
         };
     }
     Some(Offer::Rows(Rows {
-        hits,
-        whole: runs && whole,
-        start: place.start,
+        whole: runs && rows.whole,
         of: Some(row),
-        typed: place.typed,
+        ..rows
     }))
-}
-
-/// What of a folder fits the path being typed.
-struct Inside {
-    hits: Vec<Hit>,
-    /// The path is one the command takes as it stands.
-    whole: bool,
-}
-
-fn inside(place: &Place, folder: &Folder) -> Inside {
-    let name = place.name();
-    let word = name.to_lowercase();
-    let begun = letters(&word);
-    let hidden = folder.hidden.iter().filter(|value| {
-        let begins = |name: &Name| name.letters.starts_with(&begun);
-        !begun.is_empty() && value.names.iter().any(begins)
-    });
-    let items: Vec<Item> = folder
-        .values
-        .iter()
-        .chain(hidden)
-        .cloned()
-        .map(Item::Value)
-        .collect();
-    // A new file may be called anything, and only the beginning of a folder is in its way.
-    let depth = if place.used == PathUse::Into {
-        Depth::Beginnings
-    } else {
-        Depth::Parts
-    };
-    let hits = fitting(&word, &items, depth);
-    let named = |hit: &Hit| {
-        let entry = hit.written().trim_end_matches(std::path::is_separator);
-        let entry = entry.rsplit(std::path::is_separator).next();
-        hit.exact && entry.is_some_and(|entry| paths::is_named(entry, name))
-    };
-    let whole = match name {
-        // The folder itself, with its separator or as the dot that stands for it.
-        "" | "." => place.used.takes_folders(),
-        _ => hits.iter().any(named) || folder.unlisted.iter().any(|n| paths::is_named(n, name)),
-    };
-    Inside { hits, whole }
 }
 
 /// The things `word` fits, and the known words beside them: by their names, then by what
