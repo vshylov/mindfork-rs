@@ -422,10 +422,15 @@ fn a_small_window_has_the_rest_of_a_name() {
     draw_in(&mut s, 80, 12);
     assert_eq!(s.path_list_drawn(), 0);
     let shown = draw_in(&mut s, 80, 12);
-    assert!(
-        shown.contains("/sub/"),
-        "the rest after the cursor: {shown}"
-    );
+    // The strip scrolls a long folder (macOS's temporary ones) and cuts the rest at its
+    // end: as much of `sub/` as fits stands right after what was typed.
+    let strip = shown
+        .split('│')
+        .find_map(|cell| cell.strip_prefix('❯'))
+        .expect("the strip")
+        .trim_end();
+    let rest = ["/s", "/su", "/sub", "/sub/"];
+    assert!(rest.iter().any(|r| strip.ends_with(r)), "{shown}");
     s.handle_key(key(KeyCode::Esc));
     assert!(s.editor.is_some());
     s.handle_key(key(KeyCode::Esc));
