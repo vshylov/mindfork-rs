@@ -4628,15 +4628,17 @@ read as something else. Nothing of it is stored; the answer goes when the box ho
 another command.
 
 **A path** is `features/command_paths.rs`: a `PathUse` per row that takes one, `split` (the
-folder as typed and the name begun in it) and `read`, which lists a folder for one command —
-each entry put through that command's parser, for the same reason as above. `command_completion`
-finds where the path stands (`place_of_path`: after the command's words, after a name typed to
-its end, or in the place of one) and asks `Knows::folder`, which answers `Reading` until the
-folder is here; `folder_of` is the same question for the loop, which polls
-`take_folder_request` and sends `AppCommand::ReadFolder`. The folder is read on the blocking
-pool, since a network drive may hold a read for a minute (`main` gives the pool two seconds on
-the way out), and `AppEvent::FolderRead` names the command and the folder, so a late one is
-dropped. The loop holds a dirty frame for it up to `FOLDER_WAIT`, polling the keyboard every
+folder as typed and the name begun in it) and `read`, which lists a folder for what asks —
+`PathFor`, a command's row — each entry put through that command's parser, for the same reason
+as above. `command_completion` finds where the path stands (`place_of_path`: after the
+command's words, after a name typed to its end, or in the place of one) and asks
+`Knows::folder`, which answers `Reading` until the folder is here; what of the folder fits is
+`TypedPath::rows`, which knows the path and its use and no command, so that a settings field
+can ask it too (docs/research/settings-path-completion.md §3.11). `folder_of` is the same
+question for the loop, which polls `take_folder_request` and sends `AppCommand::ReadFolder`.
+The folder is read on the blocking pool, since a network drive may hold a read for a minute
+(`main` gives the pool two seconds on the way out), and `AppEvent::FolderRead` names what
+asked and the folder, so a late one is dropped. The loop holds a dirty frame for it up to `FOLDER_WAIT`, polling the keyboard every
 `FOLDER_TICK` meanwhile: the list would close and open between two folders otherwise.
 `split` refuses a path that names a server on Windows, because opening one authenticates to it.
 

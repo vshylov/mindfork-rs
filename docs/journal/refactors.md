@@ -10,7 +10,7 @@ why, what was measured and what was rejected — the reasoning behind the code, 
 its current shape. For the current shape read the reference documents named above;
 for the traps that recur across areas read [lessons.md](../lessons.md).
 
-## Entries (20)
+## Entries (21)
 
 - Post-M9: the generation state machine split out of the orchestrator (`GenState`) (done)
 - Post-M9: the orchestrator god object split by feature (done)
@@ -32,6 +32,7 @@ for the traps that recur across areas read [lessons.md](../lessons.md).
 - Post-M9: the child-loop seam — `TurnShared`, `RequestEnv`, `sanitize_title` in `shared` (done)
 - Post-M9: the dialogue driver off `TurnLoop` — an explicit `DialogueCtx` (done)
 - Post-M9: the decoding order out of `http_text` — `shared::text_decode` (done)
+- Post-M9: the folder reader and the path matcher freed of the command row (done)
 
 ### Post-M9: the generation state machine split out of the orchestrator (`GenState`) (done)
 - **The generation state was moved** out of `app/orchestrator.rs` into a separate
@@ -692,3 +693,26 @@ for the traps that recur across areas read [lessons.md](../lessons.md).
 - **The gate**: 3050 unit green and 158 ignored, the numbers `main` has, two of the
   tests under a new module path; `cargo fmt`/`clippy` clean. No live run: no behaviour
   moved with the code.
+
+### Post-M9: the folder reader and the path matcher freed of the command row (done)
+
+- **Why.** The settings screen is to complete the paths its fields hold with the list the
+  commands' stage 3 built
+  ([docs/research/settings-path-completion.md](../research/settings-path-completion.md),
+  forks decided by the owner 2026-12-19). Three pieces of that list took a catalogue row
+  where a settings field has none: the reader (`command_paths::read`), the part of the
+  matcher that fits a folder's entries to what is typed, and the question and the answer of
+  a folder read, which also carried the row back to the chat screen alone. AGENTS §2 keeps
+  this out of the pull request that adds the settings' list, so it lands first, on its own
+  (§6 there, stage 1).
+- **What changed.** `command_paths::PathFor` names what a folder is read for — today
+  `Command(&'static Row)` alone — and `read` takes it; the parser check moved from the
+  reader's `Place` to `command_is_given`, unchanged. `AppCommand::ReadFolder` and
+  `AppEvent::FolderRead` carry a `PathFor` (`asker`) in place of the row; the loop wraps the
+  chat's row, and the dispatch gives the answer back by it. In `command_completion` the
+  path being typed is `TypedPath` (its use, where it starts, what is typed), whose `rows`
+  is what `inside` was and returns `Rows` with no command; a command's `Place` holds one. `PathUse::Project`
+  is `PathUse::Folder`: it is what takes a folder, and a settings field will be one.
+- **The gate**: 5407 unit green, 329 ignored — the numbers `main` has, every test of the
+  three completion stages among them unchanged in what it checks; `cargo fmt`/`clippy`
+  clean. No live run: no behaviour moved with the code.

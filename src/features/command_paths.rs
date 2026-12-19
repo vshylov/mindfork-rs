@@ -4,6 +4,10 @@
 //! and what there is in it for the command. Which of that fits what is typed is
 //! [`super::command_completion`]'s.
 //!
+//! What asks is named by [`PathFor`], so that the answer goes back to it: a command's row
+//! today, and a setting that holds a path once the settings screen has the list too
+//! (docs/research/settings-path-completion.md §3.11).
+//!
 //! One folder is read at a time and off the interface's thread ([`read`] may wait for a
 //! network drive), and nothing that names a server is read at all before the person has
 //! run the line ([`split`]).
@@ -42,7 +46,7 @@ pub enum PathUse {
     /// Takes a document, judged by its extension, or a folder of them.
     Document,
     /// Takes a folder.
-    Project,
+    Folder,
     /// Writes a new file: into a folder, or under a name that nothing has yet.
     Into,
 }
@@ -54,7 +58,7 @@ impl PathUse {
             "/file attach" => Self::File,
             "/image attach" => Self::Picture,
             "/rag add" => Self::Document,
-            "/project attach" => Self::Project,
+            "/project attach" => Self::Folder,
             "/file save" | "/story save" | "/export" | "/export md" | "/export json" => Self::Into,
             _ => return None,
         })
@@ -62,7 +66,7 @@ impl PathUse {
 
     /// Whether a folder is what the command wants, and not only the way to a file.
     pub fn takes_folders(self) -> bool {
-        matches!(self, Self::Document | Self::Project | Self::Into)
+        matches!(self, Self::Document | Self::Folder | Self::Into)
     }
 
     /// Whether a file called so is listed.
@@ -71,9 +75,64 @@ impl PathUse {
             Self::File => true,
             Self::Picture => has_image_extension(name),
             Self::Document => rag_ingest::is_supported(name),
-            Self::Project | Self::Into => false,
+            Self::Folder | Self::Into => false,
         }
     }
+}
+
+/// What a folder is read for: what is listed from it, and whose the answer is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PathFor {
+    /// The path a command takes, its catalogue row.
+    Command(&'static Row),
+}
+
+impl PathFor {
+    /// What is done with the path, and so what is listed for it. `None` — nothing: the row
+    /// takes no path.
+    pub fn used(self) -> Option<PathUse> {
+        match self {
+            Self::Command(row) => PathUse::of(row),
+        }
+    }
+
+    /// Whether `path`, typed where the path goes, is given as it stands: asked of the
+    /// command's own parser, which takes the quotes off and reads `-r` as a flag.
+    fn is_given(self, path: &str, loc: &Locale) -> bool {
+        match self {
+            Self::Command(row) => command_is_given(row, path, loc),
+        }
+    }
+}
+
+/// Whether the command of `row`, with `path` typed after it, is given that path.
+fn command_is_given(row: &Row, path: &str, loc: &Locale) -> bool {
+    let line = format!("{} {path}", row.line);
+    let read = match row.line {
+        "/file attach" => match file_command::parse(&line, loc) {
+            Some(Ok(FileCommand::Attach { path })) => Some(path),
+            _ => None,
+        },
+        "/image attach" => match image_command::parse(&line, loc) {
+            Some(Ok(ImageCommand::Attach { path })) => Some(path),
+            _ => None,
+        },
+        "/project attach" => match project_command::parse(&line, loc) {
+            Some(Ok(ProjectCommand::Attach { path })) => Some(path),
+            _ => None,
+        },
+        "/rag add" => match rag_command::parse(&line, loc) {
+            Some(Ok(RagCommand::Add { path, .. })) => Some(path),
+            _ => None,
+        },
+        "/export" | "/export md" | "/export json" => match export_command::parse(&line, loc) {
+            Some(Ok(said)) => said.path,
+            _ => None,
+        },
+        // After the name of what is saved.
+        _ => whole_path(path),
+    };
+    read.as_deref() == Some(path)
 }
 
 /// `typed` as the folder it is in, with its separator, and the beginning of a name there.
@@ -159,14 +218,14 @@ pub enum Look {
     Read(Arc<Found>),
 }
 
-/// Reads `folder`, as [`split`] has it, for the command of `row`. Blocking, and for as
-/// long as the drive takes.
-pub fn read(row: &'static Row, folder: &str, loc: &Locale) -> Found {
-    read_at_most(ENTRIES_MAX, row, folder, loc)
+/// Reads `folder`, as [`split`] has it, for what `asker` is. Blocking, and for as long as
+/// the drive takes.
+pub fn read(asker: PathFor, folder: &str, loc: &Locale) -> Found {
+    read_at_most(ENTRIES_MAX, asker, folder, loc)
 }
 
-fn read_at_most(most: usize, row: &'static Row, folder: &str, loc: &Locale) -> Found {
-    let Some(used) = PathUse::of(row) else {
+fn read_at_most(most: usize, asker: PathFor, folder: &str, loc: &Locale) -> Found {
+    let Some(used) = asker.used() else {
         return Err(Closed::Missing);
     };
     let here = if folder.is_empty() { "." } else { folder };
@@ -177,7 +236,7 @@ fn read_at_most(most: usize, row: &'static Row, folder: &str, loc: &Locale) -> F
         _ => Closed::Unreadable,
     })?;
     let place = Place {
-        row,
+        asker,
         used,
         folder,
         separator: folder.chars().next_back().unwrap_or(MAIN_SEPARATOR),
@@ -232,9 +291,9 @@ struct Order {
     name: String,
 }
 
-/// The folder being read and the command it is read for.
+/// The folder being read and what it is read for.
 struct Place<'a> {
-    row: &'static Row,
+    asker: PathFor,
     used: PathUse,
     folder: &'a str,
     /// The one typed, or the system's.
@@ -295,41 +354,8 @@ impl Place<'_> {
         detail: String,
     ) -> Option<Arc<Value>> {
         let path = format!("{}{written}", self.folder);
-        let given = !path.contains(char::is_control) && self.is_given(&path);
+        let given = !path.contains(char::is_control) && self.asker.is_given(&path, self.loc);
         given.then(|| Arc::new(Value::path(name, shown(&written), path, whole, detail)))
-    }
-
-    /// Whether the command, with `path` typed after it, is given that path: asked of its
-    /// own parser, which takes the quotes off and reads `-r` as a flag.
-    fn is_given(&self, path: &str) -> bool {
-        let line = format!("{} {path}", self.row.line);
-        let read = match self.row.line {
-            "/file attach" => match file_command::parse(&line, self.loc) {
-                Some(Ok(FileCommand::Attach { path })) => Some(path),
-                _ => None,
-            },
-            "/image attach" => match image_command::parse(&line, self.loc) {
-                Some(Ok(ImageCommand::Attach { path })) => Some(path),
-                _ => None,
-            },
-            "/project attach" => match project_command::parse(&line, self.loc) {
-                Some(Ok(ProjectCommand::Attach { path })) => Some(path),
-                _ => None,
-            },
-            "/rag add" => match rag_command::parse(&line, self.loc) {
-                Some(Ok(RagCommand::Add { path, .. })) => Some(path),
-                _ => None,
-            },
-            "/export" | "/export md" | "/export json" => {
-                match export_command::parse(&line, self.loc) {
-                    Some(Ok(said)) => said.path,
-                    _ => None,
-                }
-            }
-            // After the name of what is saved.
-            _ => whole_path(path),
-        };
-        read.as_deref() == Some(path)
     }
 
     /// The ways to another place: the folder above, and where nothing is typed yet the home
@@ -374,6 +400,10 @@ mod tests {
         catalog::find(line).unwrap_or_else(|| panic!("no {line:?}"))
     }
 
+    fn command(line: &str) -> PathFor {
+        PathFor::Command(row(line))
+    }
+
     /// A folder with one of everything, and its path with a separator after it.
     fn tree() -> (tempfile::TempDir, String) {
         let dir = tempfile::tempdir().unwrap();
@@ -403,7 +433,11 @@ mod tests {
     }
 
     fn listed(line: &str, folder: &str) -> Vec<String> {
-        labels(&read(row(line), folder, locale(Lang::En)).unwrap().values)
+        labels(
+            &read(command(line), folder, locale(Lang::En))
+                .unwrap()
+                .values,
+        )
     }
 
     /// Each command is shown what it takes, folders first, and nothing that its parser
@@ -451,7 +485,7 @@ mod tests {
         // Both separators are the person's on Windows.
         let slashed = path.replace('\\', "/");
         for typed in [&path, &slashed] {
-            let found = read(row("/file attach"), typed, locale(Lang::En)).unwrap();
+            let found = read(command("/file attach"), typed, locale(Lang::En)).unwrap();
             for value in found.values.iter().chain(&found.hidden) {
                 assert!(value.written.starts_with(typed.as_str()), "{value:?}");
                 let line = format!("/file attach {}", value.written);
@@ -475,10 +509,10 @@ mod tests {
     #[test]
     fn hidden_entries_and_unknown_pictures_are_kept_apart() {
         let (_dir, path) = tree();
-        let found = read(row("/image attach"), &path, locale(Lang::En)).unwrap();
+        let found = read(command("/image attach"), &path, locale(Lang::En)).unwrap();
         assert_eq!(labels(&found.hidden), [".git/", "../"]);
         assert!(found.unlisted.contains(&"photo".to_string()), "{found:?}");
-        let found = read(row("/file attach"), &path, locale(Lang::En)).unwrap();
+        let found = read(command("/file attach"), &path, locale(Lang::En)).unwrap();
         assert_eq!(labels(&found.hidden), [".git/", ".env", "../"]);
         assert!(found.unlisted.is_empty(), "{found:?}");
     }
@@ -487,13 +521,13 @@ mod tests {
     /// lead the ways to the others.
     #[test]
     fn nothing_typed_is_the_folder_the_application_was_started_in() {
-        let found = read(row("/file attach"), "", locale(Lang::En)).unwrap();
+        let found = read(command("/file attach"), "", locale(Lang::En)).unwrap();
         // The tests are run in the repository.
         assert!(labels(&found.values).contains(&"Cargo.toml".to_string()));
         let hidden = labels(&found.hidden);
         assert!(hidden.contains(&"../".into()) && hidden.contains(&"~/".into()));
         assert_eq!(hidden.iter().any(|l| l.ends_with(":/")), cfg!(windows));
-        let home = read(row("/file attach"), "~/", locale(Lang::En)).unwrap();
+        let home = read(command("/file attach"), "~/", locale(Lang::En)).unwrap();
         let above = |v: &Arc<Value>| v.written == "~/../";
         assert!(home.hidden.iter().any(above), "{:?}", home.hidden);
     }
@@ -503,7 +537,7 @@ mod tests {
         let (_dir, path) = tree();
         for missing in ["nowhere/", "report.pdf/"] {
             let found = read(
-                row("/file attach"),
+                command("/file attach"),
                 &format!("{path}{missing}"),
                 locale(Lang::En),
             );
@@ -520,7 +554,7 @@ mod tests {
     #[test]
     fn a_folder_is_read_to_its_limit() {
         let (_dir, path) = tree();
-        let read = |most| read_at_most(most, row("/file attach"), &path, locale(Lang::En));
+        let read = |most| read_at_most(most, command("/file attach"), &path, locale(Lang::En));
         let count = |found: Found| {
             let found = found.unwrap();
             let above = 1;
@@ -585,7 +619,7 @@ mod tests {
             .attributes(0x2)
             .open(dir.path().join("desktop.ini"));
         drop(marked.unwrap());
-        let found = read(row("/file attach"), &path, locale(Lang::En)).unwrap();
+        let found = read(command("/file attach"), &path, locale(Lang::En)).unwrap();
         assert!(!labels(&found.values).contains(&"desktop.ini".into()));
         assert!(labels(&found.hidden).contains(&"desktop.ini".into()));
     }

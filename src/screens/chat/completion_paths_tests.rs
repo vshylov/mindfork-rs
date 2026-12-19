@@ -12,7 +12,7 @@ use super::*;
 use crate::entities::subagent::ChildView;
 use crate::features::chat_inputs::ChatInput;
 use crate::features::command_completion::{Item, Offer};
-use crate::features::command_paths;
+use crate::features::command_paths::{self, PathFor};
 use crate::features::command_values::{self as values};
 use crate::features::export_command::ExportFormat;
 use crate::features::story::whole::Whole;
@@ -44,7 +44,7 @@ fn tree() -> (tempfile::TempDir, String) {
 /// Answers what the screen asks of the disk, as the orchestrator does.
 fn answer(s: &mut ChatScreen) {
     while let Some((row, folder)) = s.take_folder_request() {
-        let found = command_paths::read(row, &folder, s.loc);
+        let found = command_paths::read(PathFor::Command(row), &folder, s.loc);
         s.set_folder(row, folder, found.into());
     }
 }
