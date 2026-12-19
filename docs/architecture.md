@@ -4642,6 +4642,19 @@ asked and the folder, so a late one is dropped. The loop holds a dirty frame for
 `FOLDER_TICK` meanwhile: the list would close and open between two folders otherwise.
 `split` refuses a path that names a server on Windows, because opening one authenticates to it.
 
+**A settings field that holds a path** asks the same reader as `PathFor::Field(PathUse)`
+(`Gguf`, `Program`, `Config`, `Folder`) — `screens/settings/paths.rs`, the list living in the
+editor (`Editor::paths`), so it goes when the editor does. `TypedPath::in_field` follows a
+path from the root, `~` or a drive, past the quote it is pasted with, and nothing else; an
+empty field asks for the folder `""`, which `read` answers with `places` (Claude's config
+folder for the import, `~`, the drives or `/`), and the screen puts the folder of the setting
+beside it first. The runtime polls `take_folder_request` on the settings screen too, routes
+`FolderRead` by its asker, holds the frame for either screen (`frame_waits_for_folder`), and
+reads two keys of one batch as keys while the list is open (`keys_of_batch`). The widget is
+the chat's: `command_list::render_in` draws in an area the screen chose — under the strip,
+over it, or nowhere (`list_area`). `apply_text` saves a path field through `saved_path`:
+trimmed, unquoted, `~` written out (docs/research/settings-path-completion.md §3).
+
 **The mouse on every screen** (research §5.8, spec §11.3). `process_input_batch`
 hands a report to `handle_mouse_event`: the help dialog takes the wheel and nothing
 else reaches under it; otherwise `ActiveScreen::handle_mouse` gives it to the screen

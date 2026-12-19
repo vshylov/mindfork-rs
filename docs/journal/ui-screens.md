@@ -10,7 +10,7 @@ why, what was measured and what was rejected — the reasoning behind the code, 
 its current shape. For the current shape read the reference documents named above;
 for the traps that recur across areas read [lessons.md](../lessons.md).
 
-## Entries (79)
+## Entries (80)
 
 - Post-M9: full-screen chat list window + auto-title (done)
 - Post-M9: edit/regenerate the last reply (done)
@@ -91,6 +91,7 @@ for the traps that recur across areas read [lessons.md](../lessons.md).
 - Post-M9: the help's `/profile system` line names the chats not yet begun (done)
 - Post-M9: the person's search finds what is in a parked branch (done)
 - Post-M9: the person's search leaves tool results out (done)
+- Post-M9: a path completed in the settings (done)
 
 ### Post-M9: full-screen chat list window + auto-title (done)
 - **The chat list window (`Ctrl+L`) is now full-screen** (`widgets/chat_list.rs`):
@@ -4232,3 +4233,78 @@ line and switches nothing**.
 - **Docs.** spec §11.2.1 (a bullet), §11.6; architecture §3 (`search.rs`,
   `cache/`); the manual; CHANGELOG (Added, Changed, Data); docs/lessons.md §3. Unit tests 5225
   green, 334 `#[ignore]`.
+
+### Post-M9: a path completed in the settings (done)
+
+- **What the owner asked**: the commands' path completion
+  (docs/research/command-completion.md, stage 3) on the settings screen. Researched in
+  [docs/research/settings-path-completion.md](../research/settings-path-completion.md);
+  the owner decided its six forks on 2026-12-19 — F1 (a) the list under the editor's
+  strip, *and over it where only there it fits*; F2 (b) `Esc` closes the list, the next
+  the editor; F3 (a) `~` written out on save; F4 (a) an empty field offers places; F5 (a)
+  a bare program name gets no list; F6 (a) only the fourteen fields that hold one path.
+- **Two stages.** Stage 1 (`refactor/disk-paths-asker`, PR #1049) freed the reader, the
+  matcher and the question of the command row (`PathFor`, `TypedPath::rows`; journal
+  refactors.md). Stage 2 is this entry: `screens/settings/paths.rs`, the list living in
+  the editor and going with it.
+- **What a field lists** (`PathUse::Gguf`, `Program`, `Config`, `Folder`). A model's field:
+  the GGUF a `llama-server` is pointed at — a split model by its first part only, the
+  others unlisted (still taken typed to their end), its row saying how many parts are
+  there and their size together, `1 of 2 parts` when one is missing (`Parts`, counted in
+  the same pass); a projector marked by its `mmproj` name, which hides nothing. A program:
+  `PATHEXT` on Windows, the executable bit elsewhere less the shared libraries —
+  measured, all 73 entries of llama.cpp's own `build/bin` carry the bit, 26 of them
+  libraries. The import: `.json`.
+- **Places.** An empty field asks for the folder `""`; `read` answers a field's with
+  `places` (Claude Desktop's config folder for the import, written from `~`; `~/`; the
+  drives or `/`), never the launch folder, which a relative setting would be read from at
+  whatever start comes next — no reader of these settings expands `~` or sets a working
+  directory. The screen puts the folder of the setting beside it first (the model's for
+  its projector and draft; the assistant's for the other slots' model and binary), and
+  only an absolute one. `TypedPath::in_field` follows the root, `~`, a drive, past the
+  spaces and an opening quote; a bare name and a relative path get nothing.
+- **Where it stands** (`list_area`): under the strip where it fits whole, over it where
+  only there, else the side with more room (a tie goes under). **Found by the tests**: the
+  smallest height was the widget's `ROWS_MIN + BORDER`, so a list of one or two rows —
+  one muted row, one name — was refused everywhere; it is the smaller of that and what
+  the list wants.
+- **Found by the tests too: the rest of a name was never drawn in a settings field.**
+  `RenderOpts::rest` was read by the multi-line path of `InputBox::render` alone; a
+  single-line or masked box went through `render_single_line`, which took five loose
+  arguments and not the rest. It now takes them as `SingleLine`, rest included (never on
+  a masked box), cut at the strip's end.
+- **Saved** through `saved_path` in `apply_text`: trimmed, `~` written out
+  (`paths::typed_path`, `~name` kept), and without the quotes it was pasted in — **the
+  opening one even when not closed**, because the list completes a path after it and
+  leaves it standing: `"/m/gem` → `Enter` → `"/m/gemma.gguf` → `Enter` saved the quote
+  until the tests caught it. A name that ends with a quote nobody opened keeps it.
+- **Sizes in GB**: `format_bytes` stopped at MB, and a 4.97 GB model read `4737.3 MB`.
+- **Keys**, the chat's rules: `Tab`/`→` complete and never save, `Enter` completes a path
+  not whole and saves one that is, `Esc` closes the list when it is seen (drawn, or the
+  rest of a name after the cursor — the chat's `seen`), and only the next one the editor;
+  closed, it stays closed while the editor is open, `Tab` opens it. A completion is one
+  undo step of the editor and none of the screen's (it returns no intent). Two keys of one
+  batch are keys while the list is open (`keys_of_batch`, runtime `Chunk::Paste`).
+- **Tests** (26 new): what each kind lists, a split model whole and one missing a part,
+  shared-library names, places without the launch folder, the home written from `~`;
+  `in_field` and a field's rows; on the screen the table of research §3.5 row by row,
+  places with and without the neighbour (a relative one not offered), the muted rows,
+  `Esc`/`Tab`, arrows, the rest and `→` (none in monochrome or mid-text), undo, quotes and
+  `~` on save, the mouse, `list_area`'s four placements, a small window, late and foreign
+  answers dropped, two keys in a batch, and the frame at the small-window gate's size,
+  80×14, 80×24 and 160×50 in both locales and monochrome; the runtime asks, waits for and
+  routes a field's folder and completes a batched `m`+`Tab`.
+- **The pty run** of the built binary (`mindfork demo`, 100×30, then 100×18): `Ctrl+P`,
+  `/GGUF`, the embedder's model field — *Where to look* with `~/` and `/`; `~/` listed
+  the home folders with the first one's rest after the cursor; `work/GG` + `Tab` entered
+  `~/work/GGUF/` and listed `bge-m3-q8_0.gguf 605.2 MB`, `google_gemma-4-E2B-it-Q8_0.gguf
+  4.6 GB`, `mmproj-… projector · 940.0 MB`; `goo`, `Enter` wrote the name, the next
+  `Enter` saved `/home/dev/work/GGUF/google_gemma-4-E2B-it-Q8_0.gguf`. In 18 rows the list
+  stood over the strip; `nope` gave *nothing here is called so; Enter saves it as typed*;
+  `Esc` closed the list, the next the editor.
+- **No live model run** (research §6): the engine, the memory and the tools are not
+  touched. The owner's look in Windows Terminal is the remaining check — the list covers
+  the field pane and the description panel.
+- **Docs.** spec §11.6 (a paragraph), §11.7 (a row); architecture §10; the manual §8;
+  the settings help row (`Tab`); CHANGELOG (Added, Changed). Unit tests 5433 green,
+  336 `#[ignore]`.
