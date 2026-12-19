@@ -10,7 +10,7 @@ They record what was done, why, what was measured and what was rejected — the 
 behind the code, not its current shape. For the current shape read the reference documents
 named above; for the traps that recur across areas read [lessons.md](../lessons.md).
 
-## Entries (103)
+## Entries (104)
 
 - Post-M9: release engineering — stage 1 (CI pipeline + toolchain pin + license) (done)
 - Post-M9: release engineering — stage 2 (version 0.9.0 + CHANGELOG + showing the version) (done)
@@ -115,6 +115,7 @@ named above; for the traps that recur across areas read [lessons.md](../lessons.
 - Release 0.29.0 (prepared)
 - Release 0.30.0 (prepared)
 - Release 0.31.0 (prepared)
+- Release 0.32.0 (prepared)
 
 ### Post-M9: release engineering — stage 1 (CI pipeline + toolchain pin + license) (done)
 - **The first stage of the "release engineering" track** (design plan
@@ -7997,3 +7998,89 @@ demo's placement and the AUR renderer clean.
     error.
   - Scoop and the Homebrew tap pick a release up within four and six hours; not looked
     at.
+
+### Release 0.32.0 (prepared)
+
+- **A release PR** per [AGENTS.md §6](../../AGENTS.md), on branch `chore/release-0.32.0`.
+  The owner asked for the next version's release on 2026-12-19, after 1050 had merged.
+  It contains:
+  - `Cargo.toml` `0.31.0 → 0.32.0`, one line of `Cargo.lock`, and the site's
+    `app_version`;
+  - `CHANGELOG.md`: `[Unreleased]` → `[0.32.0] — 2026-12-19`, under a lead paragraph on
+    completion and on a chat's files and stories read and saved, the sections in the
+    file's order (*Added*, *Changed*, *Fixed*, *Data*), the **Data** section written from
+    the release's measurement, a fresh `[Unreleased]` and the comparison links;
+  - CLAUDE.md's status heading;
+  - the release's post, and `/llms.txt` regenerated from it.
+
+  **What it ships.** Since `v0.31.0`:
+  - 1045: `/file view`, `/file save`, `/story`, `/story view` and `/story save`
+    ([stories.md](stories.md),
+    [file-view-and-story-text.md](../research/file-view-and-story-text.md));
+  - 1046–1048: a command completed while it is typed, in three stages — the commands,
+    what they name, the paths on the disk ([ui-input.md](ui-input.md),
+    [command-completion.md](../research/command-completion.md));
+  - 1049 and 1050: a path completed in the settings, in two stages
+    ([ui-screens.md](ui-screens.md),
+    [settings-path-completion.md](../research/settings-path-completion.md));
+  - 1044: the 0.31.0 entry's publication.
+- **A MINOR.** The changelog has *Added*, *Changed* and *Fixed* items. No crate changed:
+  `Cargo.lock` differs from `v0.31.0` by mindfork's own version alone. No schema
+  constant moved — `schema.rs`, `cache/mod.rs` and `config.rs` are as they were at
+  `v0.31.0`: settings 7, profiles 1, chats 9, database 1, story 1, story calls 1,
+  `cache.db` 3. No stored enum gains a value. The privacy policy was brought up to date by
+  1045 (the line on `/file save` and `/story save`, effective 2026-12-17), the installer's
+  two RTFs with it.
+- **The `Data` rubric, by measurement.**
+  - Over the storage paths, `git diff v0.31.0` holds no new stored type, field or value.
+    `src/entities` differs by the size formatter's gigabytes and a picture's name matcher
+    shared with its card; `src/shared/storage` by `story_text_of`, a reader that opens the
+    story's database read-only. What changes is the form of one stored value: a settings
+    field that holds a path is saved through `saved_path`, which writes `~` out and drops
+    the quotes it was pasted in. The research says every reader of the setting
+    understands the written-out path; no older build had been run on one.
+  - **Measured with the published 0.31.0**: its Linux archive downloaded from the
+    release, whose sha256 `353db335…` matches the release's `sha256sums.txt`, beside a
+    debug build of this branch. Each was pointed at one root by a `defaults.json` of
+    mode `path`, with every `MINDFORK_*`, `*_API_KEY` and `*_TOKEN` variable dropped.
+    The TUIs ran in a pty read by pyte, and the stored files were hashed before and
+    after every step, `logs/` and `backups/` left out. No model was needed, and the chat
+    stayed "not configured". The root's interface was Russian; the field is *Sandbox
+    directory* (`tools.fs_root`) in the English locale.
+  - **The root**: 0.31.0's `mindfork import` of one profile and one chat of two
+    messages. Both versions' `stats` gave fingerprint `1accbcf52eca6b06`, before the steps
+    and after them.
+
+    | Step | Version | What was done and seen | Written |
+    |---|---|---|---|
+    | 1 | 0.31.0 | Settings → *Sandbox directory*, `~/work/GGUF` typed, `Enter` | `settings.json` holding `~/work/GGUF`; `settings.bak` |
+    | 2 | 0.32.0 | the row shows `~/work/GGUF`; quit | nothing |
+    | 3 | 0.32.0 | the editor opens on `~/work/GGUF`, the list `~/work/` with `GGUF/` under it; one `Enter` saves, and the row shows `/home/dev/work/GGUF` | `settings.json`, whose only difference from its `.bak` is `fs_root`; `settings.bak` |
+    | 4 | 0.31.0 | the row shows `/home/dev/work/GGUF`; quit | nothing |
+
+  - **A file read and saved stores nothing.** On 0.32.0, `/file attach` of a 39-byte
+    `list.md`, then `/file view 1` drew its text in the feed and `/file save 1 <dir>/saved`
+    wrote a file byte for byte the same. The chat file parsed to the same JSON before the
+    two commands and after them; what was written is `cache.db` and the chat's `.bak`.
+  - Backups were not exchanged between the versions: nothing a backup carries changed
+    form but a path's text, which step 4 reads.
+  - Every TUI run exited 0, and the root's log has no warning or error.
+  - The root and the scripts stay in the session's scratchpad; they hold only the test's
+    data.
+- **No rehearsal.** `git diff v0.31.0 -- .github packaging tools` holds only the two
+  privacy RTFs, regenerated from the policy's new line by 1045, whose installer compile
+  `packaging.yml` ran green on that pull request — as for 0.21.0 and 0.23.0.
+  - `release_guard.py --tag v0.32.0` accepts the tag, with the `[0.32.0]` section as its
+    notes (83 lines).
+  - Zola is not installed on the droplet, so the site's build is left to `site.yml` on
+    the pull request.
+- **Tests:** 5433 unit tests green, 329 ignored on this Linux build. The features' live
+  checks ran on their own pull requests; this release adds no code, so no live smoke was
+  run here.
+
+**Gates**: unit tests green; clippy `-D warnings`, fmt, rustdoc `-D warnings`,
+`cyrillic_scan` (and its self-test), `link_check`, `doc_index_check`, `layer_check`,
+`list_scroll_check`, `claude_md_chart --check`, `wizard_rtf --check`,
+`site_legal_pages --check`, `site_llms_txt --check`, `indexnow --check`,
+`actions_pin_check`, and the self-tests of the release guard, the site gate, the web
+demo's placement and the AUR renderer clean.

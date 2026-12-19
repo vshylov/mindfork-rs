@@ -14,6 +14,15 @@ split by subsystem.
 
 ## [Unreleased]
 
+## [0.32.0] — 2026-12-19
+
+**Commands complete while you type them.** `/` opens the list of commands over the
+input box, and what a command names is completed the same way: the chat's files, your
+profiles, the messages, the stories, and paths on your disk a folder at a time. The
+settings complete a path too, and store it with its `~` written out. A chat's file is
+read in the feed and saved to disk, and a story is read and saved as one text. Nothing
+is migrated, and going back to 0.31.0 needs no backup restored.
+
 ### Added
 
 - **A command completes while you type it.** `/` in the message box opens the list of
@@ -77,6 +86,19 @@ split by subsystem.
 - **The answer to `/file list`, and a `/file` command's refusal, are seen wherever the
   feed stands.** They were written at the feed's end, out of sight of someone who had
   scrolled up to read.
+
+### Data
+
+- **No data upgrade.** The settings stay at schema 7 and the chats at 9, and the search
+  index is not rebuilt. Nothing new is stored: the completion lists keep nothing, and a
+  file or a story shown in the feed is not saved with the chat.
+- **A path saved in the settings now holds the full path** where it was typed with `~`.
+  A path an earlier version saved with `~` is shown and kept as it is until the field is
+  saved again.
+- **Going back to 0.31.0 needs no backup restored.** This was checked with the published
+  0.31.0 and this version, taking turns on one data folder: this version opens a `~`
+  path 0.31.0 saved without writing anything, and 0.31.0 reads the full path this
+  version saved and shows it, again without writing anything.
 
 ## [0.31.0] — 2026-12-15
 
@@ -4740,7 +4762,8 @@ history is in the [docs/journal/](docs/journal/) log).
   (notes/RAG/self-model, sqlite-vec, per-profile isolation). Schema format is
   v1; schema versioning and migrations are formalized in later releases.
 
-[Unreleased]: https://github.com/vshylov/mindfork-rs/compare/v0.31.0...HEAD
+[Unreleased]: https://github.com/vshylov/mindfork-rs/compare/v0.32.0...HEAD
+[0.32.0]: https://github.com/vshylov/mindfork-rs/compare/v0.31.0...v0.32.0
 [0.31.0]: https://github.com/vshylov/mindfork-rs/compare/v0.30.0...v0.31.0
 [0.30.0]: https://github.com/vshylov/mindfork-rs/compare/v0.29.0...v0.30.0
 [0.29.0]: https://github.com/vshylov/mindfork-rs/compare/v0.28.2...v0.29.0
