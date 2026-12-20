@@ -3300,6 +3300,17 @@ turn, look for notes and observations written between the turns compared. Prove 
 rebuilt body by its token count, and replay it several times on each model.
 — *Neon left its tools alone and Hydrogen did not* ([journal/engine.md](journal/engine.md)).
 
+**A smoke kept to watch an undocumented behaviour watches only while something runs it.**
+Gemini's continuation of a trailing `model` turn was measured, called "working but
+unwarranted", and its probe kept in the smoke set to catch the day it stopped. It
+stopped: the API answers `400` on every current model. The rented live gate carries no
+Gemini key, and nobody ran the probe by hand, so `/continue` kept being offered on
+Gemini into an error. Nobody noticed until a question about a new model ran the smoke
+set. When a capability rests on behaviour a provider does not promise, name the gate
+that runs its probe. If none does, say so where the capability is written down, and
+re-run the probe when the next model of that provider is checked.
+— *`/continue` no longer offered on Gemini* ([journal/engine.md](journal/engine.md)).
+
 ## 10. CI and infrastructure
 
 **A pinned download wants a second place to come from; the hash makes any place

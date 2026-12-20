@@ -10,7 +10,7 @@ why, what was measured and what was rejected — the reasoning behind the code, 
 its current shape. For the current shape read the reference documents named above;
 for the traps that recur across areas read [lessons.md](../lessons.md).
 
-## Entries (118)
+## Entries (119)
 
 - Post-M9: managed — preflight model-file check (done)
 - Post-M9: `--no-mmap` flag + field hints in settings (done)
@@ -130,6 +130,7 @@ for the traps that recur across areas read [lessons.md](../lessons.md).
 - Post-M9: a reply Gemini discards as malformed (done)
 - Post-M9: Neon left its tools alone and Hydrogen did not, replayed with no defect found (done)
 - Post-M9: Qwen4-35B-A3B through OpenRouter, measured with no defect found (done)
+- Post-M9: `/continue` no longer offered on Gemini, found checking `gemini-helium` (done)
 
 ### Post-M9: managed — preflight model-file check (done)
 - **Symptom**: in managed mode, with a missing/inaccessible GGUF, the app would hang for
@@ -7912,3 +7913,102 @@ off.
   - The TUI by hand.
 - **No change.** No defect of the app was found and no code changed. Every probe
   included, the gateway billed $0.13.
+
+### Post-M9: `/continue` no longer offered on Gemini, found checking `gemini-helium` (done)
+
+- **Why** (branch `fix/gemini-continue`). On 2026-12-20 the owner asked whether the
+  app works with `gemini-helium`, a Gemini with no number in its name, and whether
+  its generation would be misread the way Gemini 4 was read as 2.5 ("Gemini 4 takes
+  thinking levels" above). It is not misread, and nothing needed to change for it.
+  The smoke set run against it found a defect of another kind: Gemini had stopped
+  continuing a cut reply, and the app still offered `/continue` there.
+- **The name, read.** The production code reads a Gemini name in three places, and
+  all three are rules by exception, so a new name lands on the right side:
+  - `takes_thinking_level` gives levels to every name but `gemini-2.*`/`1.*`;
+  - `is_pro_with_levels` checks for `pro`, which helium does not have, so `minimal`
+    is not raised to `low` — right, since helium takes it;
+  - `gateway_model_continues` read `google/gemini…` (see the fix below).
+
+  The catalogue's `version` field is not read, and that is as well. The API says
+  `"version": "3.0"` for both `gemini-helium` and `gemini-4-helium`, so a reader of it
+  would take helium for Gemini 3. The two names are one model: both answer with
+  `modelVersion: gemini-helium`, a window of 1 048 576 tokens and 65 536 out.
+  OpenRouter serves it as `google/gemini-helium` and `~google/gemini-helium-latest`,
+  with reasoning mandatory and efforts `xhigh` to `minimal`; a `minimal` request
+  went through.
+- **Measured on `gemini-helium`**, one request per knob. `thinkingLevel` `minimal`,
+  `low`, `medium` and `high` are all taken; `minimal` thinks 0 tokens. The 2.5
+  budget (`0`, `1024`, `-1`) is taken as well. The smokes ran with
+  `MINDFORK_GEMINI_MODEL=gemini-helium`: the `gemini::client` set (text, a tool call
+  and its signature, an image, an image in a tool's result, thinking), `thinking_live`
+  (every setting answered, the text signature round-tripped), the muted turn of
+  `live_tests` (`MINDFORK_LIVE_MINIMAL_LEVEL_MODEL`), the video arm, the cache probe
+  and `cached_tokens_gemini_e2e_live` (`cache 76%`), and the token counter's thinking
+  arm. 14 of 15 green; the red one was `continue_probe`.
+- **No thought summary on a short streamed question.** `every_thinking_setting_is_answered`
+  printed 0 characters of thoughts for every setting. This is the model, not the app:
+  a raw stream of `17 * 23` carries no `thought: true` part on `gemini-helium` or on
+  `gemini-4-neon`, while `generateContent` returns one. On a longer question both
+  stream a summary (helium 267 characters, neon 609).
+- **The defect: Gemini no longer continues a trailing `model` turn.**
+  `gemini_continues_a_trailing_model_turn` failed with `400` *"Requests ending with a
+  model turn are not supported."* One request per chat model the API lists, with
+  the probe's prefill:
+  - **refused**: `gemini-2.5-flash`, `gemini-2.5-pro`, `gemini-3.5-flash` (the model
+    the research measured continuing), `-3.5-flash-lite`, `-3.6-flash`,
+    `-3.7-flash`, `-3.8-flash`, the four Gemini 4, `gemini-helium`,
+    `gemini-4-helium`, `gemini-flash-latest`, `gemini-flash-lite-latest`;
+  - **taken**: the older previews `gemini-3-flash-preview` (`" Paris."`),
+    `gemini-3.1-pro-preview` and the `gemini-pro-latest` alias that resolves to
+    it, and `gemini-3.1-flash-lite`; also `gemma-4-31b-it`, which repeated the
+    answer after the continuation, and `gemma-4-26b-a4b-it`, which degenerated
+    into token garbage.
+
+  OpenRouter passes the refusal on: *"This Gemini model does not support assistant
+  prefill"* on `google/gemini-3.8-flash` and `google/gemini-helium`
+  (`google/gemini-2.5-flash` is no longer served there). The capability had been
+  written down as "working but unwarranted, keep the probe in the smoke set", but
+  nothing ran it: the rented live gate carries no Gemini key. So since the
+  withdrawal, a cut reply on Gemini offered `/continue`, and the command ended in
+  that `400`.
+- **The fix.** `ServerMode::supports_continuation` answers `false` for `Gemini`, and
+  `gateway_model_continues` keeps Anthropic ≤ 4.5 alone. The interruption notes,
+  `Finished.continuable` and the command's gate all read that one answer, so a cut
+  reply on Gemini now offers `/regen`, and `/continue` says it cannot resume there.
+  The two refusal notes (`ui.cmd.continue_unsupported`, `_gateway`, en and ru)
+  no longer name Gemini, and the gateway's note says that a route may refuse as
+  well as restart. The probe is now `gemini_refuses_a_trailing_model_turn`: it
+  sends the request `/continue` would send to `gemini-2.5-flash`, `-3.8-flash` and
+  `gemini-helium` (or the one model in `MINDFORK_GEMINI_MODEL`) and asserts the
+  refusal. A model that accepts fails it on purpose, as the signal to measure
+  before reopening the gate.
+- **Forks decided by the agent.**
+  - The whole mode refuses, with no allowlist of the old previews that still take
+    the prefill. The withdrawal runs one way (2.5 and everything from 3.5 on). A
+    list of models that still accept would go stale with each withdrawal and lie
+    until someone noticed (docs/lessons.md §3). The `-latest` alias would also
+    move under it.
+  - No answer learned from the refusal. The gate is asked before anything is sent:
+    for the interruption note under a cut reply, and for `Finished.continuable`.
+    A learned answer would offer `/continue` once into a `400` per model and
+    session.
+- **Docs**: spec §6.4, architecture §6 (the continuation paragraph), the manual's
+  command table, the research table's Gemini row and the gateway plan's route
+  table (an update note each), CHANGELOG (Fixed), docs/lessons.md §9 (a smoke kept
+  to watch an undocumented behaviour watches only while something runs it).
+- **Tests**: the matrix test refuses Gemini for any model; the gateway tests refuse
+  `google/gemini-3.8-flash`, `google/gemini-helium`, `Google/Gemini-3-Flash-Preview`
+  and `~google/gemini-helium-latest`; the gateway mode's table row is
+  `google/gemini-helium no`. No test added; one `#[ignore]` probe renamed and inverted.
+  5433 unit tests green, the `#[ignore]` count unchanged.
+- **The gate's coverage.** The first push failed Sonar's new-code coverage, 35.1 %
+  against 80. Every line `config.rs` gained was covered; the rest were the rewritten
+  arm in `continue_probe.rs`. `cargo llvm-cov` counted that whole `#[cfg(test)]` file
+  as production (467 lines at 0 %), because only a `tests/` directory or a
+  `*tests.rs` name marks a test file (docs/lessons.md §10, the `gateway_live.rs`
+  precedent). The file is renamed `continue_probe_tests.rs`, and the test filter
+  `continue_probe` still matches its arms.
+- **Live — GO** (2026-12-20, Gemini API): `gemini_refuses_a_trailing_model_turn`
+  green on `gemini-2.5-flash`, `gemini-3.8-flash` and `gemini-helium`. Control:
+  `MINDFORK_GEMINI_MODEL=gemini-pro-latest` red, as it should be — *"accepted a
+  trailing model turn … `Continued { seam: " ", cont: "Paris." }`"*.

@@ -139,7 +139,7 @@ reasoning model going either way, not the fields taking effect.
 | model | routes | outcome |
 |---|---|---|
 | `anthropic/claude-haiku-4.5` | Anthropic, Amazon Bedrock, Google Vertex, Azure | **continues** — `" Paris."`, 4/4 routes |
-| `google/gemini-2.5-flash` | Google | **continues** — `" Paris."` |
+| `google/gemini-2.5-flash` | Google | **continues** — `" Paris."` (no longer: since 2026-12-20 Gemini's route refuses a prefill, see below) |
 | `anthropic/claude-sonnet-4.6` | — | **`400`** *"This model does not support assistant message prefill"*, passed through |
 | `openai/gpt-4.1-mini` | OpenAI | **restarts** — `"The capital of France is Paris."` |
 | `google/gemma-4-31b-it` | DeepInfra, CoreWeave, Venice, Chutes, Friendli, Novita, Parasail, SambaNova, Together, ModelRun, SiliconFlow | **restarts on all 11** that answered (Crusoe: `429`) |
@@ -147,6 +147,14 @@ reasoning model going either way, not the fields taking effect.
 | `x-ai/grok-4.5` | xAI | restates the partial and completes it **wrongly** — `London.`, `Berlin. e1f2a` |
 | `deepseek/deepseek-r1` | Novita | a new sentence (`"Paris is the capital of France."`), or the answer followed by leaked reasoning |
 | `mistralai/mistral-small-3.2-24b-instruct` | Venice | continues with the **seam lost** — `"Paris."`, no space |
+
+> **Update 2026-12-20.** Google no longer continues a trailing turn: the direct API
+> answers `400` *"Requests ending with a model turn are not supported."* on every
+> current Gemini, and OpenRouter passes it on as *"This Gemini model does not
+> support assistant prefill"* (`google/gemini-3.8-flash`, `google/gemini-helium`;
+> `google/gemini-2.5-flash` is no longer served there). The gate now refuses
+> `google/…` with everything but Anthropic ≤ 4.5 (docs/journal/engine.md,
+> "`/continue` no longer offered on Gemini").
 
 At the probe's original 256-token cap every Qwen route but Alibaba returned
 **empty text**:

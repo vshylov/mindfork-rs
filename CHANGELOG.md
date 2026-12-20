@@ -14,6 +14,13 @@ split by subsystem.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`/continue` is no longer offered on Gemini.** Google's API stopped resuming a cut
+  reply: every current Gemini, `gemini-helium` and Gemini 4 among them, answers the
+  request with an error, directly and through OpenRouter alike. An interrupted reply on
+  Gemini now offers `/regen`, and `/continue` says it cannot resume there.
+
 ## [0.32.0] — 2026-12-19
 
 **Commands complete while you type them.** `/` opens the list of commands over the
