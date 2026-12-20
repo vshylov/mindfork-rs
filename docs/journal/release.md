@@ -8237,6 +8237,71 @@ demo's placement and the AUR renderer clean.
 `actions_pin_check`, and the self-tests of the release guard, the site gate, the web
 demo's placement and the AUR renderer clean.
 
+**The draft, checked before anyone else could see it** (§6 step 5).
+- The owner merged 1056 (12:59:54Z) and set `v0.32.1` on the merge commit `42736b1d`,
+  which was `origin/main`.
+- **The run.** `release.yml` (run 50628472725) ran 16 min 13 s (13:01:08 →
+  13:17:21Z): Windows 14 min 27 s, macOS 12 min 27 s, Linux 9 min 15 s, the
+  animation 5 min 37 s. **The demo for the browser failed** at 11 min 35 s, in
+  `tools/web_demo/fetch.py`: `musl-1.2.6.tar.gz` from musl.libc.org hung for two
+  minutes and ended in `Errno 101`. From the droplet the host answered on port 80 and
+  not on 443. The job is not a gate, so the run was green and the draft was made
+  without `mindfork-webdemo.tar`.
+- **The draft** was not a prerelease and held fifteen assets: 0.32.0's set without the
+  web demo. All fourteen files in `sha256sums.txt` match. The notes are the `[0.32.1]`
+  section with the workflow's footer below.
+- **`install.sh` and the six animation files are 0.32.0's byte for byte** (`cmp`
+  against the 0.32.0 draft's files): the fix is in the Gemini mode, which the reel does
+  not show.
+- **The archives** hold 0.32.0's file names, entry for entry: Windows 48, Linux 49,
+  macOS 49.
+- **Attestations** verify for the three archives, the installer, the `.deb` and
+  `install.sh`, and fail on a scratch file (exit 1).
+- **The Linux binary on a copy of the rubric's data** (the root after the release PR's
+  last step), driven in a pty as in the rubric, with the Gemini mode on
+  `gemini-helium`.
+  - `mindfork --version` says 0.32.1. `stats` gives the root's fingerprint,
+    `215140d91c42ce1e`, as 0.32.0's does.
+  - **The release's fix.** A reply of 3805 characters cut by `Esc` got the plain
+    cancelled note, and `/continue` drew the reworded refusal naming `/regen`. The
+    chat holds the reply with `finish: cancelled`. Exit 0.
+  - The first try waited for "12." to press `Esc`, and the chat already showed that
+    from the rubric's cut reply. So `Esc` landed before the new reply's first text,
+    and nothing of the reply was stored. It was run again on a fresh copy, waiting
+    for a word only the new reply holds.
+- **No demo for the browser to check.** The owner was offered two ways: publish
+  without it, so that the site's deploy keeps the newest release that has one
+  (`tools/site_webdemo.py`); or wait for musl.libc.org, delete the draft and re-run
+  the failed jobs, as with 0.26.0. The owner published. The fix for the next release
+  is 1057, mirrors for every pinned download of the demo.
+- Not checked: the Windows and macOS binaries run (no such host here); this release's
+  packages installed. `packaging.yml` installed packages on 1056, built from that pull
+  request's commit.
+- **Published, and what followed** (the owner, 13:45:31Z).
+  - `crates-io.yml` (run 50633053006) published the crate. `mindfork 0.32.1` was on
+    the registry at 13:49:35Z (5 720 181 bytes), 4 min 4 s after the publication;
+    crates.io's newest version is 0.32.1.
+  - `aur.yml` (run 50633053057) built, installed and ran `mindfork-rs-bin` 0.32.1 on
+    Arch (`installed: mindfork 0.32.1`). It stopped before the push, since
+    `AUR_SSH_PRIVATE_KEY` is not set.
+  - The deploy (run 50633477867, `workflow_run`) started as crates.io completed. Its
+    gate found 0.32.1 published, and "Deploy to mindfork.io" succeeded at 13:50:42Z,
+    **5 min 11 s after the publication**.
+  - From outside:
+    - the post answers 200 at `/blog/mindfork-0-32-1/`, and the blog heads with
+      "mindfork 0.32.1 — /continue is no longer offered on Gemini";
+    - the home and install pages say `"softwareVersion": "0.32.1"`, and `/llms.txt`
+      and the sitemap list the post;
+    - `releases/latest` resolves to `v0.32.1`;
+    - `mindfork.io/demo/mindfork-demo-dark-en.gif` is the release's, byte for byte.
+  - mindfork.io/try/ loads `webdemo/v0.32.0/`, whose manifest says format 2,
+    application 0.32.0, commit `ef13a935`. In the headless Chromium
+    (`webdemo_check.py`) the machine was ready 1.6 s after **Start**, shown at 2.4 s,
+    `F1` said "About · mindfork v0.32.0", and 22 requests went out, all to
+    mindfork.io, with no console error.
+  - Scoop and the Homebrew tap pick a release up within four and six hours; not looked
+    at.
+
 ### Post-M9: every pinned download of the web demo gets a mirror (done)
 
 - **Why** (branch `fix/web-demo-musl-mirrors`). The `web-demo` job of the 0.32.1
