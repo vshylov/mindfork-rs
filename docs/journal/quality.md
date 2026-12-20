@@ -10,7 +10,7 @@ They record what was done, why, what was measured and what was rejected — the 
 behind the code, not its current shape. For the current shape read the reference documents
 named above; for the traps that recur across areas read [lessons.md](../lessons.md).
 
-## Entries (49)
+## Entries (50)
 
 - Post-M9: broken documentation links, and a gate that stops them recurring (done)
 - Post-M9: SonarQube Cloud analysis in CI (done)
@@ -61,6 +61,7 @@ named above; for the traps that recur across areas read [lessons.md](../lessons.
 - Post-M9: five behaviours no test held, found by a sample of mutants (done)
 - Post-M9: nineteen survivors of one pull request's replay (done)
 - Post-M9: the stubs a test waits for, and the loops that wait (done)
+- Post-M9: SonarQube follow-up — the render loop's requests, and a path's extension (done)
 
 ### Post-M9: broken documentation links, and a gate that stops them recurring (done)
 - **28 relative links in the docs pointed at nothing**, and had for a while.
@@ -2472,3 +2473,31 @@ ran for ever under two mutants
 - **5174 unit tests green**, 323 `#[ignore]` on Linux — none added, the change is in
   how the existing ones fail; fmt, clippy and `cargo doc` with `-D warnings` clean.
   Test code only — no CHANGELOG entry (AGENTS.md §4) and no live run (AGENTS.md §3).
+
+### Post-M9: SonarQube follow-up — the render loop's requests, and a path's extension (done)
+
+- **Two open findings on `main`, the gate green** (read through the Sonar MCP on
+  2026-12-20; branch `fix/sonar-run-loop-complexity`), both from #1050 (a path completed
+  in the settings): `rust:S3776`, CRITICAL, `run_loop` in `app/runtime/mod.rs` at
+  cognitive complexity 33 against the 30 allowed, and `rust:S1612`, MINOR, a closure
+  `|e| e.to_str()` in `features/command_paths.rs::has_extension`.
+- **The points over were the settings field's folder request** — a fourth `if` in the
+  loop's run of "what the screens ask the orchestrator for", beside the draft, the
+  command's values and the box's folder. The run is one function now,
+  `send_screen_requests`, which sends them and says whether a folder was asked (the loop
+  then restarts `folder_asked`, the clock the frame's wait reads). The draft goes through
+  `input::flush_draft`, now `pub(super)` — the same sending the intents already used —
+  and so does the loop's last flush after it ends. Counted by hand, `run_loop` goes from
+  33 to about 25; the analysis of the merge is what confirms it.
+- **The closure is `OsStr::to_str`**, and so is its twin in the Windows-only
+  `is_program`, which the Linux analysis never sees.
+- **The two folder tests go through the function**, not past it:
+  `a_frame_waits_for_a_folder_and_not_for_long` now opens a chat, types `/file attach `
+  and reads what the loop sent — the draft, the chat's files asked
+  (`CommandValues(Files)`), one `ReadFolder` for the command — and that a second pass
+  sends nothing; `a_settings_path_is_answered_through_the_loop` takes the field's folder
+  from the channel the same way. Two mutants by hand, each red in one of them: the
+  settings branch never taken, the draft not flushed.
+- 5433 unit tests green, 329 `#[ignore]` on Linux; fmt, clippy and the repository gates
+  green. No CHANGELOG entry: nothing the user sees changed (AGENTS.md §4). No live run:
+  the same commands sent in the same order, measured by the unit tests (AGENTS.md §3).

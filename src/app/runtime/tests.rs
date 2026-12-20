@@ -291,38 +291,78 @@ fn a_tick_of_dropped_events_marks_nothing_dirty() {
 /// than it takes to notice (docs/research/command-completion.md §3.12).
 #[test]
 fn a_frame_waits_for_a_folder_and_not_for_long() {
-    let mut screen = ChatScreen::new();
+    let mut h = Harness::new();
+    h.apply(chat_activated(uuid::Uuid::new_v4()));
+    h.drain_commands();
     let at_once = Duration::from_millis(1);
-    let mut active = ActiveScreen::Chat;
     assert!(
-        !frame_waits_for_folder(&screen, &active, at_once),
+        sent_by_the_loop(&mut h, false).is_empty(),
+        "nothing typed, nothing asked"
+    );
+    assert!(
+        !frame_waits_for_folder(&h.screen, &h.active, at_once),
         "none is asked"
     );
     for c in "/file attach ".chars() {
-        screen.handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+        h.screen
+            .handle_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
     }
-    let (row, folder) = screen.take_folder_request().expect("a folder");
-    assert!(frame_waits_for_folder(&screen, &active, at_once));
-    assert!(!frame_waits_for_folder(&screen, &active, FOLDER_WAIT));
-    let asker = PathFor::Command(row);
-    let found = crate::features::command_paths::read(asker, &folder, screen.loc());
-    let (cmd_tx, _cmd_rx) = tokio::sync::mpsc::unbounded_channel();
-    apply_event(
-        &mut screen,
-        &mut active,
-        &mut None,
-        &mut None,
-        &cmd_tx,
-        AppEvent::FolderRead {
-            asker,
-            folder,
-            found: found.into(),
-        },
+    let sent = sent_by_the_loop(&mut h, true);
+    assert!(
+        sent.iter()
+            .any(|c| matches!(c, AppCommand::SetDraft(d) if d == "/file attach ")),
+        "the draft"
     );
     assert!(
-        !frame_waits_for_folder(&screen, &active, at_once),
+        sent.iter().any(|c| matches!(
+            c,
+            AppCommand::CommandValues(crate::features::command_values::Asked::Files)
+        )),
+        "the chat's files"
+    );
+    let (asker, folder) = the_folder_asked(sent);
+    assert!(matches!(asker, PathFor::Command(_)), "the command's");
+    assert!(frame_waits_for_folder(&h.screen, &h.active, at_once));
+    assert!(!frame_waits_for_folder(&h.screen, &h.active, FOLDER_WAIT));
+    let found = crate::features::command_paths::read(asker, &folder, h.screen.loc());
+    h.apply(AppEvent::FolderRead {
+        asker,
+        folder,
+        found: found.into(),
+    });
+    assert!(
+        !frame_waits_for_folder(&h.screen, &h.active, at_once),
         "it is here"
     );
+}
+
+/// What the loop sends of the screens' requests between frames
+/// ([`send_screen_requests`]), checked to say whether a folder was among them — the
+/// frame waits for one — and to be sent once: a second pass sends nothing.
+fn sent_by_the_loop(h: &mut Harness, folder: bool) -> Vec<AppCommand> {
+    assert_eq!(
+        send_screen_requests(&mut h.screen, &mut h.active, &h.cmd_tx),
+        folder,
+        "a folder asked"
+    );
+    let sent = std::iter::from_fn(|| h.next_command()).collect();
+    assert!(
+        !send_screen_requests(&mut h.screen, &mut h.active, &h.cmd_tx),
+        "nothing new to ask"
+    );
+    assert!(h.next_command().is_none(), "sent once");
+    sent
+}
+
+/// The one folder among what the loop sent.
+fn the_folder_asked(sent: Vec<AppCommand>) -> (PathFor, String) {
+    let mut folders = sent.into_iter().filter_map(|c| match c {
+        AppCommand::ReadFolder { asker, folder } => Some((asker, folder)),
+        _ => None,
+    });
+    let asked = folders.next().expect("a folder");
+    assert!(folders.next().is_none(), "one folder");
+    asked
 }
 
 /// A settings field's folder is asked of the orchestrator as a command's is, the frame
@@ -339,13 +379,10 @@ fn a_settings_path_is_answered_through_the_loop() {
     settings.edit_model_path(&format!("{root}ge"));
     h.active = ActiveScreen::Settings(Box::new(settings));
     let at_once = Duration::from_millis(1);
-    let ActiveScreen::Settings(settings) = &mut h.active else {
-        unreachable!()
-    };
-    let (used, folder) = settings.take_folder_request().expect("a folder");
+    let (asker, folder) = the_folder_asked(sent_by_the_loop(&mut h, true));
+    assert!(matches!(asker, PathFor::Field(_)), "the field's");
     assert_eq!(folder, root);
     assert!(frame_waits_for_folder(&h.screen, &h.active, at_once));
-    let asker = PathFor::Field(used);
     let found = crate::features::command_paths::read(asker, &folder, h.screen.loc());
     h.apply(AppEvent::FolderRead {
         asker,

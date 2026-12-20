@@ -312,7 +312,7 @@ pub(super) fn process_input_batch(
 /// box via `ChatActivated`, `/clone` copied it into the clone, and `/new` left
 /// it as the old chat's saved draft (the late `SetDraft` lands on the newly
 /// active chat). One seam closes the class; see docs/history/commands-stage3.md §2.
-fn flush_draft(screen: &mut ChatScreen, cmd_tx: &UnboundedSender<AppCommand>) {
+pub(super) fn flush_draft(screen: &mut ChatScreen, cmd_tx: &UnboundedSender<AppCommand>) {
     if let Some(draft) = screen.take_dirty_draft() {
         let _ = cmd_tx.send(AppCommand::SetDraft(draft));
     }
