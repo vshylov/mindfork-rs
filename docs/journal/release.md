@@ -10,7 +10,7 @@ They record what was done, why, what was measured and what was rejected — the 
 behind the code, not its current shape. For the current shape read the reference documents
 named above; for the traps that recur across areas read [lessons.md](../lessons.md).
 
-## Entries (105)
+## Entries (106)
 
 - Post-M9: release engineering — stage 1 (CI pipeline + toolchain pin + license) (done)
 - Post-M9: release engineering — stage 2 (version 0.9.0 + CHANGELOG + showing the version) (done)
@@ -117,6 +117,7 @@ named above; for the traps that recur across areas read [lessons.md](../lessons.
 - Release 0.31.0 (prepared)
 - Release 0.32.0 (prepared)
 - Release 0.32.1 (prepared)
+- Post-M9: every pinned download of the web demo gets a mirror (done)
 
 ### Post-M9: release engineering — stage 1 (CI pipeline + toolchain pin + license) (done)
 - **The first stage of the "release engineering" track** (design plan
@@ -8235,3 +8236,45 @@ demo's placement and the AUR renderer clean.
 `site_legal_pages --check`, `site_llms_txt --check`, `indexnow --check`,
 `actions_pin_check`, and the self-tests of the release guard, the site gate, the web
 demo's placement and the AUR renderer clean.
+
+### Post-M9: every pinned download of the web demo gets a mirror (done)
+
+- **Why** (branch `fix/web-demo-musl-mirrors`). The `web-demo` job of the 0.32.1
+  release (run 50628472725) failed in `tools/web_demo/fetch.py`. Its last download,
+  `musl-1.2.6.tar.gz` from musl.libc.org, hung for two minutes and ended in
+  `Errno 101`. The job is not a gate, so the draft was made without
+  `mindfork-webdemo.tar`, and the owner published it that way. mindfork.io/try/ keeps
+  0.32.0's demo, the newest release that has one. From the droplet the host answered on
+  port 80 (a redirect to HTTPS) and not on 443 for a while, then slowly over IPv4 and
+  not over IPv6. This is the day of 0.26.0 again: after Launchpad was down,
+  `build_i686.sh` got mirrors (936), while `fetch.py`, which downloads nine more
+  pinned pieces, kept one source each.
+- **The fix.** Every entry of `fetch.py` names `mirrors`, tried in order after its own
+  URL by `download_pinned`. A source that errs or serves other bytes is passed over
+  with its reason on stderr, the one that served the file is named, and the file is
+  used only if its pinned hash (sha512 for the npm packages, sha256 for the rest)
+  accepts it. A download has to end on HTTPS: urllib follows a redirect to plain HTTP
+  by itself, so the final URL is checked. The timeout is a minute per wait, down from
+  two, as the shell script gives each source. The mirrors, each checked on 2026-12-20 to
+  serve the pinned bytes:
+  - the three npm packages: `registry.npmmirror.com`;
+  - the two BIOS images: jsDelivr's copy of `copy/v86` at the pinned commit;
+  - Alpine's two release images: `mirror.leaseweb.com` (kernel.org's mirror was
+    unreachable from the droplet, and MIT's has no 3.24 releases);
+  - musl: Alpine's distfiles, which keep the source it builds musl from, and
+    Debian's `orig` tarball. Debian's goes when its musl moves past 1.2.6; the pin
+    moves with Alpine's image anyway.
+- **`fetch.py --self-test`**, run by CI's lints beside the manifest's. Its arms use a
+  stand-in for the network: the own host first; a host that is down, then one with
+  another file, then the pin; none has it (a `404`, a redirect to plain HTTP, another
+  file); a download ending on plain HTTP refused and one on another HTTPS host taken;
+  every piece with a mirror, every source HTTPS. Seven hand mutants are each red in an
+  arm: the hash check skipped; the error not caught; the reasons dropped; a mirror on
+  plain HTTP; a piece without its mirror; the redirect check skipped, and inverted.
+- **Live** (2026-12-20, the droplet): a full `fetch.py` into an empty directory gave
+  every piece. musl.libc.org failed again during that run (`Errno 101`) and the file
+  came from distfiles.alpinelinux.org. Then each of the nine mirrors alone served its
+  pinned file. `web-demo.yml` runs the release's steps on this pull request.
+- **Docs**: lessons.md §10 (the ALSA lesson recorded twice: a practice learned from
+  one failing file belongs to every file that does the same), the web demo README's
+  table, CLAUDE.md's command list. No CHANGELOG entry: nothing the user runs changes.

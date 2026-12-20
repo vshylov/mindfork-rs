@@ -3334,8 +3334,13 @@ mirrors answered 404, the archival source failed too, and a pull request that ha
 not touched the script went red. Nothing warns of it while the first source
 answers, so when the distribution updates the package, move the pin. And have each
 source passed over say why: `curl -s` without `-S` left two identical failures with
-no cause in the log.
-— *release — release 0.26.0; the web demo's ALSA pin moved to 0.5*.
+no cause in the log. **Recorded twice**: the fix went to the one script that had
+failed, and its sibling `fetch.py`, with nine more pinned downloads, kept one source
+each. On the day 0.32.1 was tagged, musl.libc.org hung on HTTPS, and the release went
+to its draft without the demo again. A practice learned from one failing file belongs
+to every file that does the same thing.
+— *release — release 0.26.0; the web demo's ALSA pin moved to 0.5; every pinned
+download of the web demo gets a mirror*.
 
 **An Arch image is upgraded whole before anything is installed into it.** Two steps
 of `packaging.yml` ran `pacman -Sy --noconfirm <packages>` in `archlinux:latest`:

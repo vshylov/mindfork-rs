@@ -228,6 +228,12 @@ jobs:
       # demo's own tools change (web-demo.yml); their arms are checked here.
       - name: The web demo manifest's own arms
         run: python3 tools/web_demo/manifest.py --self-test
+      # Where the build's pinned pieces come from (tools/web_demo/fetch.py): each
+      # from the first of its sources that serves the pinned bytes, a source
+      # passed over saying why, a redirect to plain HTTP refused, and every
+      # piece with a mirror - the arms, offline.
+      - name: The web demo fetch's own arms
+        run: python3 tools/web_demo/fetch.py --self-test
       # What the site's deploy does with that asset (site.yml): which release
       # it takes, what it refuses to write - a file its manifest lies about, a
       # name that climbs out of its directory, a manifest of another format -
