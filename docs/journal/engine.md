@@ -8001,6 +8001,13 @@ off.
   and `~google/gemini-helium-latest`; the gateway mode's table row is
   `google/gemini-helium no`. No test added; one `#[ignore]` probe renamed and inverted.
   5433 unit tests green, the `#[ignore]` count unchanged.
+- **The gate's coverage.** The first push failed Sonar's new-code coverage, 35.1 %
+  against 80. Every line `config.rs` gained was covered; the rest were the rewritten
+  arm in `continue_probe.rs`. `cargo llvm-cov` counted that whole `#[cfg(test)]` file
+  as production (467 lines at 0 %), because only a `tests/` directory or a
+  `*tests.rs` name marks a test file (docs/lessons.md §10, the `gateway_live.rs`
+  precedent). The file is renamed `continue_probe_tests.rs`, and the test filter
+  `continue_probe` still matches its arms.
 - **Live — GO** (2026-12-20, Gemini API): `gemini_refuses_a_trailing_model_turn`
   green on `gemini-2.5-flash`, `gemini-3.8-flash` and `gemini-helium`. Control:
   `MINDFORK_GEMINI_MODEL=gemini-pro-latest` red, as it should be — *"accepted a

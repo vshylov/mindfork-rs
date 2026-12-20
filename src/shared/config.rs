@@ -221,7 +221,7 @@ impl ServerMode {
     /// llama.cpp continues by default and vLLM via the explicit fields (both
     /// behind managed/external); Anthropic continues on models up to the 4.5
     /// generation and returns a `400` from 4.6 on ("This model does not support
-    /// assistant message prefill", pinned in `continue_probe`) — see
+    /// assistant message prefill", pinned in `continue_probe_tests`) — see
     /// [`anthropic_model_continues`]; OpenAI cannot; Grok measurably restarts.
     /// Gemini continued a trailing `model` turn when measured (undocumented),
     /// and no longer does: on 2026-12-20 the API answered it with a `400`

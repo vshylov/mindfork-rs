@@ -25,8 +25,10 @@ pub mod thoughts;
 pub mod mock;
 
 // Stage-0 live probe for `/continue` (docs/research/continue-generation.md §7).
+// Named as a test file, which is what it is: the coverage report leaves such a
+// file out, and counted every `#[ignore]` arm of it as production at 0 % before.
 #[cfg(test)]
-mod continue_probe;
+mod continue_probe_tests;
 
 // Stage-0 live probe for the two-agent dialogue
 // (docs/research/two-agent-dialogue.md §5).
