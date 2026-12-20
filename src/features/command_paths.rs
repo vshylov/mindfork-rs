@@ -17,6 +17,7 @@
 
 use std::cmp::Reverse;
 use std::collections::HashMap;
+use std::ffi::OsStr;
 use std::fs::{self, Metadata};
 use std::io::ErrorKind;
 use std::path::{self, MAIN_SEPARATOR, Path};
@@ -105,7 +106,7 @@ impl PathUse {
 }
 
 fn has_extension(name: &str, extension: &str) -> bool {
-    let ext = Path::new(name).extension().and_then(|e| e.to_str());
+    let ext = Path::new(name).extension().and_then(OsStr::to_str);
     ext.is_some_and(|ext| ext.eq_ignore_ascii_case(extension))
 }
 
@@ -128,7 +129,7 @@ fn is_projector(name: &str) -> bool {
 #[cfg(windows)]
 fn is_program(name: &str, _: &Metadata) -> bool {
     let exts = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
-    let ext = Path::new(name).extension().and_then(|e| e.to_str());
+    let ext = Path::new(name).extension().and_then(OsStr::to_str);
     ext.is_some_and(|ext| {
         exts.split(';')
             .filter_map(|e| e.strip_prefix('.'))

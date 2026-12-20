@@ -718,28 +718,7 @@ fn run_loop(
             dirty = true;
             refresh_task_rows(&active, cmd_tx);
         }
-        // The input-box draft changed — save it on the active chat (the orchestrator
-        // writes it to disk with a debounce). This doesn't need a repaint. See spec §11.7.
-        if let Some(draft) = screen.take_dirty_draft() {
-            let _ = cmd_tx.send(AppCommand::SetDraft(draft));
-        }
-        // A command typed in the box may name things only the orchestrator has; the list
-        // over it is drawn with them when they come (spec §11.5).
-        if let Some(asked) = screen.take_values_request() {
-            let _ = cmd_tx.send(AppCommand::CommandValues(asked));
-        }
-        if let Some((row, folder)) = screen.take_folder_request() {
-            let asker = PathFor::Command(row);
-            let _ = cmd_tx.send(AppCommand::ReadFolder { asker, folder });
-            folder_asked = Instant::now();
-        }
-        // The same for a settings field that holds a path
-        // (docs/research/settings-path-completion.md §3.8).
-        if let ActiveScreen::Settings(settings) = &mut active
-            && let Some((used, folder)) = settings.take_folder_request()
-        {
-            let asker = PathFor::Field(used);
-            let _ = cmd_tx.send(AppCommand::ReadFolder { asker, folder });
+        if send_screen_requests(&mut screen, &mut active, cmd_tx) {
             folder_asked = Instant::now();
         }
         let folder_due = frame_waits_for_folder(&screen, &active, folder_asked.elapsed());
@@ -782,9 +761,7 @@ fn run_loop(
     // holding `/exit` on the next launch. The orchestrator applies commands in
     // order and `AppCommand::Quit` (sent by the caller) writes the chat out, so
     // this reaches disk. See spec §11.7.
-    if let Some(draft) = screen.take_dirty_draft() {
-        let _ = cmd_tx.send(AppCommand::SetDraft(draft));
-    }
+    flush_draft(&mut screen, cmd_tx);
     if backend_gone {
         // The terminal is restored by `ratatui::init`'s hook on the way out of
         // this function, so the message belongs to the caller: `main` prints it
@@ -1295,6 +1272,38 @@ fn ask_mouse(on: bool, out: &mut impl std::io::Write) -> std::io::Result<()> {
 /// stage 3 — but not on the "window too small" notice, which answers nothing.
 fn mouse_wanted(screen: &ChatScreen, placeholder: Option<WayOut>) -> bool {
     placeholder.is_none() && screen.mouse_capture()
+}
+
+/// Sends on what the screens ask the orchestrator for between frames: the input box's
+/// changed draft, saved on the active chat (written with a debounce, no repaint —
+/// spec §11.7); the values a command typed in the box names, which only the
+/// orchestrator has (spec §11.5); and the folder a path being typed has entered — in the
+/// box, or in a settings field that holds a path
+/// (docs/research/settings-path-completion.md §3.8). Returns whether a folder was asked
+/// for: the next frame waits a little for its answer ([`frame_waits_for_folder`]).
+fn send_screen_requests(
+    screen: &mut ChatScreen,
+    active: &mut ActiveScreen,
+    cmd_tx: &UnboundedSender<AppCommand>,
+) -> bool {
+    flush_draft(screen, cmd_tx);
+    if let Some(asked) = screen.take_values_request() {
+        let _ = cmd_tx.send(AppCommand::CommandValues(asked));
+    }
+    let mut folder_asked = false;
+    if let Some((row, folder)) = screen.take_folder_request() {
+        let asker = PathFor::Command(row);
+        let _ = cmd_tx.send(AppCommand::ReadFolder { asker, folder });
+        folder_asked = true;
+    }
+    if let ActiveScreen::Settings(settings) = active
+        && let Some((used, folder)) = settings.take_folder_request()
+    {
+        let asker = PathFor::Field(used);
+        let _ = cmd_tx.send(AppCommand::ReadFolder { asker, folder });
+        folder_asked = true;
+    }
+    folder_asked
 }
 
 /// Whether the next frame is held for a folder asked for `since` ago ([`FOLDER_WAIT`]).
