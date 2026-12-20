@@ -219,12 +219,15 @@ impl ServerMode {
     ///
     /// Measured per provider in docs/research/continue-generation.md §2/§7.1:
     /// llama.cpp continues by default and vLLM via the explicit fields (both
-    /// behind managed/external); Gemini continues a trailing `model` turn
-    /// (measured live — undocumented, so the probe stays in the smoke set);
-    /// Anthropic continues on models up to the 4.5 generation and returns a
-    /// `400` from 4.6 on ("This model does not support assistant message
-    /// prefill", pinned in `continue_probe`) — see
+    /// behind managed/external); Anthropic continues on models up to the 4.5
+    /// generation and returns a `400` from 4.6 on ("This model does not support
+    /// assistant message prefill", pinned in `continue_probe`) — see
     /// [`anthropic_model_continues`]; OpenAI cannot; Grok measurably restarts.
+    /// Gemini continued a trailing `model` turn when measured (undocumented),
+    /// and no longer does: on 2026-12-20 the API answered it with a `400`
+    /// ("Requests ending with a model turn are not supported") on every Gemini
+    /// from 2.5 to `gemini-helium`, and the probe now pins that refusal
+    /// (docs/journal/engine.md, "`/continue` no longer offered on Gemini").
     /// DeepSeek restarts on `/v1` too, and continues through its beta prefix
     /// completion, which the `deepseek` client sends — in a conversation with no
     /// tool call, the one the route takes ([`Self::continues_without_tools_only`],
@@ -233,8 +236,9 @@ impl ServerMode {
     /// `catalogued` — the endpoint published a catalogue entry for the model,
     /// which is what a gateway does and a llama.cpp never does. Through a
     /// gateway the answer belongs to the route it picks, and measured per route
-    /// only Anthropic ≤ 4.5 and Gemini continue — every open-weight route and
-    /// OpenAI restart, which the echo filter would glue onto the partial
+    /// only Anthropic ≤ 4.5 continues — every open-weight route and OpenAI
+    /// restart, which the echo filter would glue onto the partial, and Gemini's
+    /// route refuses the prefill as the direct API does
     /// (docs/history/gateway-images-and-continue.md §1.3, fork H2). Without a catalogue
     /// `external` answers as it always did.
     ///
@@ -245,12 +249,9 @@ impl ServerMode {
         match self {
             ServerMode::OpenRouter => model.is_some_and(gateway_model_continues),
             ServerMode::External if catalogued => model.is_some_and(gateway_model_continues),
-            ServerMode::Managed
-            | ServerMode::External
-            | ServerMode::Gemini
-            | ServerMode::DeepSeek => true,
+            ServerMode::Managed | ServerMode::External | ServerMode::DeepSeek => true,
             ServerMode::Claude => model.is_some_and(anthropic_model_continues),
-            ServerMode::OpenAi | ServerMode::Grok => false,
+            ServerMode::OpenAi | ServerMode::Grok | ServerMode::Gemini => false,
         }
     }
 
@@ -290,8 +291,10 @@ fn anthropic_model_continues(model: &str) -> bool {
 /// Whether a gateway slug (`vendor/model`) names a family whose direct mode
 /// continues a partial reply — the spec §6.4 table applied to the vendor half,
 /// because a gateway exposes no capability of its own here. An Anthropic model
-/// asks [`anthropic_model_continues`]; a Google Gemini continues; every other
-/// vendor, and a slug with no vendor, refuses rather than being guessed at. A
+/// asks [`anthropic_model_continues`]; every other vendor, and a slug with no
+/// vendor, refuses rather than being guessed at. Google's Gemini used to
+/// continue and now refuses the prefill through the gateway too ("This Gemini
+/// model does not support assistant prefill", measured 2026-12-20). A
 /// `:variant` suffix (`:batch`, `:thinking`) is dropped first: left on, it would
 /// hide the minor version (`4.6:batch` reads as 4.0).
 fn gateway_model_continues(slug: &str) -> bool {
@@ -299,13 +302,7 @@ fn gateway_model_continues(slug: &str) -> bool {
     let Some((vendor, model)) = slug.split_once('/') else {
         return false;
     };
-    if vendor.eq_ignore_ascii_case("anthropic") {
-        anthropic_model_continues(model)
-    } else if vendor.eq_ignore_ascii_case("google") {
-        model.to_ascii_lowercase().starts_with("gemini")
-    } else {
-        false
-    }
+    vendor.eq_ignore_ascii_case("anthropic") && anthropic_model_continues(model)
 }
 
 /// Default number of GPU layers (`-ngl`): everything on GPU.
@@ -3532,18 +3529,19 @@ mod tests {
     /// docs/research/continue-generation.md §2/§7.1.
     #[test]
     fn continuation_capability_is_per_mode_and_anthropic_generation() {
-        for mode in [
-            ServerMode::Managed,
-            ServerMode::External,
-            ServerMode::Gemini,
-        ] {
+        for mode in [ServerMode::Managed, ServerMode::External] {
             assert!(mode.supports_continuation(None, false), "{mode:?}");
         }
-        for mode in [ServerMode::OpenAi, ServerMode::Grok] {
-            assert!(
-                !mode.supports_continuation(Some("anything"), false),
-                "{mode:?}"
-            );
+        // Gemini continued once and now answers a trailing `model` turn with a
+        // `400` on every model from 2.5 to `gemini-helium` (measured
+        // 2026-12-20): the mode refuses whichever model it names.
+        for mode in [ServerMode::OpenAi, ServerMode::Grok, ServerMode::Gemini] {
+            for model in [None, Some("anything"), Some("gemini-helium")] {
+                assert!(
+                    !mode.supports_continuation(model, false),
+                    "{mode:?} {model:?}"
+                );
+            }
         }
         // DeepSeek continues through its beta prefix completion, which takes no
         // history with a tool call; no other mode has that condition.
@@ -3605,8 +3603,6 @@ mod tests {
             "anthropic/claude-3.7-sonnet",
             "anthropic/claude-3.7-sonnet:thinking",
             "anthropic/claude-haiku-4.5:batch",
-            "google/gemini-2.5-flash",
-            "Google/Gemini-3-Flash-Preview",
         ] {
             assert!(gateway(ok), "{ok} continues through a gateway");
         }
@@ -3616,6 +3612,12 @@ mod tests {
             // The variant suffix must not hide the minor version.
             "anthropic/claude-sonnet-4.6:batch",
             "anthropic/claude-opus-5",
+            // Measured 2026-12-20: Gemini's route refuses the prefill, as the
+            // direct API does, whatever the generation or spelling.
+            "google/gemini-3.8-flash",
+            "google/gemini-helium",
+            "Google/Gemini-3-Flash-Preview",
+            "~google/gemini-helium-latest",
             // Measured restarts.
             "google/gemma-4-31b-it",
             "openai/gpt-4.1-mini",
@@ -5263,7 +5265,7 @@ mod tests {
     const GATEWAY_CONTINUES: &str = "
         anthropic/claude-haiku-4.5        yes | Anthropic up to 4.5 continues
         anthropic/claude-sonnet-4.6       no  | ...and refuses prefill from 4.6 on
-        google/gemini-3.5-flash           yes | a Gemini continues
+        google/gemini-helium              no  | Gemini refuses the prefill (measured 2026-12-20)
         openai/gpt-5.5                    no  | OpenAI restarts
         qwen/qwen3.6-27b                  no  | every open-weight route restarts
         anthropic/claude-haiku-4.5:nitro  yes | a variant answers as its base

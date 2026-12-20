@@ -1175,7 +1175,7 @@ the keys for itself:
 | `/fork [N]` | — | continue the conversation from message N, keeping what followed as a branch; alone, a list of the messages to pick from |
 | `/branch [N K]` | click `‹` `›` | switch message N to its variant K; alone, the list of the chat's branches |
 | `/edit [N]` | `↑` in an empty box (your last message) | correct message N in place, in the input box: `Enter` keeps it, `Esc` cancels; alone, a list of the messages to pick from |
-| `/continue` | — | resume the last interrupted reply from where it stopped — local and external engines, Gemini, and Claude up to the 4.5 generation; DeepSeek in the `deepseek` mode, in a conversation without tool calls; through OpenRouter or another gateway, only Gemini models and Claude up to 4.5 |
+| `/continue` | — | resume the last interrupted reply from where it stopped — local and external engines, and Claude up to the 4.5 generation; DeepSeek in the `deepseek` mode, in a conversation without tool calls; through OpenRouter or another gateway, only Claude up to 4.5. Gemini no longer accepts it (since December 2026) |
 | `/impersonate [text]` | `Ctrl+U` | the model writes your next message, continuing the text you give it |
 | `/greeting [N]` | — | in a chat that holds only its greeting: the profile's next greeting, or the `N`th — a character card's other openings |
 | `/system [text\|reset\|clear]` | — | this chat's own system message: show it for editing, replace it, take the profile's again, or remove it |

@@ -2135,15 +2135,16 @@ Details:
   tool-result tail resumes the loop with no prefill, and everything else is a
   localized refusal. The gate is `ServerMode::supports_continuation(model,
   catalogued)` —
-  managed/external and Gemini unconditionally, Anthropic by an
+  managed/external unconditionally, Anthropic by an
   allowlist-by-version over the model id (≤4.5 continues, 4.6+ rejects,
-  unparseable refuses), OpenAI/Grok never, DeepSeek in its own mode by the
+  unparseable refuses), OpenAI/Grok/Gemini never (Gemini refuses a trailing
+  `model` turn since 2026-12-20), DeepSeek in its own mode by the
   beta prefix completion and only over a history with no tool call
   (`ServerMode::continues_without_tools_only`, read by `handle_continue`
   through `Orchestrator::history_carries_tools` and by a finished turn through
   `TurnLoop::prefill_resumes`); a **gateway** is answered by the
   slug's vendor against that same table (`gateway_model_continues`: Anthropic
-  ≤4.5 and Gemini continue, everything else refuses) — `external` once its
+  ≤4.5 continues, everything else refuses) — `external` once its
   catalogue has answered for the model, `openrouter` always, since that mode is
   the gateway by name. The orchestrator asks it through
   `EngineSettings::supports_continuation`, which answers `false` for `external`

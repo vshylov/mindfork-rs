@@ -23,7 +23,8 @@
 //!
 //! Run (llama.cpp stack):
 //! `MINDFORK_ENGINE_URL=http://…:8000/v1 cargo test continue_probe -- --ignored --nocapture --test-threads=1`
-//! Cloud arms: `MINDFORK_ANTHROPIC_KEY` / `MINDFORK_GEMINI_KEY` / `MINDFORK_GROK_KEY`.
+//! Cloud arms: `MINDFORK_ANTHROPIC_KEY` / `MINDFORK_GEMINI_KEY` / `MINDFORK_GROK_KEY`
+//! (Gemini's arm now pins a refusal: the API stopped continuing on 2026-12-20).
 
 use futures_util::StreamExt;
 
@@ -636,48 +637,62 @@ async fn anthropic_current_model_rejects_prefill() {
     }
 }
 
-/// Gemini, through the app's wire (stage 2 — the flag adds nothing on this
-/// wire; the trailing `model` turn is the whole mechanism, and the measured
-/// configuration is deliberately the unmodified one). First run (mid-word
-/// cut) measured a `"\n"` injected at the seam.
+/// Gemini, through the app's wire: a trailing `model` turn is **refused**. It
+/// was continued when stage 2 measured it (undocumented; the first run, cut
+/// mid-word, injected a `"\n"` at the seam), and on 2026-12-20 the API answered
+/// it with a `400` — "Requests ending with a model turn are not supported." — on
+/// every Gemini asked, 2.5 to `gemini-helium`, which is what closed the gate
+/// (`ServerMode::supports_continuation`, spec §6.4). The request is the one
+/// `/continue` would send (`continue_final`, which this wire ignores: the
+/// trailing turn is the whole mechanism). A model that accepts it fails the
+/// smoke on purpose — that is the news the gate is waiting for, to be
+/// measured before it is reopened. `MINDFORK_GEMINI_MODEL` asks one model in
+/// place of the default three.
 #[tokio::test]
 #[ignore = "requires MINDFORK_GEMINI_KEY (live Gemini API)"]
-async fn gemini_continues_a_trailing_model_turn() {
+async fn gemini_refuses_a_trailing_model_turn() {
     let Some(key) = std::env::var("MINDFORK_GEMINI_KEY").ok() else {
         eprintln!("skip: MINDFORK_GEMINI_KEY not set");
         return;
     };
-    let model =
-        std::env::var("MINDFORK_GEMINI_MODEL").unwrap_or_else(|_| "gemini-2.5-flash".into());
-    let client = GeminiClient::new(
-        "https://generativelanguage.googleapis.com/v1beta",
-        key,
-        model.clone(),
-    );
-    let req = ChatRequest {
-        continue_final: true,
-        output_schema: None,
-        system: None,
-        messages: fixture(PARTIAL),
-        sampling: deterministic(),
-        tools: vec![],
+    let models: Vec<String> = match std::env::var("MINDFORK_GEMINI_MODEL") {
+        Ok(model) => vec![model],
+        Err(_) => ["gemini-2.5-flash", "gemini-3.8-flash", "gemini-helium"]
+            .map(String::from)
+            .to_vec(),
     };
-    let (text, _thoughts, finish) = collect(
-        client
-            .chat_stream(req, Default::default())
-            .await
-            .expect("gemini must accept a trailing model turn"),
-    )
-    .await;
-    let outcome = analyze(&text, PARTIAL);
-    println!("gemini {model}: finish={finish:?} outcome={outcome:?}\nraw={text:?}");
-    let (seam, cont) = continuation(&outcome)
-        .unwrap_or_else(|| panic!("gemini did not continue the tail: {text:?}"));
-    println!("seam bytes at the cut: {seam:?}");
-    assert!(
-        answers_the_question(cont),
-        "gemini did not resume with the answer: {cont:?} (raw {text:?})"
-    );
+    for model in models {
+        let client = GeminiClient::new(
+            "https://generativelanguage.googleapis.com/v1beta",
+            key.clone(),
+            model.clone(),
+        );
+        let req = ChatRequest {
+            continue_final: true,
+            output_schema: None,
+            system: None,
+            messages: fixture(PARTIAL),
+            sampling: deterministic(),
+            tools: vec![],
+        };
+        match client.chat_stream(req, Default::default()).await {
+            Err(err) => {
+                let msg = format!("{err:#}");
+                println!("gemini {model}: refused: {msg}");
+                assert!(
+                    msg.contains("400") && msg.contains("ending with a model turn"),
+                    "expected the trailing-turn refusal, got: {msg}"
+                );
+            }
+            Ok(stream) => {
+                let (text, _thoughts, finish) = collect(stream).await;
+                panic!(
+                    "gemini {model} accepted a trailing model turn — measure it before reopening the gate: finish={finish:?} outcome={:?} text={text:?}",
+                    analyze(&text, PARTIAL)
+                );
+            }
+        }
+    }
 }
 
 /// Grok: xAI documents role order freedom and nothing about continuation —
