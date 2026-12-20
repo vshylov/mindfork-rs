@@ -14,12 +14,31 @@ split by subsystem.
 
 ## [Unreleased]
 
+## [0.32.1] — 2026-12-20
+
+**`/continue` is no longer offered on Gemini.** Google's API stopped resuming a cut
+reply, so on Gemini the command ended in an error. Now nothing offers it there, and
+`/continue` says so and names `/regen`. The new `gemini-helium` was checked with the app
+and needs nothing else. Nothing is migrated, and going back to 0.32.0 needs no backup
+restored.
+
 ### Fixed
 
 - **`/continue` is no longer offered on Gemini.** Google's API stopped resuming a cut
   reply: every current Gemini, `gemini-helium` and Gemini 4 among them, answers the
-  request with an error, directly and through OpenRouter alike. An interrupted reply on
-  Gemini now offers `/regen`, and `/continue` says it cannot resume there.
+  request with an error, directly and through OpenRouter alike. The note under a reply
+  cut on Gemini no longer names `/continue`, and `/continue` itself says it cannot
+  resume there and names `/regen`.
+
+### Data
+
+- **No data upgrade.** Nothing new is stored: the settings stay at schema 7 and the
+  chats at 9, and the search index is not rebuilt.
+- **Going back to 0.32.0 needs no backup restored.** This was checked with the
+  published 0.32.0 on one data folder. A Gemini reply this version cut and stored opens
+  in 0.32.0 with every message, and nothing is written. Both versions print the same
+  counts and fingerprint. 0.32.0's own `/continue` on that reply still ends in Gemini's
+  error, and writes nothing either.
 
 ## [0.32.0] — 2026-12-19
 
@@ -4769,7 +4788,8 @@ history is in the [docs/journal/](docs/journal/) log).
   (notes/RAG/self-model, sqlite-vec, per-profile isolation). Schema format is
   v1; schema versioning and migrations are formalized in later releases.
 
-[Unreleased]: https://github.com/vshylov/mindfork-rs/compare/v0.32.0...HEAD
+[Unreleased]: https://github.com/vshylov/mindfork-rs/compare/v0.32.1...HEAD
+[0.32.1]: https://github.com/vshylov/mindfork-rs/compare/v0.32.0...v0.32.1
 [0.32.0]: https://github.com/vshylov/mindfork-rs/compare/v0.31.0...v0.32.0
 [0.31.0]: https://github.com/vshylov/mindfork-rs/compare/v0.30.0...v0.31.0
 [0.30.0]: https://github.com/vshylov/mindfork-rs/compare/v0.29.0...v0.30.0

@@ -10,7 +10,7 @@ They record what was done, why, what was measured and what was rejected — the 
 behind the code, not its current shape. For the current shape read the reference documents
 named above; for the traps that recur across areas read [lessons.md](../lessons.md).
 
-## Entries (104)
+## Entries (105)
 
 - Post-M9: release engineering — stage 1 (CI pipeline + toolchain pin + license) (done)
 - Post-M9: release engineering — stage 2 (version 0.9.0 + CHANGELOG + showing the version) (done)
@@ -116,6 +116,7 @@ named above; for the traps that recur across areas read [lessons.md](../lessons.
 - Release 0.30.0 (prepared)
 - Release 0.31.0 (prepared)
 - Release 0.32.0 (prepared)
+- Release 0.32.1 (prepared)
 
 ### Post-M9: release engineering — stage 1 (CI pipeline + toolchain pin + license) (done)
 - **The first stage of the "release engineering" track** (design plan
@@ -8157,3 +8158,80 @@ demo's placement and the AUR renderer clean.
     error.
   - Scoop and the Homebrew tap pick a release up within four and six hours; not looked
     at.
+
+### Release 0.32.1 (prepared)
+
+- **A release PR** per [AGENTS.md §6](../../AGENTS.md), on branch `chore/release-0.32.1`.
+  The owner asked for a release with the Gemini `/continue` fix on 2026-12-20, after
+  1055 had merged. It contains:
+  - `Cargo.toml` `0.32.0 → 0.32.1`, one line of `Cargo.lock`, and the site's
+    `app_version`;
+  - `CHANGELOG.md`: `[Unreleased]` → `[0.32.1] — 2026-12-20`, under the lead paragraph
+    "`/continue` is no longer offered on Gemini", with a **Data** section from the
+    release's measurement (below), a fresh `[Unreleased]` and the comparison links;
+  - the *Fixed* item reworded. It had said an interrupted reply on Gemini "now offers
+    `/regen`", but the release's TUI run showed that the note under a cancelled reply
+    is the plain "(generation cancelled)". `/regen` is named by `/continue`'s refusal.
+    The engine journal's sentence is corrected the same way;
+  - CLAUDE.md's status heading;
+  - the release's post, and `/llms.txt` regenerated from it.
+
+  **What it ships.** Since `v0.32.0`:
+  - 1055: `/continue` refused on Gemini and on `google/…` through a gateway, the live
+    probe inverted to pin the refusal, and the probe file named as a test file
+    ([engine.md](engine.md), "`/continue` no longer offered on Gemini");
+  - 1054: the runtime loop's requests to the orchestrator as one function (Sonar
+    S3776, S1612; [quality.md](quality.md)), no change in behaviour;
+  - 1053: documentation. No dependency or action bump.
+- **A PATCH.** One item under *Fixed*; no setting, key, tool or command is added. No
+  schema constant moved: settings 7, chats 9.
+- **The `Data` rubric, by measurement.**
+  - `git diff v0.32.0` over the storage paths (`src/shared/storage`,
+    `src/shared/config.rs`, `src/entities`, `data_migration.rs`, `backup.rs`) touches
+    `config.rs` alone, and there only the continuation gate (`supports_continuation`,
+    `gateway_model_continues`) and its tests. No stored field, and no value of a stored
+    type. The interruption note is drawn by the screen (`push_note`), and
+    `continuable` travels in an event, so neither reaches a file.
+  - **Measured with the published 0.32.0.** That is the Linux archive kept from the
+    0.32.0 draft check, whose sha256 `f5f76d69…` matches the release's
+    `sha256sums.txt`. It ran beside a debug build of this branch, each binary pointed at
+    one root by a `defaults.json` of mode `path`, with the stored files hashed between
+    the steps. The harness is 0.32.0's `lib.py`, with the Gemini key let through to the
+    child. The rest of the environment is stripped, `MINDFORK_LLAMA_BIN` included.
+  - **The root.** 0.32.0's `mindfork import` made a profile and a chat of two messages.
+    `settings.json` was set to the Gemini mode, `gemini-helium`, and the key named by
+    `api_key_env`; thoughts were on by default.
+  - **This version cuts a reply and refuses `/continue`.** Its TUI in a pty asked for
+    80 facts about helium, waited for the twelfth line and pressed `Esc`. The note was
+    the root's `ru` text of `ui.chat.gen_cancelled`, "(generation cancelled)", without
+    `/continue`. Typing `/continue` drew `ui.cmd.continue_unsupported` as 1055 reworded
+    it, the list of what can resume without Gemini and `/regen` named. The chat holds
+    four messages, the last a
+    768-character reply with `finish: cancelled`. Exit 0. Both binaries' `stats` print
+    1 chat, 4 messages and fingerprint `215140d91c42ce1e`.
+  - **0.32.0 reads it.** Its TUI opened the chat with the cut reply and left without
+    changing any file. Exit 0.
+  - **0.32.0's `/continue`, the control.** On the same cut, its feed showed Gemini's
+    `400`: *"Requests ending with a model turn are not supported."* Of the stored files
+    only `cache.db` changed, the derived index; the chat file is as it was. This is
+    the defect the release fixes, seen in the released binary.
+  - **This version goes on.** Its TUI opened the chat again and changed nothing. Both
+    `stats` still print `215140d91c42ce1e`. No step made a `pre-migrate` backup.
+  - The copies stay in the session's scratchpad; nothing in them needs a fix.
+- **No rehearsal.** `git diff v0.32.0 -- packaging tools .github` is empty: nothing of
+  the release pipeline changed.
+  - `release_guard.py --tag v0.32.1` accepts the tag, with the `[0.32.1]` section as its
+    notes (23 lines).
+  - Its self-tests, `site_release_gate.py`'s, `site_webdemo.py`'s and
+    `aur_package.py`'s are clean, and `site_llms_txt.py --check` matches.
+  - Zola is not installed on the droplet, so the site's build is left to `site.yml` on
+    the pull request.
+- **Tests:** 5433 unit tests green, 329 ignored on this Linux build. CLAUDE.md's count
+  is unchanged, and the release adds no code.
+
+**Gates**: unit tests green; clippy `-D warnings`, fmt, rustdoc `-D warnings`,
+`cyrillic_scan` (and its self-test), `link_check`, `doc_index_check`, `layer_check`,
+`list_scroll_check`, `claude_md_chart --check`, `wizard_rtf --check`,
+`site_legal_pages --check`, `site_llms_txt --check`, `indexnow --check`,
+`actions_pin_check`, and the self-tests of the release guard, the site gate, the web
+demo's placement and the AUR renderer clean.
