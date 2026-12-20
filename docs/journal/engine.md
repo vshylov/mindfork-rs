@@ -7973,8 +7973,10 @@ off.
   that `400`.
 - **The fix.** `ServerMode::supports_continuation` answers `false` for `Gemini`, and
   `gateway_model_continues` keeps Anthropic ≤ 4.5 alone. The interruption notes,
-  `Finished.continuable` and the command's gate all read that one answer, so a cut
-  reply on Gemini now offers `/regen`, and `/continue` says it cannot resume there.
+  `Finished.continuable` and the command's gate all read that one answer, so the
+  note under a reply cut on Gemini no longer names `/continue`, and `/continue` says
+  it cannot resume there and names `/regen` (the release's TUI run, release.md,
+  "Release 0.32.1").
   The two refusal notes (`ui.cmd.continue_unsupported`, `_gateway`, en and ru)
   no longer name Gemini, and the gateway's note says that a route may refuse as
   well as restart. The probe is now `gemini_refuses_a_trailing_model_turn`: it
