@@ -8428,3 +8428,60 @@ demo's placement and the AUR renderer clean.
 `site_legal_pages --check`, `site_llms_txt --check`, `indexnow --check`,
 `actions_pin_check`, and the self-tests of the release guard, the site gate, the web
 demo's placement, its manifest and its downloads, and the AUR renderer clean.
+
+**The draft, checked before anyone else could see it** (§6 step 5).
+- The owner merged 1063 (11:19:57Z) and set `v0.32.2` on the merge commit `305f365e`,
+  which was `origin/main`.
+- **The run.** `release.yml` (run 50789297028) ran 15 min 31 s (11:20:34 →
+  11:36:05Z): Windows 13 min 50 s, macOS 12 min 12 s, Linux 11 min 4 s, the animation
+  5 min 37 s, **the demo for the browser 11 min 48 s and green**. 1057's mirror carried
+  it: musl.libc.org failed again (`Errno 101`, the failure that cost 0.32.1 its demo),
+  and `musl-1.2.6.tar.gz` came from distfiles.alpinelinux.org. The asset is back.
+- **The draft** was not a prerelease and held sixteen assets: 0.32.0's full set. All
+  fifteen files in `sha256sums.txt` match. The notes are the `[0.32.2]` section with the
+  workflow's footer below.
+- **`install.sh` and the six animation files are 0.32.1's byte for byte** (`cmp`
+  against the 0.32.1 draft's files): the fix is in how a request is built, which the
+  reel does not show.
+- **The archives** hold 0.32.1's file names, entry for entry: Windows 48, Linux 49,
+  macOS 49.
+- **Attestations** verify for the three archives, the installer, the `.deb`,
+  `install.sh` and `mindfork-webdemo.tar`, and fail on a scratch file (exit 1).
+- **The Linux binary on a copy of the rubric's data** (the root after the release PR's
+  last step), driven in a pty as in the rubric, Gemma 3 4B on llama.cpp.
+  - `mindfork --version` says 0.32.2.
+  - **The release's fix.** A third message in the greeting chat was answered, and the
+    server's log holds no template error. `Ctrl+U` then put the person's next line in
+    the input box, *"I don't know about omens. Just… unsettling."* Exit 0 both times.
+  - The released 0.32.1 and this binary print one fingerprint, `bab4c8c1633ee96a`
+    (1 chat, 6 messages).
+- **The demo for the browser.** The asset's manifest names application 0.32.2 and
+  commit `305f365e`. Unpacked into an empty directory and served on port 8790,
+  `webdemo_check.py` returned **GO**: shown 1.2 s after Start, the WebGL renderer,
+  *"About · mindfork v0.32.2"* after `F1`, 18 requests, none to another origin, no
+  console error.
+- Not checked: the Windows and macOS binaries run (no such host here); this release's
+  packages installed. `packaging.yml` installed packages on 1063, built from that pull
+  request's commit.
+- **Published, and what followed** (the owner, 11:52:46Z).
+  - `crates-io.yml` (run 50794631183) published the crate. `mindfork 0.32.2` was on
+    the registry at 11:56:49Z (5 728 856 bytes), 4 min 3 s after the publication;
+    crates.io's newest version is 0.32.2.
+  - `aur.yml` (run 50794631370) built, installed and ran `mindfork-rs-bin` 0.32.2 on
+    Arch (`installed: mindfork 0.32.2`). It stopped before the push, since
+    `AUR_SSH_PRIVATE_KEY` is not set.
+  - The deploy (run 50795298748, `workflow_run`) started as crates.io completed. Its
+    gate found 0.32.2 published, and "Deploy to mindfork.io" succeeded at 11:57:44Z,
+    **4 min 58 s after the publication**.
+  - From outside:
+    - the post answers 200 at `/blog/mindfork-0-32-2/`, and the blog heads with
+      "mindfork 0.32.2 — a greeting chat on Gemma 3, and Ctrl+U on the newer clouds";
+    - the home and install pages say `"softwareVersion": "0.32.2"`, and `/llms.txt`
+      and the sitemap list the post;
+    - `releases/latest` resolves to `v0.32.2`;
+    - `mindfork.io/demo/mindfork-demo-dark-en.gif` is the release's, byte for byte;
+    - **mindfork.io/try/ loads `webdemo/v0.32.2/`**, whose manifest says format 2,
+      application 0.32.2 and commit `305f365e`. It had stayed on 0.32.0's since 0.32.1
+      shipped without an asset. `webdemo_check.py` on the live page returned **GO**:
+      shown 2.4 s after Start, *"About · mindfork v0.32.2"*, 22 requests, none to
+      another origin, no console error.
