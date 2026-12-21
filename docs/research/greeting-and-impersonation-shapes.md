@@ -1,8 +1,11 @@
 # Research: a conversation's edges — the greeting's turn, impersonation's tail, an empty chat
 
 **Status:** design (2026-12-21), written before any code, as AGENTS.md §1 asks. Stage 0
-(§2) measured the same day; **forks F1–F4 (§6) are open**, each with a recommendation.
-Branch `fix/greeting-and-impersonation-shapes`.
+(§2) measured the same day. **Forks F1–F4 (§6) decided by the owner the same day, every
+one as recommended** (the owner's decision, 2026-12-21: "all as recommended"). **Built**
+the same day (`fix/greeting-and-impersonation-shapes`); live **GO** on Gemma 3 4B and
+Gemma 4 E2B (llama.cpp), `gemini-helium` and `claude-sonnet-5-5`, the control red on
+`main` (§10).
 
 ## 1. Why, precisely
 
@@ -242,6 +245,8 @@ own words.
 
 ## 6. Forks
 
+The owner's decision (2026-12-21): F1 (a), F2 (a), F3 (c), F4 (a).
+
 - **F1. Where the greeting's turn is folded.**
   (a) **For every provider** *(recommended — one shape, measured equal on the clouds
   (§2.1 A), and it covers Gemma 3 wherever it is served: llama.cpp runs its Jinja
@@ -304,3 +309,25 @@ empty chat, the refusal); architecture §6 (the request's shape at its edges, th
 merge); the manual's `Ctrl+U` row (the refusal); CHANGELOG (Fixed); docs/journal/engine.md;
 docs/lessons.md (a template's rule found in one request builder holds for every builder
 that sends the same line).
+
+## 10. Built, and the live run
+
+As designed, with two names settled in the build: the opening's sentence is one key,
+`prompt.first_message` (renamed from `prompt.impersonation.opening`), read by both folds;
+and the lone message's refusal is `AwaitsReply`, returned by `alternate_for_template` and
+`build_impersonation_request` and said by `handle_impersonate`
+(`ui.impersonation.awaits_reply`). A silent-lane test that impersonated a lone message
+gained its reply.
+
+`conversation_edges_live.rs` runs the four chats through the orchestrator as the screen
+drives it — `conversation_edges_e2e_live` on `MINDFORK_ENGINE_URL`,
+`conversation_edges_cloud_e2e_live` with `MINDFORK_EDGES_LIVE=gemini|claude`:
+
+| engine | greeting's turn | `Ctrl+U`, unanswered | `Ctrl+U`, empty chat | after an unanswered message |
+|---|---|---|---|---|
+| Gemma 3 4B | answered (the name not recalled) | *"That smells good."* | an opening line | answered |
+| Gemma 4 E2B | answered, *Alex* | *"That sounds lovely, thank you."* | *"How are you doing today?"* | answered |
+| `gemini-helium` | answered, *Alex* | *"Thanks. Smells good in here. Busy morning?"* | an opening line | answered |
+| `claude-sonnet-5-5` | answered, *Alex* | the person setting the fish down | an opening line | answered |
+| **control: `main`**, Gemma 3 4B | **400** | empty | **a Python tutorial** (persona lost) | **400** |
+| **control: `main`**, Gemini, Claude | answered | **error** | **error** | answered |

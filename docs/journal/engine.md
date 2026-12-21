@@ -10,7 +10,7 @@ why, what was measured and what was rejected — the reasoning behind the code, 
 its current shape. For the current shape read the reference documents named above;
 for the traps that recur across areas read [lessons.md](../lessons.md).
 
-## Entries (119)
+## Entries (120)
 
 - Post-M9: managed — preflight model-file check (done)
 - Post-M9: `--no-mmap` flag + field hints in settings (done)
@@ -131,6 +131,7 @@ for the traps that recur across areas read [lessons.md](../lessons.md).
 - Post-M9: Neon left its tools alone and Hydrogen did not, replayed with no defect found (done)
 - Post-M9: Qwen4-35B-A3B through OpenRouter, measured with no defect found (done)
 - Post-M9: `/continue` no longer offered on Gemini, found checking `gemini-helium` (done)
+- Post-M9: a conversation's edges — a greeting chat on Gemma 3, `Ctrl+U`'s unanswered tail and an empty chat (done)
 
 ### Post-M9: managed — preflight model-file check (done)
 - **Symptom**: in managed mode, with a missing/inaccessible GGUF, the app would hang for
@@ -8014,3 +8015,71 @@ off.
   green on `gemini-2.5-flash`, `gemini-3.8-flash` and `gemini-helium`. Control:
   `MINDFORK_GEMINI_MODEL=gemini-pro-latest` red, as it should be — *"accepted a
   trailing model turn … `Continued { seam: " ", cont: "Paris." }`"*.
+
+### Post-M9: a conversation's edges — a greeting chat on Gemma 3, `Ctrl+U`'s unanswered tail and an empty chat (done)
+
+- **Why** (branch `fix/greeting-and-impersonation-shapes`). After `/continue` was
+  withdrawn on Gemini (the entry above), the owner asked whether a profile's greeting —
+  a conversation whose only message is the assistant's — meets the same refusal. It
+  does not: a greeting chat sends nothing until the person writes, so its request opens
+  with the greeting and ends with the person, and every cloud model measured takes that
+  shape (36 models: the Gemini API, Anthropic, OpenRouter). Looking for it found four
+  shapes at a conversation's edges that something does refuse. The design, every
+  measurement and the forks:
+  [docs/research/greeting-and-impersonation-shapes.md](../research/greeting-and-impersonation-shapes.md);
+  every fork as recommended (the owner's decision, 2026-12-21).
+- **The four, re-measured on llama.cpp `075e6c75d` with Gemma 3 4B Q4_K_M** (downloaded
+  for this, `ggml-org/gemma-3-4b-it-GGUF`) and on the clouds:
+  1. a greeting chat's turn opens with the model's turn — Gemma 3's template raises
+     (`Conversation roles must alternate`, line 19) on **every** turn. Known since the
+     impersonation track (2026-09-09), which gave impersonation a fold and the ordinary
+     turn nothing;
+  2. `Ctrl+U` with the person's last message unanswered — the swap made it a trailing
+     assistant turn, kept on purpose by spec §11.8. `400` on Gemini and Claude ≥ 4.6,
+     nothing from Claude 4.5, the message handed back verbatim by llama.cpp (Gemma 3
+     and 4);
+  3. `Ctrl+U` in an empty chat — a system prompt alone: `400` on Gemini (`contents is not
+     specified`) and Anthropic, every model; Gemma 3 drops the persona (4 tokens) and
+     wrote a Python tutorial;
+  4. a message after an unanswered one — a reply that fails before its first word is not
+     kept (`finalize_message`), so two user turns stand in a row. The Gemini and
+     Anthropic wires merge them; the OpenAI-compatible one sent both, and Gemma 3
+     refused them — each refusal one more, the chat stuck.
+- **The fix.**
+  - `request::fold_opening` (F1 (a)): a leading assistant turn of plain text that another
+    turn follows leaves the list and joins the system prompt as one paragraph right after
+    the persona (`prompt.first_message`, the sentence impersonation folded with, its key
+    renamed from `prompt.impersonation.opening`). For every provider: the fold and the
+    natural shape answered alike on Gemini, Claude and Gemma 4 (one sample per cell —
+    the greeting's name and its kettle recalled about equally). A turn with calls or images
+    stays, and so does a greeting alone (`/continue` extending it).
+  - `alternate_for_template` (F2 (a), F3 (c)): a trailing assistant turn joins the persona
+    too (`prompt.impersonation.last`); an empty list gets one user turn, a stage direction
+    (`prompt.impersonation.start`); a list that is one assistant turn — the person's only
+    message — is `AwaitsReply`, and `handle_impersonate` says so
+    (`ui.impersonation.awaits_reply`, naming `/regen`) and sends nothing. The lone case
+    is refused rather than directed: folded and directed, two of ten models wrote the
+    assistant's reply instead of the person's next message.
+  - `openai/wire.rs` `push_merged` (F4 (a)): two `user` turns, or two `assistant` turns
+    without calls, go as one — texts with a blank line, a turn's parts in order. The
+    Responses wire is left alone.
+- **Tests.** Unit: the greeting folded after the persona and ahead of the attachments'
+  block, a profile with no system message, an opening alone or with a call kept; the
+  tail folded with and without a greeting and with a seed; an empty chat's direction; the
+  lone message refused, through `handle_impersonate` too; the wire's merge (texts,
+  images in order) and what it never merges (calls, a round's results). The silent-lane
+  test that impersonated a lone message gained its reply. 5440 unit tests green, two
+  `#[ignore]` added.
+- **Live — GO** (2026-12-21), `conversation_edges_live.rs`: the four chats through the
+  orchestrator as the screen drives it. `conversation_edges_e2e_live` on the droplet's
+  llama.cpp — Gemma 3 4B (no template error in the server's log; the greeting's name not
+  recalled, as in stage 0) and Gemma 4 E2B (recalled); `conversation_edges_cloud_e2e_live`
+  on `gemini-helium` and `claude-sonnet-5-5` (recalled on both). **Control**: the same
+  file against `main` — Gemma 3 red on the greeting's turn and the message after an
+  unanswered one (two `400`s in the server's log), an empty `Ctrl+U` after the
+  unanswered message, a Python tutorial for the empty chat; Gemini and Claude red on
+  both `Ctrl+U` cases.
+- **Docs**: spec §6.2 (two bullets: the conversation opens with the person, two turns of
+  one role go as one), §11.8 (the tail, the empty chat, the refusal); architecture §5
+  (`fold_opening`), §6 (the wires' merge); the manual's *Writing as you*; CHANGELOG
+  (Fixed); docs/lessons.md §9.

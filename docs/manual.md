@@ -462,6 +462,10 @@ put it in the input box for you to edit or send. An *impersonation profile* is
 the persona it writes as — the settings screen's Impersonation subsections, or
 `/impersonation use <name>`.
 
+In an empty chat it writes your opening line. When your last message has had no
+reply yet, it writes the one after it — unless that message is the only one in
+the chat: then it is waiting for the assistant, and `/regen` asks for the reply.
+
 ## 4. What it remembers
 
 Four different memories, and they answer different questions.

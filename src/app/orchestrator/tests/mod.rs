@@ -770,6 +770,7 @@ mod companion_memory;
 mod companion_memory_live;
 mod concurrent;
 mod confirm;
+mod conversation_edges_live;
 mod demo;
 mod dialogue;
 mod files;

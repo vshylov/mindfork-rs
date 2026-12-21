@@ -14,6 +14,23 @@ split by subsystem.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A profile with a greeting works on Gemma 3.** A chat that opens with the
+  assistant's greeting got an error on every message on Gemma 3, whose chat template
+  refuses a conversation that starts with the model. The greeting now goes to the model
+  beside the profile's instructions, and every other model answers as before.
+- **A chat on Gemma 3 no longer gets stuck after a failed reply.** When a reply failed
+  before its first word, the next message stood right after the unanswered one, and
+  Gemma 3 refused the two in a row, each time leaving one more. They now go as one.
+- **`Ctrl+U` when your last message has no reply yet.** Gemini and Claude 4.6 or later
+  answered it with an error, Claude 4.5 with nothing, and a local model handed your own
+  message back. It now writes your next message everywhere. In a chat that is only one
+  unanswered message, it says the message is waiting for a reply and names `/regen`.
+- **`Ctrl+U` in an empty chat** — no greeting, nothing written yet — failed on Gemini
+  and Claude, and on Gemma 3 lost the persona it writes as. It now writes your opening
+  line, continuing what you have typed.
+
 ## [0.32.1] — 2026-12-20
 
 **`/continue` is no longer offered on Gemini.** Google's API stopped resuming a cut

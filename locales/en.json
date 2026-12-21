@@ -48,7 +48,9 @@
     "Continue this reply naturally and output ONLY the continuation,",
     "without repeating the part already written."
   ],
-  "prompt.impersonation.opening": "Your first message in this dialogue was:\n{text}",
+  "prompt.first_message": "Your first message in this dialogue was:\n{text}",
+  "prompt.impersonation.last": "Your last message in this dialogue, still unanswered, was:\n{text}",
+  "prompt.impersonation.start": "(The dialogue has not started yet. Write your first message.)",
   "prompt.consolidate.system": [
     "You are performing a quiet background consolidation of your knowledge base (notes). Below is an overview:",
     "similar pairs (possible duplicates), contradicts links, notes without links. Merge obvious",
@@ -1708,6 +1710,7 @@
   "ui.profile_list.footer": " ↑↓ choose · Enter create · Esc cancel ",
   "ui.impersonation.done": " impersonation · done ",
   "ui.impersonation.active": " {spinner} impersonation · Esc cancel ",
+  "ui.impersonation.awaits_reply": "Your last message is still waiting for a reply: /regen asks for it, and Ctrl+U then writes your next one.",
   "ui.chatlist.title": "Chats",
   "ui.chatlist.count": "dialogs: {n}",
   "ui.chatlist.rename_title": "Rename",
