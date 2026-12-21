@@ -10,7 +10,7 @@ They record what was done, why, what was measured and what was rejected — the 
 behind the code, not its current shape. For the current shape read the reference documents
 named above; for the traps that recur across areas read [lessons.md](../lessons.md).
 
-## Entries (106)
+## Entries (107)
 
 - Post-M9: release engineering — stage 1 (CI pipeline + toolchain pin + license) (done)
 - Post-M9: release engineering — stage 2 (version 0.9.0 + CHANGELOG + showing the version) (done)
@@ -118,6 +118,7 @@ named above; for the traps that recur across areas read [lessons.md](../lessons.
 - Release 0.32.0 (prepared)
 - Release 0.32.1 (prepared)
 - Post-M9: every pinned download of the web demo gets a mirror (done)
+- Release 0.32.2 (prepared)
 
 ### Post-M9: release engineering — stage 1 (CI pipeline + toolchain pin + license) (done)
 - **The first stage of the "release engineering" track** (design plan
@@ -8343,3 +8344,87 @@ demo's placement and the AUR renderer clean.
 - **Docs**: lessons.md §10 (the ALSA lesson recorded twice: a practice learned from
   one failing file belongs to every file that does the same), the web demo README's
   table, CLAUDE.md's command list. No CHANGELOG entry: nothing the user runs changes.
+
+### Release 0.32.2 (prepared)
+
+- **A release PR** per [AGENTS.md §6](../../AGENTS.md), on branch `chore/release-0.32.2`.
+  The owner asked for a release with the conversation-edges fix on 2026-12-21, after
+  1062 had merged. It contains:
+  - `Cargo.toml` `0.32.1 → 0.32.2`, one line of `Cargo.lock`, and the site's
+    `app_version`;
+  - `CHANGELOG.md`: `[Unreleased]` → `[0.32.2] — 2026-12-21`, under the lead paragraph
+    "A greeting chat on Gemma 3, and `Ctrl+U` on the newer clouds", with a **Data**
+    section from the release's measurement (below), a fresh `[Unreleased]` and the
+    comparison links;
+  - CLAUDE.md's status heading;
+  - the release's post, and `/llms.txt` regenerated from it.
+
+  **What it ships.** Since `v0.32.1`:
+  - 1062: a greeting chat's turn opens with the person (`fold_opening`), `Ctrl+U`'s
+    unanswered tail folded and an empty chat given a stage direction, a lone
+    unanswered message refused, two turns of one role merged on the OpenAI-compatible
+    wire ([engine.md](engine.md), "a conversation's edges");
+  - 1057: every pinned download of the web demo has a mirror — the job that failed in
+    0.32.1's release, so mindfork.io/try/ stayed on 0.32.0's demo (the entry above);
+  - 1059–1061: Dependabot's action bumps — `sonarqube-scan-action` 9.0.0,
+    `install-action` 2.91.3, `configure-aws-credentials` 6.3.3;
+  - 1058: documentation. No crate dependency changes.
+- **A PATCH.** Four items under *Fixed*, one locale key renamed
+  (`prompt.impersonation.opening` → `prompt.first_message`) and three added; no setting,
+  tool or command is added. No schema constant moved: settings 7, chats 9.
+- **The `Data` rubric, by measurement.**
+  - `git diff v0.32.1` over the storage paths (`src/shared/storage`,
+    `src/shared/config.rs`, `src/entities`, `src/shared/paths.rs`, `data_migration.rs`,
+    `backup.rs`) is empty. The change is how a request is built from what is stored:
+    the greeting's fold, impersonation's folds and the wire's merge all act on a copy
+    on its way to the engine. `AwaitsReply`'s note travels in an event.
+  - **Measured with the published 0.32.1.** That is the Linux archive kept from the
+    0.32.1 draft check (session `bdaa52ba-…`), whose sha256 `18231743…` matches the
+    release's `sha256sums.txt`. It ran beside a debug build of this branch
+    (`mindfork 0.32.2`), each binary pointed at one root by a `defaults.json` of mode
+    `path`, the stored files hashed between steps — 0.32.1's harness (`lib.py`, its
+    environment stripped of every `MINDFORK_*` variable and key) with a new `phase.py`.
+    The engine was Gemma 3 4B Q4_K_M on the droplet's llama.cpp (`075e6c75d`), the
+    root's mode `external`.
+  - **The root.** 0.32.1's `mindfork import` made a profile with a system message and a
+    greeting, and a chat holding the greeting alone.
+  - **0.32.1 shows the defect.** Its TUI in a pty sent a message in the greeting chat;
+    the feed showed llama.cpp's `400`, *"Conversation roles must alternate
+    user/assistant/user/assistant/…"*. The person's message was stored with no reply.
+    The run also rewrote `settings.json`, the first start after the hand edit.
+  - **0.32.2 answers.** Its TUI sent a second message in the same chat — the line a
+    greeting and two of the person's messages in a row, so the greeting's fold and the
+    wire's merge both acted. The reply answered both messages and named *Alex*, the
+    greeting's name. The chat holds four messages; `data.db` changed with the turn's
+    record. `settings.json` was not touched: neither version rewrites the other's.
+  - **0.32.1 reads it.** Its TUI opened the chat with all four messages and left
+    without changing any file. Exit 0. Both binaries' `stats` print 1 chat, 4 messages
+    and fingerprint `40b510b3798d44ce`, as after each earlier step they printed the
+    same as each other. No step made a `pre-migrate` backup.
+  - The server's log holds one template error, 0.32.1's. The copies stay in the
+    session's scratchpad (`rub/`); nothing in them needs a fix.
+  - **The renamed key** is the one thing in the data folder a person may have written
+    against: an external `data/locales/<code>.json` overriding
+    `prompt.impersonation.opening`. Under the old name it overrides nothing, and
+    `validate_external_map` logs *"not in the reference (a typo? the key overrides
+    nothing)"* at start. A line under *Data* names the new key.
+- **No rehearsal.** `git diff v0.32.1 -- packaging tools .github` holds Dependabot's
+  pins and 1057's `fetch.py`. The bumped `install-action` commit is the one `ci.yml`,
+  `packaging.yml` and `web-demo.yml` run on every pull request, and 1057's `web-demo.yml`
+  run built the demo through the release's own steps past the very failure 0.32.1 met.
+  - `release_guard.py --tag v0.32.2` accepts the tag, with the `[0.32.2]` section as its
+    notes (37 lines).
+  - Its self-tests, `site_release_gate.py`'s, `site_webdemo.py`'s, `aur_package.py`'s and
+    the web demo's `manifest.py` and `fetch.py` self-tests are clean, and
+    `site_llms_txt.py --check` matches.
+  - Zola is not installed on the droplet, so the site's build is left to `site.yml` on
+    the pull request.
+- **Tests:** 5440 unit tests green, 331 ignored on this Linux build. CLAUDE.md's count
+  is unchanged, and the release adds no code.
+
+**Gates**: unit tests green; clippy `-D warnings`, fmt, rustdoc `-D warnings`,
+`cyrillic_scan` (and its self-test), `link_check`, `doc_index_check`, `layer_check`,
+`list_scroll_check`, `claude_md_chart --check`, `wizard_rtf --check`,
+`site_legal_pages --check`, `site_llms_txt --check`, `indexnow --check`,
+`actions_pin_check`, and the self-tests of the release guard, the site gate, the web
+demo's placement, its manifest and its downloads, and the AUR renderer clean.
