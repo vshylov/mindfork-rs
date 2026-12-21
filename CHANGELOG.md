@@ -14,6 +14,14 @@ split by subsystem.
 
 ## [Unreleased]
 
+## [0.32.2] — 2026-12-21
+
+**A greeting chat on Gemma 3, and `Ctrl+U` on the newer clouds.** A profile with a
+greeting got an error on every message on Gemma 3, and `Ctrl+U` failed on Gemini and
+Claude in an empty chat and when your last message had no reply. All of these work now,
+and every other model answers as before. Nothing is migrated, and going back to 0.32.1
+needs no backup restored.
+
 ### Fixed
 
 - **A profile with a greeting works on Gemma 3.** A chat that opens with the
@@ -30,6 +38,21 @@ split by subsystem.
 - **`Ctrl+U` in an empty chat** — no greeting, nothing written yet — failed on Gemini
   and Claude, and on Gemma 3 lost the persona it writes as. It now writes your opening
   line, continuing what you have typed.
+
+### Data
+
+- **No data upgrade.** Nothing new is stored: the settings stay at schema 7 and the
+  chats at 9, and the search index is not rebuilt. What changed is only how a request is
+  put together from what is stored.
+- **Going back to 0.32.1 needs no backup restored.** This was checked with the
+  published 0.32.1 on one data folder, on Gemma 3. In a chat that opens with a greeting,
+  0.32.1 showed the template's error, and the message stayed without a reply. 0.32.2 then
+  answered the next message in the same chat. 0.32.1 opened what 0.32.2 wrote with
+  every message and wrote nothing, and both versions print the same counts and
+  fingerprint.
+- **A translation of your own** in `data/locales/` that overrides
+  `prompt.impersonation.opening` needs that key renamed to `prompt.first_message`. Under
+  the old name it now overrides nothing, and the log says so at start.
 
 ## [0.32.1] — 2026-12-20
 
@@ -4805,7 +4828,8 @@ history is in the [docs/journal/](docs/journal/) log).
   (notes/RAG/self-model, sqlite-vec, per-profile isolation). Schema format is
   v1; schema versioning and migrations are formalized in later releases.
 
-[Unreleased]: https://github.com/vshylov/mindfork-rs/compare/v0.32.1...HEAD
+[Unreleased]: https://github.com/vshylov/mindfork-rs/compare/v0.32.2...HEAD
+[0.32.2]: https://github.com/vshylov/mindfork-rs/compare/v0.32.1...v0.32.2
 [0.32.1]: https://github.com/vshylov/mindfork-rs/compare/v0.32.0...v0.32.1
 [0.32.0]: https://github.com/vshylov/mindfork-rs/compare/v0.31.0...v0.32.0
 [0.31.0]: https://github.com/vshylov/mindfork-rs/compare/v0.30.0...v0.31.0
