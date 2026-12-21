@@ -5,6 +5,7 @@ use super::*;
 use crate::app::orchestrator::request::inject_attachments;
 use crate::entities::attachment::{AttachMode, Attachment};
 use crate::shared::api::ChatRequest;
+use crate::shared::api::contract::ApiRole;
 use crate::shared::config::{AttachmentSettings, CompactionSettings};
 
 fn ru() -> &'static crate::shared::i18n::Locale {
@@ -175,15 +176,90 @@ fn a_tools_picture_is_labelled_by_the_tool_without_a_language() {
 
 #[test]
 fn build_request_puts_system_aside_and_maps_roles() {
+    let p = Profile::new("X", "Ты — X.");
+    let mut chat = Chat::from_profile(&p, "c");
+    chat.push_message(Message::user("привет"));
+    chat.push_message(Message::assistant("Здравствуйте!"));
+    chat.push_message(Message::user("как дела?"));
+
+    let req = request_of(&chat, &CompactionSettings::default(), true);
+    assert_eq!(req.system.as_deref(), Some("Ты — X."));
+    let roles: Vec<ApiRole> = req.messages.iter().map(|m| m.role).collect();
+    assert_eq!(
+        roles,
+        vec![ApiRole::User, ApiRole::Assistant, ApiRole::User]
+    );
+}
+
+/// A greeting chat's turn opens with the model's line, which Gemma 3's template
+/// refuses with a `400` on every turn. The greeting joins the system prompt right
+/// after the persona — ahead of every block that changes more often — and the
+/// list opens with the person
+/// (docs/research/greeting-and-impersonation-shapes.md §3.1, fork F1).
+#[test]
+fn a_greeting_joins_the_persona_and_the_turn_opens_with_the_person() {
     let mut p = Profile::new("X", "Ты — X.");
     p.greeting = Some("Здравствуйте!".into());
     let mut chat = Chat::from_profile(&p, "c");
     chat.push_message(Message::assistant("Здравствуйте!"));
     chat.push_message(Message::user("привет"));
+    chat.attachments
+        .push(att("notes.md", "секретное число 4242", AttachMode::Inline));
 
     let req = request_of(&chat, &CompactionSettings::default(), true);
+    let sent: Vec<(ApiRole, &str)> = req
+        .messages
+        .iter()
+        .map(|m| (m.role, m.content.as_str()))
+        .collect();
+    assert_eq!(sent, vec![(ApiRole::User, "привет")]);
+    let system = req.system.unwrap();
+    let paragraph = ru().tf("prompt.first_message", &[("text", "Здравствуйте!")]);
+    assert!(
+        system.starts_with(&format!("Ты — X.\n\n{paragraph}")),
+        "the greeting right after the persona: {system}"
+    );
+    assert!(
+        system.find(&paragraph).unwrap() < system.find("notes.md").unwrap(),
+        "ahead of the attachments' block: {system}"
+    );
+
+    // A profile with no system message still carries its greeting.
+    let mut bare = Chat::from_profile(&Profile::new("Y", ""), "c");
+    bare.push_message(Message::assistant("Здравствуйте!"));
+    bare.push_message(Message::user("привет"));
+    let req = request_of(&bare, &CompactionSettings::default(), true);
+    assert_eq!(req.system.as_deref(), Some(paragraph.as_str()));
+    assert_eq!(req.messages.len(), 1);
+}
+
+/// What stays a turn: a greeting alone (the one request that sends it so is
+/// `/continue` extending it), and an opening that carries a tool call, whose
+/// result would otherwise answer a call that is no longer there.
+#[test]
+fn an_opening_alone_or_with_a_call_stays_a_turn() {
+    let p = Profile::new("X", "Ты — X.");
+    let mut alone = Chat::from_profile(&p, "c");
+    alone.push_message(Message::assistant("Здравствуйте!"));
+    let req = request_of(&alone, &CompactionSettings::default(), true);
     assert_eq!(req.system.as_deref(), Some("Ты — X."));
-    assert_eq!(req.messages.len(), 2);
+    assert_eq!(req.messages.len(), 1);
+    assert_eq!(req.messages[0].role, ApiRole::Assistant);
+
+    let mut called = Chat::from_profile(&p, "c");
+    let mut opening = Message::assistant("Смотрю заметки.");
+    opening
+        .tool_calls
+        .push(serde_json::from_str(r#"{"id":"c1","name":"note_recall","arguments":{}}"#).unwrap());
+    called.push_message(opening);
+    let mut result = Message::new(MessageRole::Tool, "ничего");
+    result.tool_call_id = Some("c1".into());
+    called.push_message(result);
+    called.push_message(Message::user("и?"));
+    let req = request_of(&called, &CompactionSettings::default(), true);
+    assert_eq!(req.system.as_deref(), Some("Ты — X."));
+    assert_eq!(req.messages.len(), 3);
+    assert_eq!(req.messages[0].role, ApiRole::Assistant);
 }
 
 #[test]

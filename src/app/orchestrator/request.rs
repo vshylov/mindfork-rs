@@ -5,6 +5,7 @@ use crate::entities::chat::Chat;
 use crate::entities::message::{Message, MessageRole, ToolCallRecord};
 use crate::entities::message_image::MessageImage;
 use crate::entities::sampling::SamplingConfig;
+use crate::shared::api::contract::ApiRole;
 use crate::shared::api::{ApiImage, ApiMessage, ApiToolCall, ChatRequest};
 use crate::shared::config::{AttachmentSettings, CompactionSettings};
 use crate::shared::i18n::Locale;
@@ -425,11 +426,6 @@ pub(super) fn build_request_in(
         Some((s, i)) => (Some(s), i),
         None => (None, 0),
     };
-    let system = inject_compaction(system, summary, cx.history_tools, cx.loc);
-    let system = inject_attachments(system, env.attachments, cx.attachments, cx.indexed, cx.loc);
-    // After the attachments, whose handles it repeats and whose content it does not, and
-    // before the project: the same volatility order the other blocks follow (spec §6.6).
-    let system = inject_files(system, cx.files, cx.python_dirs, cx.loc);
     // Derived from the stored timestamps on every build, so a past message's row is
     // the same text on every turn and the prefix holds (spec §6.6). Computed over the
     // whole history so the first visible message measures its gap to a folded one.
@@ -437,6 +433,15 @@ pub(super) fn build_request_in(
         .time_rows
         .map(|clock| crate::features::time_row::rows(messages, upto, clock, cx.loc))
         .unwrap_or_default();
+    let mut wire = api_messages(&messages[upto..], &rows, cx.loc);
+    // Right after the persona: a greeting is there for the chat's whole life, as
+    // stable as the persona itself (spec §6.6).
+    let system = fold_opening(system, &mut wire, cx.loc);
+    let system = inject_compaction(system, summary, cx.history_tools, cx.loc);
+    let system = inject_attachments(system, env.attachments, cx.attachments, cx.indexed, cx.loc);
+    // After the attachments, whose handles it repeats and whose content it does not, and
+    // before the project: the same volatility order the other blocks follow (spec §6.6).
+    let system = inject_files(system, cx.files, cx.python_dirs, cx.loc);
     let system = inject_workspace(system, env.workspace, cx.offered_tools, cx.loc);
     // Decided by the conversation's start, so it holds turn to turn like the blocks
     // above; a companion feature, absent unless the profile turned it on.
@@ -449,10 +454,44 @@ pub(super) fn build_request_in(
         continue_final: false,
         output_schema: None,
         system,
-        messages: api_messages(&messages[upto..], &rows, cx.loc),
+        messages: wire,
         sampling,
         tools,
     }
+}
+
+/// The ordinary turn opens with a user turn
+/// (docs/research/greeting-and-impersonation-shapes.md §3.1, fork F1): a leading
+/// assistant turn of plain text that another turn follows — a profile's greeting
+/// — leaves the list and joins the system prompt as one paragraph,
+/// `prompt.first_message` and its text. Gemma 3's chat template refuses a
+/// conversation that opens with the model's turn (`Conversation roles must
+/// alternate`, a `400` on every turn of a greeting chat), and drops a system
+/// prompt that no leading user turn carries; every other provider measured
+/// answers the same either way. For every provider, so the request has one shape.
+///
+/// A turn with calls or images stays: a call without its result breaks the
+/// pairing every wire checks. A greeting alone stays too — the one request that
+/// sends it so is `/continue` extending it, where the engine offers that.
+pub(super) fn fold_opening(
+    system: Option<String>,
+    messages: &mut Vec<ApiMessage>,
+    loc: &Locale,
+) -> Option<String> {
+    let folds = messages.len() >= 2
+        && messages[0].role == ApiRole::Assistant
+        && messages[0].tool_calls.is_empty()
+        && messages[0].images.is_empty()
+        && !messages[0].content.trim().is_empty();
+    if !folds {
+        return system;
+    }
+    let opening = messages.remove(0);
+    let paragraph = loc.tf("prompt.first_message", &[("text", &opening.content)]);
+    Some(match system {
+        Some(s) => format!("{s}\n\n{paragraph}"),
+        None => paragraph,
+    })
 }
 
 /// Appends the attached-project block to the system prompt (spec §9.12).

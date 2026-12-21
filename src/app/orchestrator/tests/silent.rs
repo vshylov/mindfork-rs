@@ -536,9 +536,11 @@ async fn impersonation_on_the_shared_engine_takes_the_silent_lane_and_holds_it()
     // A pool, so a stream can fail to fit beside the preview.
     orch.config.compaction.context_tokens = Some(1000);
     let chat_id = orch.active_id.unwrap();
-    orch.chat_mut(chat_id)
-        .unwrap()
-        .push_message(Message::user("hello"));
+    // An exchange: a lone unanswered message waits for its reply and is not
+    // impersonated at all.
+    let chat = orch.chat_mut(chat_id).unwrap();
+    chat.push_message(Message::user("hello"));
+    chat.push_message(Message::assistant("hi there"));
     let backend = KeyedRecorder::new(vec![("", vec![long_text(20)])], 40);
     orch.engines.backend = Some(backend.clone() as Arc<dyn EngineBackend>);
 

@@ -1887,7 +1887,12 @@ Details:
   are computed over the whole history (`features::time_row::rows`) and
   `api_messages` puts each in front of its user message's words — after a merged
   notification — so nothing about them is stored and the prefix holds. A
-  subagent's request passes `None`. `PromptContext.earlier_chats` carries the
+  subagent's request passes `None`. `request::fold_opening` then takes a leading
+  assistant turn of plain text that another turn follows — a profile's greeting —
+  out of the list and into the system prompt right after the persona, ahead of
+  every block, so the conversation opens with the person on every provider
+  (Gemma 3's template refuses the model's turn first; spec §6.2,
+  [docs/research/greeting-and-impersonation-shapes.md](research/greeting-and-impersonation-shapes.md)). `PromptContext.earlier_chats` carries the
   rendered earlier conversations (`Profile.companion.earlier_chats`, spec §6.6),
   appended after the project block; the notes block needs the embedder, so the
   generation task appends it (`generation::inject_prompt_notes`, from
@@ -2041,6 +2046,14 @@ Details:
   to a still-loading managed server and failing with `503`. When not ready, the
   text is put back into the input box
   (`RestoreInput`).
+- **Turns of one role in a row go as one.** Gemini's `build_contents` and
+  Anthropic's `build_messages` merge any adjacent same-role messages; the
+  OpenAI-compatible `build_chat_request` merges two `user` turns, or two
+  `assistant` turns neither of which carries calls (`push_merged`: texts joined
+  with a blank line, a turn's parts kept in order). Gemma 3's template refuses two
+  in a row, and a reply that failed before its first word leaves the person's
+  message last, so the next stands right after it (spec §6.2). The Responses wire
+  sends them as given: OpenAI's own server has no template.
 - **"Thoughts" (CoT).** llama.cpp: `delta.reasoning_content` (`llama-server
   --reasoning-format`) → `ChatChunk::Thoughts`; the fallback path is a streaming
   parser for `<think>…</think>` (`shared/api/thoughts.rs`), which stitches the

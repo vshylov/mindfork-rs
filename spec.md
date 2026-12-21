@@ -478,6 +478,8 @@ The default implementation is HTTP to an OpenAI-compatible server (`OpenAiClient
 1. The system message = `Chat.system_message` (as of the moment of the request).
 2. The dialogue = `Chat.messages` → `messages` with `system`/`user`/`assistant`/`tool` roles (including tool-result entries).
    - **Time rows** (a companion feature, `Profile.companion.time_rows`, off by default — §10): every user message reaches the model with a dated row in front of its words, after any task notification merged with it. The full form — `[Thursday, 22 October 2026, 18:40 · 2d 21h after the previous message]` — on the first user message the request carries (after a summary too) and wherever the local date changes since the message before; the compact one within a day — `[21:35 · 24m later]`. The gap is measured to the message just before, whatever its role, said from two minutes on in the locale's number-neutral units; the rows are scaffold text in the profile's language (axis A) and written by the machine's local clock. They are **derived, not stored**: computed from the messages' timestamps on every build (`features/time_row.rs`), so a past message's row is the same text on every turn and the prefix holds ([6.6](#66-kv-cache-and-prefix-caching)), the chat file is unchanged, and switching the feature off removes every row. A sub-agent's request carries none — its one message is the parent's, written that instant. Why: with no timestamp a model cannot tell three days from twenty-five minutes, and in a probe of three models each was wrong in one of the two; a row on every message was right in both ([docs/research/companion-platform.md](docs/research/companion-platform.md) §3.2–§3.3).
+   - **The conversation opens with the person.** A leading assistant turn of plain text that another turn follows — a profile's greeting ([§10](#10-ai-companion-profiles)) — leaves the list and joins the system message as one paragraph **right after the persona**, ahead of every other block: *"Your first message in this dialogue was:"* and its text (`prompt.first_message`, `request::fold_opening`). Gemma 3's chat template refuses a conversation that opens with the model's turn (`Conversation roles must alternate`, a `400` on every turn of a greeting chat) and drops a system message that no leading user turn carries; every other provider measured — Gemini, Claude, OpenAI, Grok, DeepSeek, Qwen, Gemma 4 — answers the same either way, so the request has one shape everywhere ([docs/research/greeting-and-impersonation-shapes.md](docs/research/greeting-and-impersonation-shapes.md), 2026-12-21). A turn with tool calls or images stays a turn, and so does a greeting alone — the one request that sends it so is `/continue` extending it. The greeting stays in the line until a compaction folds it into the summary (a cut lands on a user message), so the paragraph is as stable as the persona and the prefix holds ([6.6](#66-kv-cache-and-prefix-caching)).
+   - **Two turns of one role in a row go as one.** A reply that failed or was cancelled before its first word is not kept, so the person's next message stands right after their last. Every wire sends such turns merged — texts joined with a blank line, each image where it stood: the Gemini and Anthropic builders always did, the OpenAI-compatible one does since 2026-12-21 (`openai/wire.rs`, `push_merged`), after Gemma 3's template answered two user turns with a `400` and each refusal left one more. A call and its results are never merged.
 3. The profile's tools (`Profile.enabled_tools` ∩ globally enabled) → `tools` (OpenAI schemas), `tool_choice = auto`.
 4. Sampling — by priority `Chat.sampling_override` → `Profile.default_sampling` → the global default (see [section 8](#8-sampling-parameters)).
 5. **No string `stop`** for EOS text (see [section 7](#7-eos-and-stop-token-handling)).
@@ -6014,17 +6016,27 @@ box. The request-building algorithm:
   deleted), or an empty message → a shared default;
 - in the history, **user ↔ assistant roles are swapped**, and system/tool messages and
   empty ones are dropped (there are no tools in this mode); the swapped list is then
-  made to **alternate and open with a user turn**: adjacent same-role turns merge with
-  a blank line, and a leading assistant turn that a user turn follows — the human's
-  opening line, since nearly every chat is the user's to open — moves into the persona
-  as one sentence (`prompt.impersonation.opening`). Gemma 3's chat template refuses a
+  made to **alternate, open with a user turn and end with one**: adjacent same-role
+  turns merge with a blank line; a leading assistant turn that another turn follows — the
+  human's opening line, since nearly every chat is the user's to open — moves into the
+  persona as one sentence (`prompt.first_message`); a **trailing** assistant turn — the
+  person's last message, unanswered — moves there too (`prompt.impersonation.last`), so
+  the model writes the person's next message. Left as a turn it read as a prefill:
+  Gemini and Claude from 4.6 refused it with a `400`, Claude 4.5 answered with nothing,
+  and llama.cpp handed the message back. An **empty chat** gets one user turn, a stage
+  direction (`prompt.impersonation.start`, *"(The dialogue has not started yet. Write
+  your first message.)"*) — Gemini and Anthropic refuse a request with no turn, and
+  Gemma 3 drops a persona that no user turn carries. A chat that is **one unanswered
+  message** of the person's is not impersonated: it waits for the assistant's reply, and
+  the note says so and names `/regen` (`ui.impersonation.awaits_reply`;
+  [docs/research/greeting-and-impersonation-shapes.md](docs/research/greeting-and-impersonation-shapes.md),
+  2026-12-21). Gemma 3's chat template refuses a
   conversation that opens with an assistant turn or repeats a role (`Conversation
   roles must alternate`, a `400` before any prefill) and delivers the system prompt
   only inside a leading user turn — without one the persona never reaches the model;
   Gemma 4's, Qwen's and the three clouds accept the natural shape, and measured on
   both Gemma templates the folded shape gives the same reply for five tokens more
-  ([docs/research/gemma-impersonation.md](docs/research/gemma-impersonation.md) §2.1, §3). A chat with only the user's opening stays a lone assistant
-  turn, which both templates accept and the model continues;
+  ([docs/research/gemma-impersonation.md](docs/research/gemma-impersonation.md) §2.1, §3);
 - the history is the **compacted** one (§6.7): a folded prefix is replaced by the
   rolling summary block, so impersonation cannot hit the context ceiling a
   regular turn is already protected from. The block is built with the "no

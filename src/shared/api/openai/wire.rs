@@ -291,6 +291,55 @@ fn wire_content(m: &ApiMessage) -> WireContent {
     WireContent::Parts(parts)
 }
 
+/// Appends `next`, merged into the message before it when the two are turns of
+/// one role that a chat template would refuse in a row: two `user` turns, or two
+/// `assistant` turns neither of which carries tool calls. Gemma 3's template
+/// answers two in a row with a `400` (`Conversation roles must alternate`), and
+/// the person's message is left unanswered whenever a reply fails before its
+/// first word, so the next one stands right after it
+/// (docs/research/greeting-and-impersonation-shapes.md §3.4, fork F4). The
+/// Gemini and Anthropic builders merge the same way. Texts join with a blank
+/// line; a turn with images keeps each part where it stood.
+fn push_merged(messages: &mut Vec<WireMessage>, next: WireMessage) {
+    let mergeable = |m: &WireMessage| {
+        m.tool_calls.is_none() && m.tool_call_id.is_none() && matches!(m.role, "user" | "assistant")
+    };
+    match messages.last_mut() {
+        Some(last) if last.role == next.role && mergeable(last) && mergeable(&next) => {
+            last.content = merge_content(last.content.take(), next.content);
+        }
+        _ => messages.push(next),
+    }
+}
+
+/// Two contents as one: two texts joined with a blank line (an empty side
+/// dropped), and anything with parts as the parts of both in order.
+fn merge_content(a: Option<WireContent>, b: Option<WireContent>) -> Option<WireContent> {
+    fn parts(c: WireContent) -> Vec<serde_json::Value> {
+        match c {
+            WireContent::Text(t) if t.is_empty() => Vec::new(),
+            WireContent::Text(t) => vec![serde_json::json!({ "type": "text", "text": t })],
+            WireContent::Parts(p) => p,
+        }
+    }
+    match (a, b) {
+        (None, b) => b,
+        (a, None) => a,
+        (Some(WireContent::Text(a)), Some(WireContent::Text(b))) => {
+            Some(WireContent::Text(match (a.is_empty(), b.is_empty()) {
+                (true, _) => b,
+                (_, true) => a,
+                _ => format!("{a}\n\n{b}"),
+            }))
+        }
+        (Some(a), Some(b)) => {
+            let mut all = parts(a);
+            all.extend(parts(b));
+            Some(WireContent::Parts(all))
+        }
+    }
+}
+
 /// Whether any tool result in the conversation carries an image — the only requests
 /// [`rehome_tool_images`] has anything to do for.
 pub fn carries_tool_images(messages: &[ApiMessage]) -> bool {
@@ -442,14 +491,17 @@ pub fn build_chat_request(
                     .collect(),
             )
         };
-        messages.push(WireMessage {
-            role: m.role.as_wire(),
-            // For an assistant with tool_calls, content can be empty.
-            content: Some(wire_content(m)),
-            tool_call_id: m.tool_call_id.clone(),
-            tool_calls,
-            prefix: None,
-        });
+        push_merged(
+            &mut messages,
+            WireMessage {
+                role: m.role.as_wire(),
+                // For an assistant with tool_calls, content can be empty.
+                content: Some(wire_content(m)),
+                tool_call_id: m.tool_call_id.clone(),
+                tool_calls,
+                prefix: None,
+            },
+        );
     }
 
     let tools = if req.tools.is_empty() {
@@ -1280,6 +1332,108 @@ mod tests {
             data: std::sync::Arc::from(data),
             label: label.map(str::to_string),
         }
+    }
+
+    /// A reply that failed before its first word leaves the person's message unanswered,
+    /// and the next one stands right after it. Gemma 3's template refuses two user turns in
+    /// a row with a `400`, so they go as one, as the Gemini and Anthropic builders send
+    /// them (docs/research/greeting-and-impersonation-shapes.md §3.4, fork F4).
+    #[test]
+    fn adjacent_turns_of_one_role_go_as_one() {
+        let roles_and_contents = |messages: Vec<ApiMessage>| {
+            let req = ChatRequest {
+                continue_final: false,
+                output_schema: None,
+                system: Some("be brief".into()),
+                messages,
+                sampling: SamplingConfig::default(),
+                tools: vec![],
+            };
+            let json = serde_json::to_value(build_chat_request(&req, false, None, false)).unwrap();
+            json["messages"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|m| {
+                    (
+                        m["role"].as_str().unwrap().to_string(),
+                        m["content"].clone(),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        let sent = roles_and_contents(vec![
+            ApiMessage::user("hello?"),
+            ApiMessage::user("anyone there?"),
+            ApiMessage::assistant("here"),
+            ApiMessage::assistant("sorry, I was away"),
+            ApiMessage::user(""),
+            ApiMessage::user("ok"),
+        ]);
+        let roles: Vec<&str> = sent.iter().map(|(r, _)| r.as_str()).collect();
+        assert_eq!(roles, ["system", "user", "assistant", "user"]);
+        assert_eq!(sent[1].1, "hello?\n\nanyone there?");
+        assert_eq!(sent[2].1, "here\n\nsorry, I was away");
+        assert_eq!(sent[3].1, "ok", "an empty side adds no blank line");
+
+        // A turn with an image keeps each part where it stood.
+        let sent = roles_and_contents(vec![
+            ApiMessage::user("look").with_images(vec![image("image/png", "QQ==", Some("a.png:"))]),
+            ApiMessage::user("well?"),
+        ]);
+        let parts = sent[1].1.as_array().expect("parts");
+        let kinds: Vec<&str> = parts.iter().map(|p| p["type"].as_str().unwrap()).collect();
+        assert_eq!(kinds, ["text", "image_url", "text", "text"]);
+        assert_eq!(parts[0]["text"], "a.png:");
+        assert_eq!(parts[2]["text"], "look");
+        assert_eq!(parts[3]["text"], "well?");
+    }
+
+    /// What is never merged: a call and what answers it, and the results of one round,
+    /// which must each stand behind the call they answer.
+    #[test]
+    fn calls_and_their_results_are_never_merged() {
+        let call = |id: &str| crate::shared::api::ApiToolCall {
+            id: id.into(),
+            name: "calc".into(),
+            arguments: "{}".into(),
+            thought_signature: None,
+        };
+        let req = ChatRequest {
+            continue_final: false,
+            output_schema: None,
+            system: None,
+            messages: vec![
+                ApiMessage::user("two sums"),
+                ApiMessage::assistant_tool_calls("", vec![call("c1"), call("c2")]),
+                ApiMessage::tool("c1", "4"),
+                ApiMessage::tool("c2", "9"),
+                ApiMessage::assistant_tool_calls("one more", vec![call("c3")]),
+                ApiMessage::tool("c3", "1"),
+                ApiMessage::assistant("4, 9 and 1"),
+            ],
+            sampling: SamplingConfig::default(),
+            tools: vec![],
+        };
+        let json = serde_json::to_value(build_chat_request(&req, false, None, false)).unwrap();
+        let roles: Vec<&str> = json["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["role"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            roles,
+            [
+                "user",
+                "assistant",
+                "tool",
+                "tool",
+                "assistant",
+                "tool",
+                "assistant"
+            ]
+        );
     }
 
     /// The guarantee the whole design rests on: adding image support must not change a

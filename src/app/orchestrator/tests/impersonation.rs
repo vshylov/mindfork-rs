@@ -19,7 +19,8 @@ fn impersonation_request_swaps_roles_and_sets_system() {
         SamplingConfig::default(),
         None,
         crate::shared::i18n::locale(crate::shared::i18n::Lang::Ru),
-    );
+    )
+    .expect("a request");
 
     assert_eq!(req.system.as_deref(), Some("Ты — пользователь"));
     assert!(req.tools.is_empty());
@@ -61,7 +62,8 @@ fn impersonation_request_disables_reasoning() {
         },
         None,
         crate::shared::i18n::locale(crate::shared::i18n::Lang::Ru),
-    );
+    )
+    .expect("a request");
     assert_eq!(req.sampling.thinking, Some(false));
     assert_eq!(req.sampling.reasoning_budget, Some(0));
     assert_eq!(
@@ -82,7 +84,8 @@ fn impersonation_request_with_seed_adds_continuation_hint() {
         SamplingConfig::default(),
         None,
         crate::shared::i18n::locale(crate::shared::i18n::Lang::Ru),
-    );
+    )
+    .expect("a request");
     let system = req.system.unwrap();
     assert!(system.contains("Ты — пользователь"));
     assert!(
@@ -103,7 +106,8 @@ fn impersonation_request_includes_user_hint() {
         SamplingConfig::default(),
         Some("Известное о человеке: черты — скептик"),
         crate::shared::i18n::locale(crate::shared::i18n::Lang::Ru),
-    );
+    )
+    .expect("a request");
     let system = req.system.unwrap();
     assert!(system.contains("Ты — пользователь"));
     // The interlocutor model is mixed into the impersonation system prompt.
@@ -144,7 +148,8 @@ fn impersonation_folds_the_compacted_prefix_and_carries_the_summary() {
         SamplingConfig::default(),
         None,
         loc,
-    );
+    )
+    .expect("a request");
 
     // Only the verbatim tail is sent, and the folded part is not in it. The
     // tail is messages[3..]: the cut's user message, swapped into a leading
@@ -191,7 +196,8 @@ fn impersonation_summary_block_does_not_offer_the_read_back_tools() {
         SamplingConfig::default(),
         None,
         loc,
-    );
+    )
+    .expect("a request");
     let system = req.system.unwrap();
     assert!(req.tools.is_empty(), "impersonation never offers tools");
     assert!(system.contains(loc.t("compaction.block.no_tools")));
@@ -217,6 +223,7 @@ fn impersonation_is_unchanged_when_compaction_is_off() {
             None,
             loc,
         )
+        .expect("a request")
     };
     let off = build(chat.compaction_view(false));
     assert_eq!(off.system.as_deref(), Some("Ты — пользователь"));
@@ -247,7 +254,8 @@ fn compacted_impersonation_opens_with_user_and_ends_with_user() {
         SamplingConfig::default(),
         None,
         crate::shared::i18n::locale(crate::shared::i18n::Lang::Ru),
-    );
+    )
+    .expect("a request");
     assert_eq!(req.messages.first().unwrap().role, ApiRole::User);
     assert_eq!(
         req.messages.last().unwrap().role,
@@ -280,7 +288,8 @@ fn a_user_opened_chat_folds_its_opening_into_the_persona() {
         SamplingConfig::default(),
         Some("Подсказка о пользователе"),
         crate::shared::i18n::locale(crate::shared::i18n::Lang::Ru),
-    );
+    )
+    .expect("a request");
     let roles: Vec<ApiRole> = req.messages.iter().map(|m| m.role).collect();
     assert_eq!(
         roles,
@@ -323,7 +332,8 @@ fn the_seed_hint_follows_the_folded_opening() {
         SamplingConfig::default(),
         None,
         crate::shared::i18n::locale(crate::shared::i18n::Lang::Ru),
-    );
+    )
+    .expect("a request");
     let system = req.system.unwrap();
     assert!(
         system.find("Ищу книгу").unwrap() < system.find("Истори»").unwrap(),
@@ -352,7 +362,8 @@ fn adjacent_same_role_turns_are_merged() {
         ],
         &mut system,
         loc,
-    );
+    )
+    .expect("turns to send");
     let sent: Vec<(ApiRole, &str)> = out.iter().map(|m| (m.role, m.content.as_str())).collect();
     assert_eq!(
         sent,
@@ -378,33 +389,152 @@ fn adjacent_same_role_turns_are_merged() {
         ],
         &mut system,
         loc,
-    );
+    )
+    .expect("turns to send");
     assert_eq!(out.len(), 1);
     assert_eq!(out[0].role, ApiRole::User);
     assert!(system.ends_with("hello\n\nanyone there?"), "{system}");
 }
 
-/// A chat with only the user's opening swaps into a lone assistant turn,
-/// which both templates accept and the model continues — left as it is
-/// (§3.3, fork F4).
-#[test]
-fn the_opening_only_chat_stays_a_lone_assistant_turn() {
-    use crate::shared::api::contract::ApiRole;
-    let profile = Profile::new("P", "sys");
-    let mut chat = Chat::from_profile(&profile, "c");
-    chat.push_message(Message::user("Ищу книгу о маяках."));
-    let req = build_impersonation_request(
-        &chat,
+/// Builds the impersonation request for `chat` in Russian, with `seed`.
+fn imp_request(
+    chat: &Chat,
+    seed: &str,
+) -> Result<crate::shared::api::ChatRequest, super::super::impersonation::AwaitsReply> {
+    build_impersonation_request(
+        chat,
         None,
         "Ты — пользователь".into(),
-        "",
+        seed,
         SamplingConfig::default(),
         None,
         crate::shared::i18n::locale(crate::shared::i18n::Lang::Ru),
+    )
+}
+
+/// A chat of one unanswered message of the person's swaps into a lone
+/// assistant turn: a prefill Gemini and Claude from 4.6 refuse, and llama.cpp
+/// answers with the message itself. Folded, it would leave no turn — the
+/// message waits for the assistant's reply, so nothing is built
+/// (docs/research/greeting-and-impersonation-shapes.md §3.3, fork F3 (c)).
+#[test]
+fn a_lone_unanswered_message_awaits_the_reply() {
+    let profile = Profile::new("P", "sys");
+    let mut chat = Chat::from_profile(&profile, "c");
+    chat.push_message(Message::user("Ищу книгу о маяках."));
+    assert_eq!(
+        imp_request(&chat, "").unwrap_err(),
+        super::super::impersonation::AwaitsReply
     );
+    // Two of them with no reply between are one turn, and wait the same way.
+    chat.push_message(Message::user("Алло?"));
+    assert!(imp_request(&chat, "Ещё").is_err());
+}
+
+/// The person's last message, unanswered, swaps into a trailing assistant
+/// turn — the prefill the new models refuse. It joins the persona instead,
+/// after the opening's paragraph and before the seed's hint, and the list ends
+/// on the assistant's last line (fork F2).
+#[test]
+fn an_unanswered_last_message_folds_into_the_persona() {
+    use crate::shared::api::contract::ApiRole;
+    let ru = crate::shared::i18n::locale(crate::shared::i18n::Lang::Ru);
+    let profile = Profile::new("P", "sys");
+    let mut chat = Chat::from_profile(&profile, "c");
+    chat.push_message(Message::assistant("Чайник поставлен. Садись."));
+    chat.push_message(Message::user("Я принёс рыбы с пристани."));
+    let req = imp_request(&chat, "Кста").expect("a request");
+    let sent: Vec<(ApiRole, &str)> = req
+        .messages
+        .iter()
+        .map(|m| (m.role, m.content.as_str()))
+        .collect();
+    assert_eq!(sent, vec![(ApiRole::User, "Чайник поставлен. Садись.")]);
+    let system = req.system.unwrap();
+    let last = ru.tf(
+        "prompt.impersonation.last",
+        &[("text", "Я принёс рыбы с пристани.")],
+    );
+    assert!(system.contains(&last), "{system}");
+    assert!(
+        system.find(&last).unwrap() < system.find("«Кста»").unwrap(),
+        "the seed's hint stays last: {system}"
+    );
+
+    // A chat the person opened folds both ends: the opening first, then the
+    // unanswered tail, and the assistant's one reply between is the turn sent.
+    let mut chat = Chat::from_profile(&profile, "c");
+    chat.push_message(Message::user("Ищу книгу о маяках."));
+    chat.push_message(Message::assistant("Художественную или историческую?"));
+    chat.push_message(Message::user("Историческую."));
+    let req = imp_request(&chat, "").expect("a request");
     assert_eq!(req.messages.len(), 1);
-    assert_eq!(req.messages[0].role, ApiRole::Assistant);
-    assert_eq!(req.system.as_deref(), Some("Ты — пользователь"));
+    assert_eq!(req.messages[0].role, ApiRole::User);
+    let system = req.system.unwrap();
+    assert!(
+        system.find("Ищу книгу").unwrap() < system.find("Историческую.").unwrap(),
+        "{system}"
+    );
+}
+
+/// An empty chat — no greeting, nothing written — is a request with no turn,
+/// which Gemini and Anthropic refuse and on which Gemma 3 drops the persona.
+/// One user turn, a stage direction, asks for the opening line (fork F3 (c)).
+#[test]
+fn an_empty_chat_asks_for_the_first_message() {
+    use crate::shared::api::contract::ApiRole;
+    let ru = crate::shared::i18n::locale(crate::shared::i18n::Lang::Ru);
+    let chat = Chat::from_profile(&Profile::new("P", "sys"), "c");
+    let req = imp_request(&chat, "Привет, я").expect("a request");
+    assert_eq!(req.messages.len(), 1);
+    assert_eq!(req.messages[0].role, ApiRole::User);
+    assert_eq!(req.messages[0].content, ru.t("prompt.impersonation.start"));
+    assert!(
+        req.system.unwrap().contains("Привет, я"),
+        "the seed still rides"
+    );
+
+    // A chat holding only its greeting is not empty: the greeting is the turn.
+    let mut greeted = Chat::from_profile(&Profile::new("P", "sys"), "c");
+    greeted.push_message(Message::assistant("Чайник поставлен. Садись."));
+    let req = imp_request(&greeted, "").expect("a request");
+    let sent: Vec<&str> = req.messages.iter().map(|m| m.content.as_str()).collect();
+    assert_eq!(sent, vec!["Чайник поставлен. Садись."]);
+}
+
+/// `Ctrl+U` on a chat of one unanswered message says why and sends nothing —
+/// no impersonation starts, so the input box is not taken over.
+#[test]
+fn ctrl_u_on_a_lone_message_says_it_awaits_a_reply() {
+    let backend = Arc::new(MockBackend::scripted(vec![ChatChunk::Finished(
+        FinishReason::Stop,
+    )])) as Arc<dyn EngineBackend>;
+    let (_d, mut orch, mut rx) = bare_orch_rx();
+    orch.engines.backend = Some(backend);
+    let profile = Profile::new("P", "sys");
+    let mut chat = Chat::from_profile(&profile, "c");
+    chat.push_message(Message::user("Ищу книгу о маяках."));
+    let chat_id = chat.id;
+    orch.profiles.push(profile);
+    orch.chats.push(chat);
+    orch.active_id = Some(chat_id);
+
+    orch.handle_impersonate(String::new());
+
+    assert!(orch.imp_gen.is_none(), "nothing started");
+    let note = orch
+        .ui_locale()
+        .t("ui.impersonation.awaits_reply")
+        .to_string();
+    let mut said = false;
+    while let Ok(event) = rx.try_recv() {
+        assert!(
+            !matches!(event, AppEvent::ImpersonationStarted { .. }),
+            "no impersonation may start"
+        );
+        said |= matches!(&event, AppEvent::Error(text) if *text == note);
+    }
+    assert!(said, "the person is told why");
 }
 
 #[test]

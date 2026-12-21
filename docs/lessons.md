@@ -3311,6 +3311,17 @@ that runs its probe. If none does, say so where the capability is written down, 
 re-run the probe when the next model of that provider is checked.
 — *`/continue` no longer offered on Gemini* ([journal/engine.md](journal/engine.md)).
 
+**A shape a template refuses is refused in every request that sends it.** Gemma 3's
+chat template refuses a conversation that opens with the model's turn; the impersonation
+track measured that and folded the turn away in impersonation's builder only. A profile's
+greeting puts the same turn at the head of every ordinary request, and on Gemma 3 every
+turn of a greeting chat was a `400` for three months, until a question about another
+refusal led to it. When a measurement says "this engine refuses shape X", list every
+builder that can send X — the ordinary turn, impersonation, a continuation, a background
+request — and fix or test each, not the one that found it.
+— *a conversation's edges — a greeting chat on Gemma 3, `Ctrl+U`'s unanswered tail and an
+empty chat*.
+
 ## 10. CI and infrastructure
 
 **A pinned download wants a second place to come from; the hash makes any place

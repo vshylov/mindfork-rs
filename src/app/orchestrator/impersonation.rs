@@ -116,7 +116,7 @@ impl Orchestrator {
                 .prompt_cap;
                 m.user_model.render_for_impersonation(cap, loc)
             });
-        let request = build_impersonation_request(
+        let Ok(request) = build_impersonation_request(
             chat,
             chat.compaction_view(self.config.compaction.enabled),
             imp_system,
@@ -124,7 +124,14 @@ impl Orchestrator {
             self.config.impersonation_sampling.clone(),
             user_hint.as_deref(),
             loc,
-        );
+        ) else {
+            // The person's only message waits for the assistant's reply: said,
+            // nothing sent (fork F3 (c)).
+            let _ = self.evt_tx.send(AppEvent::Error(
+                self.ui_locale().t("ui.impersonation.awaits_reply").into(),
+            ));
+            return;
+        };
 
         let id = Uuid::new_v4();
         let cancel = CancellationToken::new();
@@ -186,10 +193,20 @@ impl Orchestrator {
     }
 }
 
+/// Why there is no impersonation request: the person's last message is the
+/// conversation's only turn, and it waits for the assistant's reply, not for
+/// another message of theirs (spec §11.8;
+/// docs/research/greeting-and-impersonation-shapes.md §3.3, fork F3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct AwaitsReply;
+
 /// Builds the impersonation request (spec §11.8): the system message is the
 /// impersonation one (the user's persona), the user/assistant roles in history are swapped (the
 /// model continues the conversation "on behalf of the user"). No tools. If `seed` isn't empty,
 /// the model is asked to continue text that's already started.
+///
+/// [`AwaitsReply`] when the conversation is one unanswered message of the
+/// person's: folded into the persona, it would leave no turn to send.
 ///
 /// `compaction` — the chat's compaction view
 /// ([`Chat::compaction_view`](crate::entities::chat::Chat::compaction_view)), i.e.
@@ -213,7 +230,7 @@ pub(super) fn build_impersonation_request(
     mut sampling: SamplingConfig,
     user_hint: Option<&str>,
     loc: &crate::shared::i18n::Locale,
-) -> ChatRequest {
+) -> Result<ChatRequest, AwaitsReply> {
     // Impersonation writes the reply into the input box and **discards** "thoughts" (Thoughts
     // are ignored in `spawn_impersonation`), so it doesn't need reasoning. What actually
     // matters — `reasoning_budget=0`: for models with thinking "baked into" the template (Gemma
@@ -247,39 +264,54 @@ pub(super) fn build_impersonation_request(
         .iter()
         .filter_map(swap_role_message)
         .collect();
-    let messages = alternate_for_template(messages, &mut system, loc);
+    let messages = alternate_for_template(messages, &mut system, loc)?;
     let seed = seed.trim();
     if !seed.is_empty() {
         system.push_str("\n\n");
         system.push_str(&loc.tf("prompt.impersonation.continue", &[("seed", seed)]));
     }
-    ChatRequest {
+    Ok(ChatRequest {
         continue_final: false,
         output_schema: None,
         system: Some(system),
         messages,
         sampling,
         tools: Vec::new(),
-    }
+    })
 }
 
-/// Reshapes the swapped history for a chat template that insists on strict
-/// alternation and delivers the system prompt only inside a leading user
-/// turn — Gemma 3's, which answered `400` on every chat the user opened
-/// (docs/research/gemma-impersonation.md §2.1): adjacent same-role turns are
-/// merged with a blank line, and a leading assistant turn that a user turn
-/// follows — the human's opening line — moves into the persona as one
-/// sentence (`prompt.impersonation.opening`), so the list opens with the
-/// assistant's first reply. Applied for every provider (fork F2): the system
-/// prompt is the one place all of them take as is, and where the natural
-/// shape was accepted the reply is the same for five tokens more. A lone
-/// assistant turn — a chat with only the user's opening — stays as it is
-/// (§3.3): both templates accept it, and the model continues it.
+/// Reshapes the swapped history so that every provider takes it and the model
+/// writes the person's **next** message: the list alternates, opens with a user
+/// turn and ends with one.
+///
+/// - **Adjacent same-role turns are merged** with a blank line. Gemma 3's
+///   template refuses two in a row (docs/research/gemma-impersonation.md §2.1).
+/// - **A leading assistant turn that another turn follows** — the human's
+///   opening line — moves into the persona as one sentence
+///   (`prompt.first_message`), so the list opens with the assistant's first
+///   reply: Gemma 3's template refuses a conversation that opens otherwise, and
+///   delivers the system prompt only inside a leading user turn.
+/// - **A trailing assistant turn** — the person's last message, unanswered —
+///   moves into the persona the same way (`prompt.impersonation.last`), so the
+///   list ends on the assistant's last line. Left as a turn it reads as a
+///   prefill: Gemini and Claude from 4.6 refuse it with a `400`, Claude 4.5
+///   answers with nothing, and llama.cpp hands the person's own message back
+///   (docs/research/greeting-and-impersonation-shapes.md §2.1, fork F2).
+/// - **An empty list** — a chat with nothing in it — gets one user turn, a
+///   stage direction (`prompt.impersonation.start`): Gemini and Anthropic
+///   refuse a request with no turn, and Gemma 3 drops a persona that no user
+///   turn carries (fork F3).
+///
+/// Applied for every provider: the system prompt is the one place all of them
+/// take as is, and where the natural shape was accepted the reply is the same.
+/// [`AwaitsReply`] for a list that is one assistant turn — the person's only
+/// message, which waits for the assistant's reply (fork F3 (c)).
 pub(super) fn alternate_for_template(
     messages: Vec<ApiMessage>,
     system: &mut String,
     loc: &crate::shared::i18n::Locale,
-) -> Vec<ApiMessage> {
+) -> Result<Vec<ApiMessage>, AwaitsReply> {
+    use crate::shared::api::contract::ApiRole;
     let mut merged: Vec<ApiMessage> = Vec::with_capacity(messages.len());
     for message in messages {
         match merged.last_mut() {
@@ -290,15 +322,26 @@ pub(super) fn alternate_for_template(
             _ => merged.push(message),
         }
     }
-    if merged.len() >= 2 && merged[0].role == crate::shared::api::contract::ApiRole::Assistant {
-        let opening = merged.remove(0);
-        system.push_str("\n\n");
-        system.push_str(&loc.tf(
-            "prompt.impersonation.opening",
-            &[("text", &opening.content)],
-        ));
+    match merged.as_slice() {
+        [] => return Ok(vec![ApiMessage::user(loc.t("prompt.impersonation.start"))]),
+        [only] if only.role == ApiRole::Assistant => return Err(AwaitsReply),
+        _ => {}
     }
-    merged
+    if merged[0].role == ApiRole::Assistant {
+        let opening = merged.remove(0);
+        fold_into(system, loc, "prompt.first_message", &opening.content);
+    }
+    if merged.last().is_some_and(|m| m.role == ApiRole::Assistant) {
+        let last = merged.pop().map(|m| m.content).unwrap_or_default();
+        fold_into(system, loc, "prompt.impersonation.last", &last);
+    }
+    Ok(merged)
+}
+
+/// Appends one localized paragraph quoting `text` to `system`.
+fn fold_into(system: &mut String, loc: &crate::shared::i18n::Locale, key: &str, text: &str) {
+    system.push_str("\n\n");
+    system.push_str(&loc.tf(key, &[("text", text)]));
 }
 
 /// Swaps a message's role for impersonation (user↔assistant). System/Tool and
