@@ -10,7 +10,7 @@ They record what was done, why, what was measured and what was rejected — the 
 behind the code, not its current shape. For the current shape read the reference documents
 named above; for the traps that recur across areas read [lessons.md](../lessons.md).
 
-## Entries (50)
+## Entries (51)
 
 - Post-M9: broken documentation links, and a gate that stops them recurring (done)
 - Post-M9: SonarQube Cloud analysis in CI (done)
@@ -62,6 +62,7 @@ named above; for the traps that recur across areas read [lessons.md](../lessons.
 - Post-M9: nineteen survivors of one pull request's replay (done)
 - Post-M9: the stubs a test waits for, and the loops that wait (done)
 - Post-M9: SonarQube follow-up — the render loop's requests, and a path's extension (done)
+- Post-M9: SonarQube follow-up — the web demo's fetch self-test (done)
 
 ### Post-M9: broken documentation links, and a gate that stops them recurring (done)
 - **28 relative links in the docs pointed at nothing**, and had for a while.
@@ -2501,3 +2502,30 @@ ran for ever under two mutants
 - 5433 unit tests green, 329 `#[ignore]` on Linux; fmt, clippy and the repository gates
   green. No CHANGELOG entry: nothing the user sees changed (AGENTS.md §4). No live run:
   the same commands sent in the same order, measured by the unit tests (AGENTS.md §3).
+
+### Post-M9: SonarQube follow-up — the web demo's fetch self-test (done)
+
+- **Six open findings on `main`, the gate green, no hotspots** (read through the Sonar MCP
+  on 2026-12-23; branch `refactor/sonar-web-demo-fetch`), all CRITICAL, all in the
+  self-test of `tools/web_demo/fetch.py` that came with the mirrors (#1057,
+  [release.md](release.md)). That pull request's gate let them through, as before:
+  maintainability findings do not move an A rating ([lessons.md](../lessons.md) §10).
+- **`python:S3776`, `self_test` at 19 against 15** — the shape lessons §10 names after
+  `indexnow.py`: two functions and a class defined inside the body, whose branches are
+  scored in it. They are at module level now, and the body is three calls along the seams
+  its comments drew: `_check_fallback` (which source a file is taken from),
+  `_check_redirects` (a download ends on HTTPS), `_check_sources` (a mirror for every
+  piece, HTTPS everywhere).
+- **`python:S1192` ×5, the stand-in addresses**: `DOWN`, `MOVED`, `GONE`, `REDIRECTED`,
+  `HAS`, each named by what it does with a request, so an arm reads as its scenario.
+- **Measured, old against new.** The snippet analyzer was not among the MCP's tools that
+  day, so a counter over the file's syntax tree stood in for it: it gives the old
+  `self_test` Sonar's own 19, and no function of the new file more than 15 (`fetch_file`,
+  untouched, is at 15; the largest new one is `_check_sources`, 8). No address is repeated.
+  Eight mutants of the code under test — a refusal not caught, the pin not checked, the
+  sources reversed, a redirect to plain HTTP followed, every redirect refused, a piece
+  without a mirror, a mirror on HTTP, the wrong host named — fail both versions with the
+  same exit code and the same lines.
+- No Rust touched — test totals unchanged. No CHANGELOG entry: internal tooling (AGENTS.md
+  §4). No live run: the code that downloads is the same, and the self-test is offline
+  (AGENTS.md §3).
