@@ -863,6 +863,16 @@ budget counts only the failures of what it retries. When a run can resume, test 
 row too: the second one lands on what the first one left.
 — *Fabula — PR 6, the Author's loop*.
 
+**Put a random name into an expected value last.** A test expected
+`line.replace("dr", "drafts/")`, and the line held a temporary folder's path. One run in
+several hundred the folder was called `.tmpFdrlNf`, the replacement went into its name,
+and a pull request that touched no Rust went red on Windows. Write the expected line out
+with a placeholder and substitute the path into both sides. The same goes for a check that
+a short word is absent from text with such a path in it. To make a failure of this kind
+happen every time, put the fragment into `TMPDIR` - a short path, since some tests bind a
+Unix socket in their folder.
+— *a completion test that failed on the name of its temporary folder*.
+
 ## 3. Measure; do not assume
 
 **Before a check that fires on change, watch how the thing really changes.** The MCP

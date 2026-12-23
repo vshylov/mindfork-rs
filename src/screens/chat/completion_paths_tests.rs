@@ -278,15 +278,18 @@ fn the_folder_a_save_writes_into_is_completed() {
     }
     assert_eq!(s.offer(), None);
     for (line, left) in [
-        ("/file save my notes.md {}dr", Some("drafts/")),
-        ("/file save #1 {}dr", Some("drafts/")),
-        ("/file save 1 \"{}dr", Some("drafts/")),
+        (
+            "/file save my notes.md {}dr",
+            Some("/file save my notes.md {}drafts/"),
+        ),
+        ("/file save #1 {}dr", Some("/file save #1 {}drafts/")),
+        ("/file save 1 \"{}dr", Some("/file save 1 \"{}drafts/")),
         ("/file save my notes.md {}drafts/", None),
         ("/file save my notes.md {}out.md", None),
     ] {
         let line = line.replace("{}", &root);
         match (entered(&mut s, &line), left) {
-            (Ok(now), Some(left)) => assert_eq!(now, line.replace("dr", left), "{line:?}"),
+            (Ok(now), Some(left)) => assert_eq!(now, left.replace("{}", &root), "{line:?}"),
             (Err(Some(ChatIntent::FileSave { .. })), None) => {}
             (other, _) => panic!("{line:?}: {other:?}"),
         }
@@ -302,14 +305,17 @@ fn the_folder_a_save_writes_into_is_completed() {
     let tales = [story("The tide")];
     s.set_command_values(OPEN, values::stories(&tales, |_| String::new()));
     for (line, left) in [
-        ("/story save {}dr", Some("drafts/")),
-        ("/story save The tide {}dr", Some("drafts/")),
+        ("/story save {}dr", Some("/story save {}drafts/")),
+        (
+            "/story save The tide {}dr",
+            Some("/story save The tide {}drafts/"),
+        ),
         ("/story save {}drafts/", None),
         ("/story save {}out.md", None),
     ] {
         let line = line.replace("{}", &root);
         match (entered(&mut s, &line), left) {
-            (Ok(now), Some(left)) => assert_eq!(now, line.replace("dr", left), "{line:?}"),
+            (Ok(now), Some(left)) => assert_eq!(now, left.replace("{}", &root), "{line:?}"),
             (Err(Some(_)), None) => {}
             (other, _) => panic!("{line:?}: {other:?}"),
         }

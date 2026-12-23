@@ -10,7 +10,7 @@ why, what was measured and what was rejected — the reasoning behind the code, 
 its current shape. For the current shape read the reference documents named above;
 for the traps that recur across areas read [lessons.md](../lessons.md).
 
-## Entries (56)
+## Entries (57)
 
 - Post-M9: fast multiline clipboard paste (done)
 - Post-M9: `↑/↓` navigation by visual row of a wrapped line (done)
@@ -68,6 +68,7 @@ for the traps that recur across areas read [lessons.md](../lessons.md).
 - Post-M9: completing a command while it is typed — stage 1 (done)
 - Post-M9: completing a command while it is typed — stage 2, what it names (done)
 - Post-M9: completing a command while it is typed — stage 3, paths on the disk (done)
+- Post-M9: a completion test that failed on the name of its temporary folder (done)
 
 ### Post-M9: fast multiline clipboard paste (done)
 - **Symptom**: a large clipboard paste lagged in Windows Terminal, and a line break
@@ -3230,3 +3231,27 @@ with two spaces attached. The screen read every few milliseconds over two steps 
 the list stands through both. **No live run**: the engine, the memory and the tools are not
 touched. On Linux and macOS it has not been run by hand: the tests for their names, links
 and letter case are CI's. The owner's look, in a run of their own: works.
+
+### Post-M9: a completion test that failed on the name of its temporary folder (done)
+
+- **The symptom**: `the_folder_a_save_writes_into_is_completed` (`screens/chat/completion_paths_tests.rs`)
+  red on Windows on 2026-12-23, in #1065, which changes no Rust, and green when the job was
+  run again. Branch `fix/completion-test-temp-name`.
+- **The cause is in the test.** It built the line it expected with `line.replace("dr", "drafts/")`,
+  and the line holds the path of a temporary folder: that day `.tmpFdrlNf`. The app had
+  completed the path correctly; the expected line had `drafts/` inside the folder's name as
+  well. `tempfile` draws six characters out of 62, so `dr` comes up in about one run in 770,
+  on any system.
+- **The fix is the form the table above it in the file already has**: a row holds the whole
+  expected line with `{}` for the folder, and the folder is put in last. Both of the test's
+  tables, `/file save` and `/story save`: the second had the same replacement and had not
+  been reached.
+- **Measured**: with `TMPDIR` in a folder named `dr-tmp` the old test fails every time and
+  the new one passes. The rest of the suite passes with `dr` in the temporary path too. The
+  folder has to be a short one: `a_socket_answers_only_while_something_listens` and
+  `a_link_is_what_it_leads_to` bind a Unix socket in theirs, whose path is limited to 108
+  bytes, and under a `TMPDIR` of 114 both fail for that alone. A search of the test
+  functions that use a temporary folder, for a replacement, a split or an absence check on a
+  literal of up to four characters, found no other that reads the folder's name.
+- 5440 unit tests green, 331 `#[ignore]` on Linux — none added. Test code only: no CHANGELOG
+  entry (AGENTS.md §4) and no live run (AGENTS.md §3). Lessons §2.
