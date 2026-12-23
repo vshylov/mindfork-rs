@@ -300,86 +300,122 @@ def fetch_file(item: dict, check_only: bool) -> list[str]:
     return []
 
 
-def self_test() -> int:
-    """The fallback's arms, against a stand-in for the network: a host that
-    hangs, one that answers with another file, one that has it. Nothing is
-    downloaded."""
-    good, other = b"the pinned file", b"a newer build"
-    answers = {
-        "https://down.example/f": urllib.error.URLError(OSError(101, "Network is unreachable")),
-        "https://moved.example/f": other,
-        "https://gone.example/f": urllib.error.HTTPError("https://gone.example/f", 404, "Not Found", None, None),
-        "https://redirected.example/f": ValueError("redirected to http://plain.example/f"),
-        "https://has.example/f": good,
-    }
+# --------------------------------------------------------------------- tests
+# The self-test's sources, each named by what it does with a request: it does
+# not answer, serves another file under the name, no longer has the file, sends
+# it on over plain HTTP, has it.
+DOWN = "https://down.example/f"
+MOVED = "https://moved.example/f"
+GONE = "https://gone.example/f"
+REDIRECTED = "https://redirected.example/f"
+HAS = "https://has.example/f"
 
-    def get(url: str) -> bytes:
-        answer = answers[url]
-        if isinstance(answer, Exception):
-            raise answer
-        return answer
+# The file the self-test's pin accepts, and one it does not.
+GOOD = b"the pinned file"
+OTHER = b"a newer build"
 
-    failures: list[str] = []
+ANSWERS: dict[str, bytes | Exception] = {
+    DOWN: urllib.error.URLError(OSError(101, "Network is unreachable")),
+    MOVED: OTHER,
+    GONE: urllib.error.HTTPError(GONE, 404, "Not Found", None, None),
+    REDIRECTED: ValueError("redirected to http://plain.example/f"),
+    HAS: GOOD,
+}
 
-    def arm(what: str, sources: list[str], want: bytes | None, reasons: list[str]) -> None:
-        found, passed = download_pinned("f", sources, lambda data: data == good, get)
-        if found != want:
-            failures.append(f"{what}: got {found!r}, want {want!r}")
-        if len(passed) != len(reasons) or any(r not in p for r, p in zip(reasons, passed)):
-            failures.append(f"{what}: passed over {passed}, want {reasons}")
 
-    arm("its own host first", ["https://has.example/f", "https://down.example/f"], good, [])
-    arm(
+class Answer:
+    """What `urlopen` returns, as far as `download` reads it: the address the
+    request ended on, and the body."""
+
+    def __init__(self, url: str) -> None:
+        self.url = url
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        return None
+
+    def geturl(self) -> str:
+        return self.url
+
+    def read(self) -> bytes:
+        return GOOD
+
+
+def _answer(url: str) -> bytes:
+    """`download`'s stand-in: what `ANSWERS` holds for `url`, raised or returned."""
+    answer = ANSWERS[url]
+    if isinstance(answer, Exception):
+        raise answer
+    return answer
+
+
+def _expect(failures: list[str], what: str, sources: list[str], want: bytes | None, reasons: list[str]) -> None:
+    """Record a failure unless `sources` give `want`, those before it passed
+    over for `reasons`."""
+    found, passed = download_pinned("f", sources, lambda data: data == GOOD, _answer)
+    if found != want:
+        failures.append(f"{what}: got {found!r}, want {want!r}")
+    if len(passed) != len(reasons) or any(r not in p for r, p in zip(reasons, passed)):
+        failures.append(f"{what}: passed over {passed}, want {reasons}")
+
+
+def _check_fallback(failures: list[str]) -> None:
+    """Which source a file is taken from, and what is said of the others."""
+    _expect(failures, "its own host first", [HAS, DOWN], GOOD, [])
+    _expect(
+        failures,
         "a host that is down, then one with another file, then the pin",
-        ["https://down.example/f", "https://moved.example/f", "https://has.example/f"],
-        good,
+        [DOWN, MOVED, HAS],
+        GOOD,
         ["not from down.example: <urlopen error", "not from moved.example: not the pinned file"],
     )
-    arm(
+    _expect(
+        failures,
         "none has it",
-        ["https://gone.example/f", "https://redirected.example/f", "https://moved.example/f"],
+        [GONE, REDIRECTED, MOVED],
         None,
         ["not from gone.example: HTTP Error 404", "not from redirected.example: redirected to http://", "not the pinned file"],
     )
-    # A download ends on HTTPS or is refused: urllib follows a redirect to plain
-    # HTTP by itself, so the final address is what is checked.
-    class Answer:
-        def __init__(self, url: str) -> None:
-            self.url = url
 
-        def __enter__(self):
-            return self
 
-        def __exit__(self, *_: object) -> None:
-            return None
-
-        def geturl(self) -> str:
-            return self.url
-
-        def read(self) -> bytes:
-            return good
-
+def _check_redirects(failures: list[str]) -> None:
+    """A download ends on HTTPS or is refused: urllib follows a redirect to
+    plain HTTP by itself, so the final address is what is checked."""
     real = urllib.request.urlopen
     try:
         urllib.request.urlopen = lambda _request, timeout: Answer("http://plain.example/f")
         try:
-            download("https://redirected.example/f")
+            download(REDIRECTED)
             failures.append("a redirect to plain HTTP was followed")
         except ValueError:
             pass
         urllib.request.urlopen = lambda _request, timeout: Answer("https://elsewhere.example/f")
-        if download("https://redirected.example/f") != good:
+        if download(REDIRECTED) != GOOD:
             failures.append("a redirect to another HTTPS host was refused")
     finally:
         urllib.request.urlopen = real
 
-    # Every piece has a second place to come from, and every source is HTTPS.
+
+def _check_sources(failures: list[str]) -> None:
+    """Every piece has a second place to come from, and every source is HTTPS."""
     for entry in [*PACKAGES, *FILES]:
         if not entry.get("mirrors"):
             failures.append(f"{entry['name']}: no mirror")
         for source in [entry["url"], *entry.get("mirrors", [])]:
             if not source.startswith("https://"):
                 failures.append(f"{entry['name']}: {source} is not HTTPS")
+
+
+def self_test() -> int:
+    """The fallback's arms, against a stand-in for the network: a host that
+    hangs, one that answers with another file, one that has it. Nothing is
+    downloaded."""
+    failures: list[str] = []
+    _check_fallback(failures)
+    _check_redirects(failures)
+    _check_sources(failures)
     for failure in failures:
         print(f"FAIL {failure}", file=sys.stderr)
     print(f"fetch --self-test: {len(failures)} failure(s)")
