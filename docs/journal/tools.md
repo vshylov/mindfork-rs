@@ -10,7 +10,7 @@ why, what was measured and what was rejected — the reasoning behind the code, 
 its current shape. For the current shape read the reference documents named above;
 for the traps that recur across areas read [lessons.md](../lessons.md).
 
-## Entries (112)
+## Entries (113)
 
 - Post-M9: new tools — files, fetch_url, calculator, date/time (done)
 - Post-M9: conversation control tools (followup / rewrite) (done)
@@ -124,6 +124,7 @@ for the traps that recur across areas read [lessons.md](../lessons.md).
 - Post-M9: MCP — a changed catalog holds only the tools that changed, and names them (done)
 - Post-M9: MCP — a window shows a held tool's old and new text before it is confirmed (done)
 - Post-M9: `mindfork import` refuses a message without text (done)
+- Post-M9: Python sandbox — thirteen packages updated, and `setup` replaces an old version (done)
 
 ### Post-M9: new tools — files, fetch_url, calculator, date/time (done)
 - **Four new tools** (`features/tools/`), all following the existing `Tool`/
@@ -7194,3 +7195,69 @@ line and switches nothing.
 - **Docs.** import-format.md (the strictness list, the example's `text` marked
   required); spec §12.2's import paragraph; CHANGELOG (Fixed); the roadmap item removed;
   docs/lessons.md §8. Unit tests 5228 green.
+
+### Post-M9: Python sandbox — thirteen packages updated, and `setup` replaces an old version (done)
+
+**What.** The owner asked whether Wasmer, its packages and the Python packages were worth
+updating (2026-12-25). The answer, measured, came in three parts: the pure-Python packages
+— yes, this entry; CPython — yes, a pull request of its own; the runtime — not yet (below).
+Branch `fix/sandbox-package-updates`. A lock-list change by ADR 0005 §4, so no design doc.
+
+**What was looked at.** Every row of the lock against PyPI's versions and advisories and
+the WASIX index's listing.
+- **Pure Python, 25 wheels**: 15 behind. Thirteen moved — pytz, tzdata, urllib3 (2.8.1),
+  certifi, idna, charset-normalizer, soupsieve (4.1.6), networkx (3.7), pypdf (7.4.2),
+  feedparser-sgmllib, fonttools, packaging, pyparsing. That closes 30 advisories: pypdf
+  22, soupsieve 4, urllib3 3, certifi 1. Two stay: **mpmath** (sympy 1.14 requires `<1.4`)
+  and **python-dateutil** (4.0 is a new major under pandas 2.3, and closes nothing).
+- **Native, 9 wheels**: each is the newest stable build the WASIX index has. pillow 11.3
+  has 56 known advisories and lxml 6.0 one, and there is no fixed build to move to. What
+  they can reach is the guest, which holds the call's own files.
+- **The runtime stays at 7.2.0** (7.6.0 is out). We run `--v8`, and both releases embed the
+  same V8 build (`WEE8_RELEASE_VERSION` 11.9.7 in each `lib/api/build.rs`); the advisories
+  between them are about the Singlepass and LLVM compilers, and the WASIX one says the CLI
+  is not affected. The Linux archive grows from 257 to 331 MB, ~0.9 to ~1.4 GB unpacked.
+  A new V8 was merged there on 2026-11-11 and reverted the next day; a release with it is
+  what would make the move worth it.
+
+**The defect found on the way.** `ensure_wheels` took a package for installed when its
+*directory* existed. That was right while rows were only added, and this is the first time
+one moved: `sandbox setup` on an installed sandbox would have said "already installed" for
+all thirteen. `--force` was no way out — it unpacked the new wheel over the old files,
+leaving the modules the new version dropped and two `.dist-info` directories.
+
+**How.**
+- `Wheel::is_installed` asks for `<name>-<version>.dist-info/RECORD`. The stem is the first
+  two fields of the wheel's file name; checked against all 34 wheels, and in each `RECORD`
+  is the last entry — so an unpacking cut short does not pass for a whole one either.
+- `remove_installed` runs after the new wheel is downloaded and verified, before it is
+  unpacked: the files the old `RECORD` lists, the `__pycache__` beside them, the
+  directories that leaves empty, then the package's own directory whole. By `RECORD`
+  rather than by top-level name, because a wheel makes more than its main directory
+  (matplotlib: `pylab.py`, `mpl_toolkits`) and may share one with another package. A
+  `RECORD` line that is not a plain relative path names nothing.
+- The image the app runs is untouched until the new one has started, as before.
+
+**Tests.** Five: every row yields a `<name>-<version>`; a package counts only at the lock's
+version and whole; a replacement leaves exactly the new version, another package's files in
+a shared directory included; a half-unpacked package is cleared; a `RECORD` cannot name a
+path outside. **Control red**: the version check back to "the directory exists", the `RECORD`
+not followed, and its path check dropped each fail the test that claims it.
+
+**Live — GO** (Linux, wasmer 7.2.0, CPython as pinned). A sandbox installed by `main`'s
+binary, then `sandbox setup` by this one: 13 packages fetched, 21 skipped, 35 s; its
+`site-packages` came out identical, file for file, to one provisioned from nothing. All 19
+`python::tests` smokes over the two. One script run on the old and the new packages —
+pypdf reading, merging and encrypting a matplotlib PDF, eight selectors under two parsers,
+networkx, idna, charset detection, time zones, pandas dates — printed the same but for one
+thing: soupsieve 4 does not look inside a `<template>`, a break its changelog announces.
+
+**A smoke that had been red on `main`.** `outputs_are_kept_from_a_real_sandbox` asserted
+that a file written beside `/w/out` is *not* mentioned. Since 2026-10-13 it is named on
+purpose; the unit tests followed and this one, which runs only with a sandbox, did not. It
+fails the same on the old packages. The assertion now states the behaviour.
+
+**Not in this track.** `setup` asks of the `wasmer` binary only whether it is there, not
+which version it is: harmless while the pin stands, and part of moving it (the roadmap).
+`networkx.pagerank` needs scipy, which the WASIX index still does not have.
+Unit tests 5445 green, 331 `#[ignore]` on Linux.

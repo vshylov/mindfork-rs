@@ -2753,6 +2753,7 @@
   "sandbox.setup.wheels.present": "{name} already installed.",
   "sandbox.setup.wheels.downloading": "Downloading {name}…",
   "sandbox.setup.wheels.extracting": "Extracting {name}…",
+  "sandbox.setup.wheels.remove": "removing the previous version of {name}",
   "sandbox.setup.wheels.unpack": "extracting wheel {name}",
   "sandbox.setup.http_client": "creating the HTTP client",
   "sandbox.setup.request": "requesting {url}",

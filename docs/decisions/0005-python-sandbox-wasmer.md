@@ -95,6 +95,10 @@ stack from PyPI) — from a **lock list with exact URLs + sha256** checked into
 the repo (resistant to "latest"). Assets are **not** checked into the repo
 (like the Hunspell dictionaries). Provisioning is idempotent; the compilation
 cache is warmed on setup (`warmup`), so the first real call is warm.
+**Amended (2026-12-25):** idempotent per *version*. A wheel counted as installed when
+its directory existed, so a version the lock moved never reached a sandbox that was
+already set up. The wheel's `<name>-<version>.dist-info/RECORD` is what is asked now,
+and a package at another version is replaced: its own `RECORD` says what to remove.
 
 ### 5. Security posture
 

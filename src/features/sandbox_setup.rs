@@ -105,12 +105,34 @@ const ARCHIVES: &[PlatformArchive] = &[
 ];
 
 /// A Python-package wheel (`.whl` = zip): one row of [`WHEEL_LOCK`]. `dir` — the
-/// package's directory name in `site-packages` (for idempotency: a directory exists →
-/// the wheel is already unpacked).
+/// package's directory name in `site-packages`.
 struct Wheel {
     dir: &'static str,
     url: &'static str,
     sha256: &'static str,
+}
+
+impl Wheel {
+    /// `<name>-<version>`: the first two fields of the wheel's file name, which are also
+    /// the stem of the `.dist-info` directory it unpacks (the wheel format's own rule;
+    /// checked against every wheel of the lock).
+    fn release(&self) -> &'static str {
+        let file = self.url.rsplit('/').next().unwrap_or(self.url);
+        match file.match_indices('-').nth(1) {
+            Some((end, _)) => &file[..end],
+            None => file,
+        }
+    }
+
+    /// Whether `site` holds **this version** of the package, whole. The `RECORD` answers
+    /// both: its directory is named by the version, and it is the last file of a wheel,
+    /// so an unpacking cut short leaves none. The package's directory alone answers
+    /// neither — it is what this once asked, and a version the lock moved then never
+    /// reached a sandbox that was already set up.
+    fn is_installed(&self, site: &Path) -> bool {
+        let record = format!("{}.dist-info/RECORD", self.release());
+        site.join(self.dir).exists() && site.join(record).is_file()
+    }
 }
 
 /// Lock list of wheels, one per row: `<dir> <sha256> <url>`; `#` starts a comment.
@@ -122,6 +144,11 @@ struct Wheel {
 /// taken from a listing of each wheel, because a wrong one never matches and every
 /// `setup` would download that wheel again.
 ///
+/// Moving a row to another version is all an update takes: `setup` compares versions
+/// ([`Wheel::is_installed`]) and replaces the package an existing sandbox holds. Two pins
+/// are held back on purpose: mpmath (below) and python-dateutil, whose 4.0 rewrites the
+/// parser under pandas 2.3 and closes nothing.
+///
 /// One string rather than a slice of struct literals: rows of one shape are what the
 /// duplication gate reads as sliding self-duplication (docs/lessons.md §2), and the
 /// rows are data. [`wheels`] parses it; `every_lock_row_parses` pins that each row does.
@@ -131,36 +158,36 @@ numpy f2abcba47de3063e00fd960b17058bf14954fb3485e58153ba6925447d28af55 https://p
 pandas 9b7d0e64cd3bebe36dedb4a2d888a0df6dbc50a53011c2d6e96d4dac95eadd67 https://pythonindex.wasix.org/packages/pandas-2.3.2-cp313-cp313-wasix_wasm32.whl
 dateutil a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427 https://files.pythonhosted.org/packages/ec/57/56b9bcc3c9c6a792fcbaf139543cee77261f3651ca9da0c93f5c1221264b/python_dateutil-2.9.0.post0-py2.py3-none-any.whl
 six.py 4721f391ed90541fddacab5acf947aa0d3dc7d27b2e1e8eda2be8970586c3274 https://files.pythonhosted.org/packages/b7/ce/149a00dd41f10bc29e5921b496af8b574d8413afcd5e30dfa0ed46c2cc5e/six-1.17.0-py2.py3-none-any.whl
-pytz 04156e608bee23d3792fd45c94ae47fae1036688e75032eea2e3bf0323d1f126 https://files.pythonhosted.org/packages/ec/dd/96da98f892250475bdf2328112d7468abdd4acc7b902b6af23f4ed958ea0/pytz-2026.2-py2.py3-none-any.whl
-tzdata dc096730c87af6cab1b171c9d532be840741ff5d459015e7f6947bd7d7e54931 https://files.pythonhosted.org/packages/e5/6d/b53b99a9f2766d095985947a5782f1702cabb129a34f7a802d7197af832f/tzdata-2026.3-py2.py3-none-any.whl
+pytz 7fed3fee8fd6bd4a2b7b75a8d56021d0624127bf69bd5691f115db929ac570b3 https://files.pythonhosted.org/packages/b6/25/564f3fc5b70c1398d706c51f2b1470d0ea0b1b2f96fee67877b6f5bdf3b6/pytz-2026.6-py2.py3-none-any.whl
+tzdata 0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec https://files.pythonhosted.org/packages/0a/66/9a06c2227fedfd4919f0eaaa8b94377d9730882a7e4f95823c9a331ab5e1/tzdata-2026.6-py2.py3-none-any.whl
 
 # requests and its stack
 requests 2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0 https://files.pythonhosted.org/packages/a0/f4/c67b0b3f1b9245e8d266f0f112c500d50e5b4e83cb6f3b71b6528104182a/requests-2.34.2-py3-none-any.whl
-urllib3 9fb4c81ebbb1ce9531cce37674bbc6f1360472bc18ca9a553ede278ef7276897 https://files.pythonhosted.org/packages/7f/3e/5db95bcf282c52709639744ca2a8b149baccf648e39c8cc87553df9eae0c/urllib3-2.7.0-py3-none-any.whl
-certifi 2227dcbaafe0d2f59279d1762ddddc37783ed4354594f194ffc31d20f41fc3db https://files.pythonhosted.org/packages/ef/2f/c5464532e965badff2f4c4c1a3a83f5697f0d7c407ed0cda44aaa99bb451/certifi-2026.6.17-py3-none-any.whl
-idna 7f952cbe720b688055e3f87de14f5c3e5fdaa8bc3928985c4077ca689de849a2 https://files.pythonhosted.org/packages/1e/5e/d4e9f1a599fb8e573b7b87160658329fbf28d19eac2718f51fc3def3aa5a/idna-3.18-py3-none-any.whl
-charset_normalizer 68e5f26a1ad57ded6d1cfb85331d1c1a195314756471d97758c48498bb4dcdf5 https://files.pythonhosted.org/packages/98/2b/f97f1c193fb855c345d678f5077d6926034db0722df74c8f057020e05a25/charset_normalizer-3.4.9-py3-none-any.whl
+urllib3 12e17a1ecf5a4b92c85b50e43c624b039033bf0ffadb98f77cd8e53fa57b0435 https://files.pythonhosted.org/packages/2a/6c/4df62db7d535c9b55abf7dfc92f86f15234eb82f7f45ce9ffc2be9f70743/urllib3-2.8.1-py3-none-any.whl
+certifi 7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f https://files.pythonhosted.org/packages/6d/39/5eec3296860b94ac20bb8ed807725b88f6adfab3f343df592afd975f5f86/certifi-2026.11.20-py3-none-any.whl
+idna 31a31af1332d71003834bba75d6ace36b5c68932a27e803d745d3fb0e78988e4 https://files.pythonhosted.org/packages/30/a7/caf58945e4b58d65a2e1600a58874c054186ed409c4ea39de423a0862dcb/idna-3.22-py3-none-any.whl
+charset_normalizer 96e268b0cbda016ac519513294fcd17032264085b600abaac58b93049477e132 https://files.pythonhosted.org/packages/d2/0d/07ab8eb9b7015274353eac2add4067bde1ab1b51912bbae505392905eedd/charset_normalizer-3.5.3-py3-none-any.whl
 
 # beautifulsoup4 (the package directory is bs4) with its dependencies, and lxml, its fast parser
 bs4 d6f88de62e1d4e38ecb1077eb9724cd0eff29d2a08ca16a401e9b9e93f117cf9 https://files.pythonhosted.org/packages/88/c6/92fcd42f1ba33e1184263f25bfabf3d27c383410470f169e4b8163bf9c17/beautifulsoup4-4.15.0-py3-none-any.whl
-soupsieve 4f4477399246b7a0c720a88ca2454b11cd6bb9ae4c9d170140786e916776c14c https://files.pythonhosted.org/packages/0f/2c/437fe806897c2d6cfdc3ee43a18da8bf8e568530a4ae9bac781541ca9896/soupsieve-2.9.1-py3-none-any.whl
+soupsieve 85558f511c7d71e6695637939f3ff5997d54100abeca44df0d02903fe9368808 https://files.pythonhosted.org/packages/68/61/738a07f9d9db838bb0b81d3c99f3e0c812cbff141863174fcd6d5dea5517/soupsieve-4.1.6-py3-none-any.whl
 typing_extensions.py 481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8 https://files.pythonhosted.org/packages/49/d3/b8441a820a491ddfc024b0b0cf0393375b75ea13866d9c66727e54c2fc80/typing_extensions-4.16.0-py3-none-any.whl
 lxml e291262d4c8b3ff77b96192b1792217172a5b7ed9bc72d116681eb1cc1b3b0f2 https://pythonindex.wasix.org/packages/lxml-6.0.0-cp313-cp313-wasix_wasm32.whl
 
 # symbolic maths (mpmath stays below 1.4: sympy 1.14 requires it), graphs, text tables
 sympy e091cc3e99d2141a0ba2847328f5479b05d94a6635cb96148ccb3f34671bd8f5 https://files.pythonhosted.org/packages/a2/09/77d55d46fd61b4a135c444fc97158ef34a095e5681d0a6c10b75bf356191/sympy-1.14.0-py3-none-any.whl
 mpmath a0b2b9fe80bbcd81a6647ff13108738cfb482d481d826cc0e02f5b35e5c88d2c https://files.pythonhosted.org/packages/43/e3/7d92a15f894aa0c9c4b49b8ee9ac9850d6e63b03c9c32c0367a13ae62209/mpmath-1.3.0-py3-none-any.whl
-networkx d47fbf302e7d9cbbb9e2555a0d267983d2aa476bac30e90dfbe5669bd57f3762 https://files.pythonhosted.org/packages/9e/c9/b2622292ea83fbb4ec318f5b9ab867d0a28ab43c5717bb85b0a5f6b3b0a4/networkx-3.6.1-py3-none-any.whl
+networkx e3fd2c13a7814cee3746340d8d7f8598a67f16a58bf47fb7f8793fab6efca1b0 https://files.pythonhosted.org/packages/7e/cd/fe58041e9011f307c490e3e17dd48cc516448f7c698a3f2d9d9d65d7e6a8/networkx-3.7-py3-none-any.whl
 tabulate f0b0622e567335c8fabaaa659f1b33bcb6ddfe2e496071b743aa113f8774f2d3 https://files.pythonhosted.org/packages/99/55/db07de81b5c630da5cbf5c7df646580ca26dfaefa593667fc6f2fe016d2e/tabulate-0.10.0-py3-none-any.whl
 
 # documents and data formats
 openpyxl 5282c12b107bffeef825f4617dc029afaf41d0ea60823bbb665ef3079dc79de2 https://files.pythonhosted.org/packages/c0/da/977ded879c29cbd04de313843e76868e6e13408a94ed6b987245dc7c8506/openpyxl-3.1.5-py2.py3-none-any.whl
 et_xmlfile 7a91720bc756843502c3b7504c77b8fe44217c85c537d85037f0f536151b2caa https://files.pythonhosted.org/packages/c1/8b/5fe2cc11fee489817272089c4203e679c63b570a5aaeb18d852ae3cbba6a/et_xmlfile-2.0.0-py3-none-any.whl
-pypdf ee93a2665670ecf57ee81d197a4ca548f3dc15f9cefc56e59b8140866aaa3de5 https://files.pythonhosted.org/packages/58/13/645df3995075112cb3cce15e8797c205f0f88fb50acc11012b84b071bc22/pypdf-6.18.1-py3-none-any.whl
+pypdf 50c057d2928b337757944aff50d9da4f72666381f9f94f3684f490f1380bd3f7 https://files.pythonhosted.org/packages/22/9e/d1dfa9f3fe72390050fff365c34137aab93f9d46771046fdd33ba0281ada/pypdf-7.4.2-py3-none-any.whl
 yaml 4f50fc46ee0b3cf07ec2fd1ac9c2673112f612d7620d3e6e9cbb4ee936f09613 https://pythonindex.wasix.org/packages/pyyaml-6.0.2-cp313-cp313-wasix_wasm32.whl
 regex e34127cee917b9e253a6491a9bf97933c0dd8cc7a780ae2f330b3a4155fa6942 https://pythonindex.wasix.org/packages/regex-2025.7.31-cp313-cp313-wasix_wasm32.whl
 feedparser e35e3f760151b0c3b22cac9684155cae186a233e16c49bcbc6c49e91e3131137 https://files.pythonhosted.org/packages/7f/61/f04912e63702e73fb2a378f9c0a1ad9eb17a334a11a6b3fe1daa593903c2/feedparser-6.0.14-py3-none-any.whl
-feedparser_sgmllib 2cab2d43b95a954f920f18aebce7a4dbbb3f539780b127e2aa114f579821e01d https://files.pythonhosted.org/packages/85/a0/79a31f898092e145bd66e2b338fb0656979acb2bbbcae8220940fbfcd820/feedparser_sgmllib-2.1.0-py3-none-any.whl
+feedparser_sgmllib 291234ce8ef9c212f25736a006b38c2cda22efa06ac1b1965290c96cde32b19e https://files.pythonhosted.org/packages/47/97/c6acb712f0e194ca16f249a7a6b8760c39098e49a96104b135721694386c/feedparser_sgmllib-2.2.0-py3-none-any.whl
 
 # images and charts: pillow (the package directory is PIL), matplotlib with its dependencies
 PIL 01027bc1330d8e42ac00bb48f7529b4615b1fe7569ac224ac24454cbed15102d https://pythonindex.wasix.org/packages/pillow-11.3.0-cp313-cp313-wasix_wasm32.whl
@@ -168,9 +195,9 @@ matplotlib fa226ffdbd88bbda1ef5f894f944d4abaffbfe66b134259331e7fed8e960e86f http
 contourpy 25d7b4511bda7f6a70a3c0094d915a40be4794ca7cc05366bdd71351b45507db https://pythonindex.wasix.org/packages/contourpy-1.3.3-cp313-cp313-wasix_wasm32.whl
 kiwisolver 2c0a040c9d944a12eefb9a086c2037443f617085af0434516cfe254fb5220ec8 https://pythonindex.wasix.org/packages/kiwisolver-1.4.9-cp313-cp313-wasix_wasm32.whl
 cycler 85cef7cff222d8644161529808465972e51340599459b8ac3ccbac5a854e0d30 https://files.pythonhosted.org/packages/e7/05/c19819d5e3d95294a6f5947fb9b9629efb316b96de511b418c53d245aae6/cycler-0.12.1-py3-none-any.whl
-fontTools 3060b8c1fc2329fa20265b7c138614143ea7c1624e26c5c180c76aeb74deae6f https://files.pythonhosted.org/packages/e6/35/f894ceb867118c0261d0f69a9bd516b045a3754238f76c88a49513ac7a83/fonttools-4.65.0-py3-none-any.whl
-packaging d7193f7c8e4e93f444fde0262bf90af30e16fa0ad0ad44cb553c87339b23cd1c https://files.pythonhosted.org/packages/63/34/ba1c580383c9eada3711951fef0795c80b829a078d72188184bcab9dd527/packaging-26.3-py3-none-any.whl
-pyparsing 850ba148bd908d7e2411587e247a1e4f0327839c40e2e5e6d05a007ecc69911d https://files.pythonhosted.org/packages/10/bd/c038d7cc38edc1aa5bf91ab8068b63d4308c66c4c8bb3cbba7dfbc049f9c/pyparsing-3.3.2-py3-none-any.whl
+fontTools 20e9dfac71694d9eeae48bb53c877bdf43b914794d69a769940728a1929cc835 https://files.pythonhosted.org/packages/43/ef/3575cacafe63d7d78b639e815bb3637cd0a66c6365efc5aed636a92cdb12/fonttools-4.69.1-py3-none-any.whl
+packaging 81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2 https://files.pythonhosted.org/packages/ba/7b/5504f91c9c2733f693d7759e50ede5d27119d4da7e5836c46d3b5ff81d56/packaging-26.4-py3-none-any.whl
+pyparsing 908d480b884e4c8418067f47abf4c4a90ac920b2b4e9436d6ca18080337b2dac https://files.pythonhosted.org/packages/ec/8b/ce4d6756098c77d74e9a6d7c9c3f705d72c66f9e05f4af7a0305c6a2dbb3/pyparsing-3.3.4-py3-none-any.whl
 ";
 
 /// The rows of [`WHEEL_LOCK`]. A row that does not split into exactly three fields
@@ -657,7 +684,10 @@ async fn ensure_python_webc(
     verify_file_sha256(&webc, PYTHON_PACKAGE_SHA256, PYTHON_PACKAGE, loc).await
 }
 
-/// Ensures all wheels are unpacked into `site-packages/`.
+/// Ensures `site-packages/` holds every wheel of the lock, at the lock's version. A
+/// package at another version is replaced: the new wheel is downloaded and verified
+/// first, then the old one's files go ([`remove_installed`]), then it is unpacked. The
+/// sandbox the app runs is the packed image, which none of this touches.
 async fn ensure_wheels(
     client: &reqwest::Client,
     dir: &Path,
@@ -670,13 +700,15 @@ async fn ensure_wheels(
         .await
         .with_context(|| loc.t("sandbox.setup.wheels.mksite").to_string())?;
     for w in wheels() {
-        if site.join(w.dir).exists() && !opts.force {
+        if w.is_installed(&site) && !opts.force {
             progress(&loc.tf("sandbox.setup.wheels.present", &[("name", w.dir)]));
             continue;
         }
         progress(&loc.tf("sandbox.setup.wheels.downloading", &[("name", w.dir)]));
         let bytes = download_bytes(client, w.url, w.sha256, loc).await?;
         progress(&loc.tf("sandbox.setup.wheels.extracting", &[("name", w.dir)]));
+        remove_installed(&site, &w)
+            .with_context(|| loc.tf("sandbox.setup.wheels.remove", &[("name", w.dir)]))?;
         unpack_wheel(&bytes, &site, loc)
             .with_context(|| loc.tf("sandbox.setup.wheels.unpack", &[("name", w.dir)]))?;
     }
@@ -846,6 +878,89 @@ fn extract_targz(archive: &Path, dest: &Path, loc: &Locale) -> Result<()> {
     Ok(())
 }
 
+/// Removes whatever version of `wheel`'s package `site` holds, so that unpacking another
+/// one over it leaves no module the new version dropped and no second `.dist-info` to
+/// answer `importlib.metadata` with the old number.
+///
+/// The files come from the old version's own `RECORD`: a wheel may create more than its
+/// main directory (matplotlib has `pylab.py` and `mpl_toolkits`), and may share one with
+/// another package. The main directory then goes whole, which also covers an unpacking
+/// that was cut short and left no `RECORD`.
+fn remove_installed(site: &Path, wheel: &Wheel) -> std::io::Result<()> {
+    let name = distribution(wheel.release());
+    let mut infos = Vec::new();
+    for entry in std::fs::read_dir(site)? {
+        let entry = entry?.file_name();
+        if let Some(release) = entry.to_str().and_then(|n| n.strip_suffix(".dist-info"))
+            && distribution(release) == name
+        {
+            infos.push(site.join(&entry));
+        }
+    }
+    for info in infos {
+        remove_recorded(site, &info)?;
+        remove_path(&info)?;
+    }
+    remove_path(&site.join(wheel.dir))
+}
+
+/// Removes the files `info`'s `RECORD` lists, the bytecode the warmup compiled beside
+/// them, and the directories that leaves empty. No `RECORD` — nothing to go by, and
+/// nothing is removed.
+fn remove_recorded(site: &Path, info: &Path) -> std::io::Result<()> {
+    let record = match std::fs::read_to_string(info.join("RECORD")) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    let mut dirs = std::collections::BTreeSet::new();
+    for file in record.lines().filter_map(recorded_path) {
+        remove_path(&site.join(file))?;
+        dirs.extend(
+            file.ancestors()
+                .skip(1)
+                .filter(|d| !d.as_os_str().is_empty())
+                .map(Path::to_path_buf),
+        );
+        remove_path(&site.join(file.with_file_name("__pycache__")))?;
+    }
+    // Deepest first; one that still holds something — another package's file — stays.
+    for dir in dirs.iter().rev() {
+        let _ = std::fs::remove_dir(site.join(dir));
+    }
+    Ok(())
+}
+
+/// The path in one line of a `RECORD` (`path,hash,size`). `None` for anything but a plain
+/// relative path, so no line can name a file outside `site-packages`.
+fn recorded_path(line: &str) -> Option<&Path> {
+    let path = Path::new(line.rsplitn(3, ',').nth(2)?.trim_matches('"'));
+    let plain = path
+        .components()
+        .all(|c| matches!(c, std::path::Component::Normal(_)));
+    (plain && !path.as_os_str().is_empty()).then_some(path)
+}
+
+/// The distribution's name in a `<name>-<version>`, in the one spelling PyPI compares by:
+/// `Foo.Bar_baz` and `foo-bar-baz` are the same package.
+fn distribution(release: &str) -> String {
+    let name = release.rsplit_once('-').map_or(release, |(name, _)| name);
+    name.to_lowercase().replace(['_', '.'], "-")
+}
+
+/// Removes a file or a directory with its contents; one that is not there is not an error.
+fn remove_path(path: &Path) -> std::io::Result<()> {
+    let removed = if path.is_dir() {
+        std::fs::remove_dir_all(path)
+    } else {
+        std::fs::remove_file(path)
+    };
+    match removed {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
 /// Unpacks a wheel (zip) into the `site` directory (zip-slip protection via
 /// `enclosed_name`, as in `features::backup`).
 fn unpack_wheel(bytes: &[u8], site: &Path, loc: &Locale) -> Result<()> {
@@ -980,6 +1095,178 @@ mod tests {
             let hex = w.sha256.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'));
             assert!(w.sha256.len() == 64 && hex, "{}: {}", w.dir, w.sha256);
             assert!(dirs.insert(w.dir), "{} is claimed twice", w.dir);
+        }
+    }
+
+    /// The version in a row's URL is what decides whether an installed package is
+    /// replaced, so every row has to yield one.
+    #[test]
+    fn every_lock_row_names_its_release() {
+        for w in wheels() {
+            let (name, version) = w.release().rsplit_once('-').expect(w.url);
+            assert!(!name.is_empty(), "{}", w.url);
+            assert!(
+                version.starts_with(|c: char| c.is_ascii_digit()),
+                "{}",
+                w.url
+            );
+        }
+        let dateutil = wheels().find(|w| w.dir == "dateutil").unwrap();
+        assert_eq!(dateutil.release(), "python_dateutil-2.9.0.post0");
+    }
+
+    /// A lock row for a made-up package: the main directory is `mypkg`, the distribution
+    /// `My.Pkg` — the two names differ in the real lock as well.
+    fn my_pkg(url: &'static str) -> Wheel {
+        Wheel {
+            dir: "mypkg",
+            url,
+            sha256: "",
+        }
+    }
+
+    /// Unpacks a crafted wheel holding `files`, with a `RECORD` listing them, last.
+    fn install(site: &Path, release: &str, files: &[&str]) {
+        use std::io::Write as _;
+        let record = format!("{release}.dist-info/RECORD");
+        let mut listing: String = files.iter().map(|f| format!("{f},sha256=x,1\n")).collect();
+        listing.push_str(&format!("{record},,\n"));
+        let mut buf = Vec::new();
+        let mut w = zip::ZipWriter::new(Cursor::new(&mut buf));
+        let opts = zip::write::SimpleFileOptions::default();
+        for f in files {
+            w.start_file(*f, opts).unwrap();
+            w.write_all(release.as_bytes()).unwrap();
+        }
+        w.start_file(record, opts).unwrap();
+        w.write_all(listing.as_bytes()).unwrap();
+        w.finish().unwrap();
+        unpack_wheel(&buf, site, ru()).unwrap();
+    }
+
+    /// Every file under `site`, relative and `/`-separated, sorted.
+    fn listing(site: &Path) -> Vec<String> {
+        fn walk(site: &Path, dir: &Path, out: &mut Vec<String>) {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    out.push(rel(site, &path) + "/");
+                    walk(site, &path, out);
+                } else {
+                    out.push(rel(site, &path));
+                }
+            }
+        }
+        fn rel(site: &Path, path: &Path) -> String {
+            let rel = path.strip_prefix(site).unwrap();
+            rel.to_string_lossy().replace('\\', "/")
+        }
+        let mut out = Vec::new();
+        walk(site, site, &mut out);
+        out.sort();
+        out
+    }
+
+    /// The defect: an installed package counted as present whatever its version was.
+    #[test]
+    fn a_package_is_installed_only_at_the_locks_version_and_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let site = dir.path();
+        let old = my_pkg("https://x/My.Pkg-1.0-py3-none-any.whl");
+        let new = my_pkg("https://x/my_pkg-2.0-py3-none-any.whl");
+        assert!(!old.is_installed(site), "nothing is unpacked yet");
+        install(site, "My.Pkg-1.0", &["mypkg/__init__.py"]);
+        assert!(old.is_installed(site));
+        assert!(!new.is_installed(site), "1.0 passed for 2.0");
+        // An unpacking cut short: the files are there, the last one is not.
+        std::fs::remove_file(site.join("My.Pkg-1.0.dist-info/RECORD")).unwrap();
+        assert!(
+            !old.is_installed(site),
+            "half a package passed for a whole one"
+        );
+    }
+
+    /// Replacing a version leaves exactly the new one: the module it dropped, the file and
+    /// the package beside the main directory, the compiled bytecode and the old
+    /// `.dist-info` are gone — and another package is untouched, a directory both write to
+    /// and a name that only starts the same included.
+    #[test]
+    fn replacing_a_package_leaves_only_the_new_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let site = dir.path();
+        install(
+            site,
+            "My.Pkg-1.0",
+            &[
+                "mypkg/__init__.py",
+                "mypkg/dropped.py",
+                "mypkg_extra.py",
+                "shared/mine/a.py",
+            ],
+        );
+        for cached in [
+            "mypkg/__pycache__/dropped.pyc",
+            "shared/mine/__pycache__/a.pyc",
+        ] {
+            let path = site.join(cached);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "bytecode").unwrap();
+        }
+        install(
+            site,
+            "my_pkg_tools-1.0",
+            &["mypkg_tools/__init__.py", "shared/theirs.py"],
+        );
+
+        let new = my_pkg("https://x/my_pkg-2.0-py3-none-any.whl");
+        remove_installed(site, &new).unwrap();
+        install(site, "my_pkg-2.0", &["mypkg/__init__.py"]);
+
+        assert!(new.is_installed(site));
+        assert_eq!(
+            listing(site),
+            [
+                "my_pkg-2.0.dist-info/",
+                "my_pkg-2.0.dist-info/RECORD",
+                "my_pkg_tools-1.0.dist-info/",
+                "my_pkg_tools-1.0.dist-info/RECORD",
+                "mypkg/",
+                "mypkg/__init__.py",
+                "mypkg_tools/",
+                "mypkg_tools/__init__.py",
+                "shared/",
+                "shared/theirs.py",
+            ]
+        );
+    }
+
+    /// What an interrupted unpacking left has no `RECORD` to go by; the package's own
+    /// directory still goes, a module of the version that never finished with it.
+    #[test]
+    fn replacing_a_half_unpacked_package_clears_its_directory() {
+        let dir = tempfile::tempdir().unwrap();
+        let site = dir.path();
+        std::fs::create_dir_all(site.join("mypkg")).unwrap();
+        std::fs::write(site.join("mypkg/stale.py"), "x").unwrap();
+        remove_installed(site, &my_pkg("https://x/my_pkg-2.0-py3-none-any.whl")).unwrap();
+        assert!(listing(site).is_empty(), "{:?}", listing(site));
+    }
+
+    #[test]
+    fn a_record_line_never_names_a_path_outside_site_packages() {
+        let path = |line| recorded_path(line).map(|p| p.to_str().unwrap());
+        assert_eq!(path("a/b.py,sha256=x,1"), Some("a/b.py"));
+        assert_eq!(path("a.dist-info/RECORD,,"), Some("a.dist-info/RECORD"));
+        assert_eq!(path("\"a,b.py\",sha256=x,1"), Some("a,b.py"));
+        for line in [
+            "../x.py,,",
+            "/etc/passwd,,",
+            "a/../../x,,",
+            ",,",
+            "",
+            "nothing",
+        ] {
+            assert_eq!(path(line), None, "{line:?}");
         }
     }
 

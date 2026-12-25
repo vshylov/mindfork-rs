@@ -1760,8 +1760,9 @@ and the packages into `data/sandbox/`). Measured on disk after setup: the unpack
 bytecode, the sandbox image that packs Python and the packages together (~260 MB;
 code in the sandbox runs from it and cannot change it), and the compilation cache
 ~420 MB — about 1.7 GB. Running it again on an
-installed sandbox fetches only what is missing, which is how packages a newer
-release adds arrive:
+installed sandbox fetches only what is missing and the packages a newer release has
+moved to another version, removing the old ones — so run it after an update whose
+changelog names the sandbox:
 
 ```bash
 mindfork sandbox setup                    # --force — re-download
