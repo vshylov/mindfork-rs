@@ -99,6 +99,10 @@ cache is warmed on setup (`warmup`), so the first real call is warm.
 its directory existed, so a version the lock moved never reached a sandbox that was
 already set up. The wheel's `<name>-<version>.dist-info/RECORD` is what is asked now,
 and a package at another version is replaced: its own `RECORD` says what to remove.
+**Amended (2026-12-25):** the CPython package gained a dependency (`wasmer/bash`, any
+version), and the image is packed **without** it. With it the image would resolve a
+package in the registry at every start — offline it does not start — and what it resolved
+to would be outside every pin here.
 
 ### 5. Security posture
 

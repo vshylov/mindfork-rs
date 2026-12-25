@@ -2947,6 +2947,16 @@ bytes to the artifact you know works. The runtime beside this one (`WASMER_VERSI
 been pinned exactly for a year; only the package it ran was left loose.
 — *the Python sandbox package pin*.
 
+**A package's version is its publisher's number, not the version of what is in it.** The
+sandbox pinned `python/python@=3.13.5`, by digest, and every document called it CPython
+3.13.5. It was 3.13.0rc2, a release candidate of September 2024. The probe that chose
+the sandbox had even written "3.13.0rc2" in its table; the number in the pin was read
+ever after. Its successor `3.13.20` holds 3.13.15. **When
+you pin or bump an artifact, run it and ask the thing itself** — `sys.version`,
+`ssl.OPENSSL_VERSION`, `--version` — and let a live check hold the answer. Read its
+manifest as well: the same bump brought a dependency nobody had asked for.
+— *Python sandbox — CPython 3.13.15*.
+
 **An existing install passes across a bad publish — provision fresh, or you are testing
 nothing.** The same sandbox smoke was green on the developer's machine and red in CI, and
 the difference was not the OS: the local sandbox had been installed months earlier and
