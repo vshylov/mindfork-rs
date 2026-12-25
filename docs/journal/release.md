@@ -8561,3 +8561,54 @@ demo's placement, its manifest and its downloads, and the AUR renderer clean.
 `site_legal_pages --check`, `site_llms_txt --check`, `indexnow --check`,
 `actions_pin_check`, and the self-tests of the release guard, the site gate, the web
 demo's placement, its manifest and its downloads, and the AUR renderer clean.
+
+**The draft, checked before anyone else could see it** (§6 step 5).
+- The owner merged 1070 (19:37:37Z) and set `v0.32.3` on the merge commit `c6a62895`,
+  which was `origin/main`.
+- **The run.** `release.yml` (run 51837697987) ran 16 min 34 s (19:38:21 → 19:54:55Z),
+  all green: Windows 14 min 59 s, macOS 14 min 25 s, the demo for the browser
+  12 min 15 s, Linux 9 min 21 s, the animation 5 min 35 s. The
+  demo's log names no source passed over, so each pinned piece came from its own site
+  this time, musl.libc.org included.
+- **The draft** was not a prerelease and held sixteen assets, 0.32.2's full set. All
+  fifteen files in `sha256sums.txt` match. The notes are the `[0.32.3]` section with the
+  workflow's footer below.
+- **`install.sh` and the six animation files are 0.32.2's byte for byte** (`cmp`), and
+  the three archives hold 0.32.2's file names, entry for entry.
+- **Attestations** verify for the three archives, the installer, the `.deb`,
+  `install.sh` and `mindfork-webdemo.tar`, and fail on a scratch file (exit 1).
+- **The Linux binary on a copy of the rubric's data.** `mindfork --version` says 0.32.3.
+  - Over a sandbox made wholly by the published 0.32.2, its `sandbox setup` fetched
+    CPython and the thirteen packages in 23 s and left no package in two versions. The
+    TUI's next turn ran `python_exec` on 3.13.15 `final` with the newer packages.
+  - Over 0.32.2's CPython beside the newer packages it fetched CPython alone, 17 s, and
+    the turn printed the same.
+  - The published 0.32.2 and this binary print one fingerprint, `968dd9a5a2c5230b`
+    (1 chat, 18 messages).
+- **The demo for the browser.** The asset's manifest names application 0.32.3 and commit
+  `c6a62895`. Served on port 8790, `webdemo_check.py` returned **GO**: shown 1.2 s after
+  Start, the WebGL renderer, *"About · mindfork v0.32.3"* after `F1`, 18 requests, none
+  to another origin, no console error.
+- Not checked: the Windows and macOS binaries run (no such host here); this release's
+  packages installed. `packaging.yml` installed packages on 1070, built from that pull
+  request's commit.
+- **Published, and what followed** (the owner, 20:06:04Z).
+  - `crates-io.yml` (run 51840941769) published the crate. `mindfork 0.32.3` was on the
+    registry at 20:09:51Z (5 734 090 bytes), 3 min 47 s after the publication, and is
+    its newest version.
+  - `aur.yml` (run 51840941833) built, installed and ran `mindfork-rs-bin` 0.32.3 on
+    Arch (`installed: mindfork 0.32.3`), and stopped before the push:
+    `AUR_SSH_PRIVATE_KEY` is not set.
+  - The deploy (run 51841390709, `workflow_run`) started as crates.io completed. Its
+    gate found 0.32.3 published, and "Deploy to mindfork.io" succeeded at 20:10:42Z,
+    **4 min 38 s after the publication**.
+  - From outside:
+    - the post answers 200 at `/blog/mindfork-0-32-3/` and heads the blog;
+    - the home and install pages say `"softwareVersion": "0.32.3"`, and `/llms.txt`
+      and the sitemap list the post;
+    - `releases/latest` resolves to `v0.32.3`;
+    - `mindfork.io/demo/mindfork-demo-dark-en.gif` is the release's, byte for byte;
+    - mindfork.io/try/ loads `webdemo/v0.32.3/`, whose manifest says format 2,
+      application 0.32.3 and commit `c6a62895`. `webdemo_check.py` on the live page
+      returned **GO**: shown 2.5 s after Start, *"About · mindfork v0.32.3"*, 22
+      requests, none to another origin, no console error.
