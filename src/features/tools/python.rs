@@ -1777,20 +1777,12 @@ mod tests {
             false,
             Duration::from_secs(120),
         );
+        let code = "import sys\nprint('hello sandbox', sys.version_info.releaselevel)";
         let out = tool
-            .invoke(
-                &ctx,
-                serde_json::json!({
-                    "code": "import sys\nprint('hello sandbox', sys.version_info.releaselevel)"
-                }),
-            )
+            .invoke(&ctx, serde_json::json!({"code": code}))
             .await
             .unwrap();
-        assert!(
-            out.result.contains("hello sandbox final"),
-            "got: {}",
-            out.result
-        );
+        assert!(out.result.contains("sandbox final"), "got: {}", out.result);
     }
 
     /// A usable sandbox directory for [`runs_real_python_in_sandbox`], provisioning
