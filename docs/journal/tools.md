@@ -7315,7 +7315,8 @@ SharpYUV functions of WebP). Then they were run.
   dropped from the page cache). Alone it passed every time.
 
 **Left as it is.** The compilation cache keeps the old build's modules, ~75 MB, until the
-sandbox directory is removed. Not run on Windows or macOS.
+sandbox directory is removed. Not run on macOS; on Windows the owner checked it after the
+merge, the same day, and everything worked.
 
 **Tests.** `the_image_manifest_drops_the_packages_dependencies`; the manifest fixture is the
 new package's. Unit tests 5446 green, 331 `#[ignore]` on Linux.
