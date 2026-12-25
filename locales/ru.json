@@ -3077,6 +3077,7 @@
   "sandbox.setup.wheels.present": "{name} уже установлен.",
   "sandbox.setup.wheels.downloading": "Скачивание {name}…",
   "sandbox.setup.wheels.extracting": "Распаковка {name}…",
+  "sandbox.setup.wheels.remove": "удаление прежней версии {name}",
   "sandbox.setup.wheels.unpack": "распаковка колеса {name}",
   "sandbox.setup.http_client": "создание HTTP-клиента",
   "sandbox.setup.request": "запрос {url}",

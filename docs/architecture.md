@@ -901,7 +901,8 @@ src/
 │  │                        table a ThemeReport is printed as, in the command's
 │  │                        language (spec §11.6)
 │  ├─ sandbox_setup.rs      Python sandbox provisioning (mindfork sandbox setup): wasmer +
-│  │                        python.webc + wheels from a lock list (sha256); cache warmup;
+│  │                        python.webc + wheels from a lock list (sha256), an installed
+│  │                        package at another version replaced by its RECORD; cache warmup;
 │  │                        packs CPython + site-packages into packed-sandbox.webc
 │  ├─ provision.rs          `mindfork setup` — the settings half: the typed flags and
 │  │                        `--set KEY=VALUE` applied to AppConfig and VALIDATED before any

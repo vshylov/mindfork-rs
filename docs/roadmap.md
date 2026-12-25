@@ -294,6 +294,16 @@ effort tiers and Fabula — have all closed
   files a call saves to `/w/out` stay with the chat and go back in via `files`
   — [sandbox-file-exchange.md](history/sandbox-file-exchange.md); a directory
   shared across calls is out of scope there, §1.1 D4.)
+- **A newer Wasmer for the Python sandbox** — **blocked** on a release that carries a
+  newer V8. We run its V8 backend, and 7.6.0 embeds the build 7.2.0 has (11.9.7); what
+  the releases between fixed is in compilers we do not use, for a download a quarter
+  larger. Upstream merged a new V8 on 2026-11-11 and reverted it the next day (2026-12-25,
+  [tools.md](journal/tools.md)). Moving the pin also means teaching `sandbox setup` to
+  replace an installed `wasmer`: today it asks only whether one is there.
+- **Fixed native packages for the sandbox** — **blocked** on the WASIX index. pillow
+  11.3 (56 known advisories) and lxml 6.0 (one) are the newest builds it has
+  (2026-12-25); so are numpy, pandas and matplotlib, each behind PyPI. An index that
+  gains a build is a row in `WHEEL_LOCK`.
 - **The sandbox's network: plain `http://` to an off-machine host fails under
   `--net`** while HTTPS works — **deferred**
   ([safe-defaults.md §7](research/safe-defaults.md)).

@@ -14,6 +14,29 @@ split by subsystem.
 
 ## [Unreleased]
 
+### Changed
+
+- **Newer packages in the Python sandbox.** Thirteen of its packages move to their
+  current versions, among them pypdf 7, urllib3, soupsieve, certifi's certificates and
+  the time zone data. Run `mindfork sandbox setup` to get them; until then the sandbox
+  you have goes on working. One difference shows: a CSS selector in BeautifulSoup no
+  longer finds what is inside an HTML `<template>`, as in a browser.
+
+### Fixed
+
+- **`mindfork sandbox setup` updates the packages of a sandbox you already have.** It
+  skipped every package whose folder was there, whatever its version, so a version a
+  release moved never reached an installed sandbox, and `--force` unpacked the new one
+  over the old one's files. It now compares versions, downloads only what changed and
+  removes the old version first.
+
+### Security
+
+- **Known vulnerabilities closed in the sandbox's packages**: 22 in pypdf, 4 in
+  soupsieve, 3 in urllib3, and a root certificate certifi has since dropped. Most let
+  a crafted file or page take up time or memory. Run `mindfork sandbox setup` to get
+  the fixes.
+
 ## [0.32.2] — 2026-12-21
 
 **A greeting chat on Gemma 3, and `Ctrl+U` on the newer clouds.** A profile with a

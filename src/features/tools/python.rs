@@ -2075,11 +2075,11 @@ print('pillow', png.getvalue()[:4] == b'\x89PNG')
     /// Outputs from a real sandbox (docs/history/sandbox-file-exchange.md §8, stage 2): a
     /// matplotlib chart and a CSV saved to `/w/out` are kept and the chart is shown,
     /// although the script then exits with 3; a folder in `/w/out` is named, not walked;
-    /// and the violations are attempted — a link to the job script and a file written
-    /// beside `/w/out` must not come back. Under wasmer 7.2.0 a guest link never reaches
-    /// the host directory at all (measured: `os.symlink` succeeds and the guest reads
-    /// through it, while the host `out/` stays empty); where one does, it must be named as
-    /// not kept, never read.
+    /// and the violations are attempted — a link to the job script must not come back, and
+    /// a file written beside `/w/out` is named as not kept. Under wasmer 7.2.0 a guest link
+    /// never reaches the host directory at all (measured: `os.symlink` succeeds and the
+    /// guest reads through it, while the host `out/` stays empty); where one does, it must
+    /// be named as not kept, never read.
     #[tokio::test]
     #[ignore = "requires a provisioned sandbox (MINDFORK_SANDBOX_DIR)"]
     async fn outputs_are_kept_from_a_real_sandbox() {
@@ -2111,7 +2111,7 @@ print('pillow', png.getvalue()[:4] == b'\x89PNG')
         assert_eq!(out.images.len(), 1, "{r}");
         assert!(r.contains("exit code: 3"), "{r}");
         assert!(r.contains("- nested/ — not kept"), "{r}");
-        assert!(!r.contains("beside.txt"), "{r}");
+        assert!(r.contains("- beside.txt — not kept"), "{r}");
         // Whether or not the guest's link reached the host, nothing it names is kept.
         let reached = r.contains("- link.py");
         eprintln!("the guest's link reached the host directory: {reached}");
