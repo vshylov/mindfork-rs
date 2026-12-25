@@ -14,6 +14,14 @@ split by subsystem.
 
 ## [Unreleased]
 
+## [0.32.3] — 2026-12-25
+
+**A released Python in the sandbox, and newer packages.** The sandbox ran a release
+candidate of Python 3.13.0. It now runs Python 3.13.15, with thirteen packages updated
+and their known vulnerabilities closed. Updating the app does not touch the sandbox you
+have: run `mindfork sandbox setup` once to get all of it. Nothing else changes, and
+going back to 0.32.2 needs no backup restored.
+
 ### Changed
 
 - **The Python sandbox runs CPython 3.13.15**, with OpenSSL 3.6.3 and SQLite 3.53. Until
@@ -34,6 +42,16 @@ split by subsystem.
   release moved never reached an installed sandbox, and `--force` unpacked the new one
   over the old one's files. It now compares versions, downloads only what changed and
   removes the old version first.
+
+### Data
+
+- **No data upgrade.** Nothing new is stored: the settings stay at schema 7 and the
+  chats at 9, and the search index is not rebuilt. Only the sandbox's own folder,
+  `sandbox/` in the data folder, changes, and only when you run `mindfork sandbox setup`.
+- **Going back to 0.32.2 needs no backup restored.** This was checked with the
+  published 0.32.2 on one data folder. 0.32.2 runs Python in the sandbox this version
+  sets up, and this version in 0.32.2's. If you run `mindfork sandbox setup` with
+  0.32.2, it puts the old Python back beside the newer packages, and that works too.
 
 ### Security
 
@@ -4856,7 +4874,8 @@ history is in the [docs/journal/](docs/journal/) log).
   (notes/RAG/self-model, sqlite-vec, per-profile isolation). Schema format is
   v1; schema versioning and migrations are formalized in later releases.
 
-[Unreleased]: https://github.com/vshylov/mindfork-rs/compare/v0.32.2...HEAD
+[Unreleased]: https://github.com/vshylov/mindfork-rs/compare/v0.32.3...HEAD
+[0.32.3]: https://github.com/vshylov/mindfork-rs/compare/v0.32.2...v0.32.3
 [0.32.2]: https://github.com/vshylov/mindfork-rs/compare/v0.32.1...v0.32.2
 [0.32.1]: https://github.com/vshylov/mindfork-rs/compare/v0.32.0...v0.32.1
 [0.32.0]: https://github.com/vshylov/mindfork-rs/compare/v0.31.0...v0.32.0

@@ -10,7 +10,7 @@ They record what was done, why, what was measured and what was rejected — the 
 behind the code, not its current shape. For the current shape read the reference documents
 named above; for the traps that recur across areas read [lessons.md](../lessons.md).
 
-## Entries (107)
+## Entries (108)
 
 - Post-M9: release engineering — stage 1 (CI pipeline + toolchain pin + license) (done)
 - Post-M9: release engineering — stage 2 (version 0.9.0 + CHANGELOG + showing the version) (done)
@@ -119,6 +119,7 @@ named above; for the traps that recur across areas read [lessons.md](../lessons.
 - Release 0.32.1 (prepared)
 - Post-M9: every pinned download of the web demo gets a mirror (done)
 - Release 0.32.2 (prepared)
+- Release 0.32.3 (prepared)
 
 ### Post-M9: release engineering — stage 1 (CI pipeline + toolchain pin + license) (done)
 - **The first stage of the "release engineering" track** (design plan
@@ -8485,3 +8486,78 @@ demo's placement, its manifest and its downloads, and the AUR renderer clean.
       shipped without an asset. `webdemo_check.py` on the live page returned **GO**:
       shown 2.4 s after Start, *"About · mindfork v0.32.2"*, 22 requests, none to
       another origin, no console error.
+
+### Release 0.32.3 (prepared)
+
+- **A release PR** per [AGENTS.md §6](../../AGENTS.md), on branch `chore/release-0.32.3`.
+  The owner asked for 0.32.3 on 2026-12-25, after merging 1067 and 1068 and checking the
+  updated sandbox on Windows. It contains:
+  - `Cargo.toml` `0.32.2 → 0.32.3`, one line of `Cargo.lock`, and the site's
+    `app_version`;
+  - `CHANGELOG.md`: `[Unreleased]` → `[0.32.3] — 2026-12-25`, under the lead paragraph
+    "A released Python in the sandbox, and newer packages", with a **Data** section from
+    the measurement below, a fresh `[Unreleased]` and the comparison links;
+  - CLAUDE.md's status heading, and the Windows check in the sandbox's entry
+    ([tools.md](tools.md));
+  - the release's post, and `/llms.txt` regenerated from it.
+
+  **What it ships.** Since `v0.32.2`:
+  - 1067: thirteen of the sandbox's packages updated, and `sandbox setup` replaces a
+    package at another version ([tools.md](tools.md));
+  - 1068: CPython 3.13.15 in the sandbox in place of 3.13.0rc2 (the entry after it);
+  - 1065, 1066: the web demo's fetch self-test split for Sonar, and a completion test
+    freed of its temporary folder's name. 1064 is documentation. No crate dependency
+    changes.
+- **A PATCH**, the number the owner named. No setting, tool or command is added; one
+  locale key is (`sandbox.setup.wheels.remove`). No schema constant moved: settings 7,
+  chats 9.
+- **The lead says to run `mindfork sandbox setup`**, and so does the post, above
+  everything else it says: the app's update does not touch an installed sandbox, and
+  nothing in the app tells the person that theirs is behind.
+- **The `Data` rubric, by measurement.**
+  - `git diff v0.32.2` over the storage paths (`src/shared/storage`,
+    `src/shared/config.rs`, `src/entities`, `src/shared/paths.rs`, `data_migration.rs`,
+    the backup) is empty, and so is `src/shared/sandbox.rs`, which runs the image. What
+    differs on disk is `sandbox/`, so that is what the two versions shared.
+  - **Measured with the published 0.32.2.** That is the Linux archive kept from its
+    draft check (session `8fe152ef-…`), whose sha256 `5a054d4e…` matches the release's
+    `sha256sums.txt`. It ran beside a debug build of this branch (`mindfork 0.32.3`),
+    each pointed at one root by a `defaults.json` of mode `path`. In every turn the TUI,
+    driven in a pty, asked `gemini-helium` to call `python_exec` with a line that prints
+    the interpreter's release level and the versions of its libraries and five packages.
+    The table is read from the stored tool results.
+
+    | Step | Python in the image | pypdf · urllib3 · soupsieve · certifi |
+    |---|---|---|
+    | 0.32.2 `sandbox setup --enable-python`, its turn | 3.13.0rc2 | 6.18.1 · 2.7.0 · 2.9.1 · 2026.6.17 |
+    | 0.32.3's turn, no setup | the same | the same |
+    | 0.32.3 `sandbox setup` (23 s, CPython and 13 packages fetched), its turn | 3.13.15 final | 7.4.2 · 2.8.1 · 4.1.6 · 2026.11.20 |
+    | 0.32.2's turn | the same | the same |
+    | 0.32.2 `sandbox setup` (34 s, CPython alone), its turn | 3.13.0rc2 | the newer ones stay |
+    | 0.32.3 `sandbox setup` (36 s, CPython alone), its turn | 3.13.15 final | the same |
+
+  - Six turns of six answered, every exit 0. No package was there in two versions after
+    any setup. A turn changed the chat, its `.bak` and `cache.db`; 0.32.2's first one
+    after the hand edit of `settings.json` also rewrote that and `data.db`. No step made
+    a `pre-migrate` backup.
+  - Both binaries' `stats` print 1 chat, 14 messages and fingerprint
+    `7bc25c3a24d6b4ea`.
+  - **Not covered**: 0.32.2's `sandbox setup --force` over the newer packages. By its
+    code it unpacks the old wheels over them, the defect 1067 fixed. `--force` of this
+    version repairs that, or removing `sandbox/`.
+- **No rehearsal.** `git diff v0.32.2 -- packaging tools .github` holds one file,
+  `tools/web_demo/fetch.py`, whose self-test 1065 split into functions. 1065's
+  `web-demo.yml` run built the demo through the release's own steps, green.
+  - `release_guard.py --tag v0.32.3` accepts the tag, with the `[0.32.3]` section as its
+    notes.
+  - Zola is not installed on the droplet, so the site's build is left to `site.yml` on
+    the pull request.
+- **Tests:** 5446 unit tests green, 331 ignored on this Linux build. CLAUDE.md's count
+  is unchanged, and the release adds no code.
+
+**Gates**: unit tests green; clippy `-D warnings`, fmt, rustdoc `-D warnings`,
+`cyrillic_scan` (and its self-test), `link_check`, `doc_index_check`, `layer_check`,
+`list_scroll_check`, `claude_md_chart --check`, `wizard_rtf --check`,
+`site_legal_pages --check`, `site_llms_txt --check`, `indexnow --check`,
+`actions_pin_check`, and the self-tests of the release guard, the site gate, the web
+demo's placement, its manifest and its downloads, and the AUR renderer clean.
