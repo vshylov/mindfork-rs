@@ -10,7 +10,7 @@ why, what was measured and what was rejected — the reasoning behind the code, 
 its current shape. For the current shape read the reference documents named above;
 for the traps that recur across areas read [lessons.md](../lessons.md).
 
-## Entries (113)
+## Entries (114)
 
 - Post-M9: new tools — files, fetch_url, calculator, date/time (done)
 - Post-M9: conversation control tools (followup / rewrite) (done)
@@ -125,6 +125,7 @@ for the traps that recur across areas read [lessons.md](../lessons.md).
 - Post-M9: MCP — a window shows a held tool's old and new text before it is confirmed (done)
 - Post-M9: `mindfork import` refuses a message without text (done)
 - Post-M9: Python sandbox — thirteen packages updated, and `setup` replaces an old version (done)
+- Post-M9: Python sandbox — CPython 3.13.15 in place of a release candidate (done)
 
 ### Post-M9: new tools — files, fetch_url, calculator, date/time (done)
 - **Four new tools** (`features/tools/`), all following the existing `Tool`/
@@ -7261,3 +7262,60 @@ fails the same on the old packages. The assertion now states the behaviour.
 which version it is: harmless while the pin stands, and part of moving it (the roadmap).
 `networkx.pagerank` needs scipy, which the WASIX index still does not have.
 Unit tests 5445 green, 331 `#[ignore]` on Linux.
+
+### Post-M9: Python sandbox — CPython 3.13.15 in place of a release candidate (done)
+
+**What.** The second part of the same review (the entry above). `PYTHON_PACKAGE` moves from
+`python/python@=3.13.5` to `@=3.13.20`. Branch `feat/sandbox-cpython-3.13.15`, stacked on
+`fix/sandbox-package-updates`.
+
+**Why it was worth doing.** The package's number is not the interpreter's:
+
+| Package | CPython | OpenSSL | SQLite | Size |
+|---|---|---|---|---|
+| `3.13.5` | **3.13.0rc2** (September 2024) | 3.5.1 | 3.50.4 | 44.7 MB |
+| `3.13.20` | 3.13.15 | 3.6.3 | 3.53.3 | 61.7 MB |
+
+Each asked of the running interpreter. The Phase 0 probe had recorded "3.13.0rc2" for the
+package of the day; since the pin, the number in the pin was what everyone read.
+
+**Why it could be done now.** The August 2026 builds (3.13.15–17) declare the
+`wide-arithmetic` WebAssembly feature, and the V8 in wasmer 7.2.0 would not compile them.
+3.13.18 and later do not declare it, and 3.13.20 starts on 7.2.0 as well as on 7.6.0 — so
+the runtime did not have to move with it. That the feature was the cause is read from the
+manifests, not isolated.
+
+**What the new build brought.** A dependency: `wasmer/bash = "*"`. An image packed with it
+was tried against a dead proxy on an empty cache and did not start — *Unable to find
+"wasmer/bash@*" in the registry* — which would have taken the sandbox offline with the
+network, and resolved an unpinned package online. `with_site_packages` leaves the
+`[dependencies]` table out; without it the same image starts offline. What goes is a shell
+for `subprocess`, which the sandbox never had.
+
+**The native wheels carry over.** They were built for the older interpreter, so their
+imports were compared with what each CPython build exports before anything was run: the same
+few symbols are unresolved against both (the exception tags the linker supplies, and three
+SharpYUV functions of WebP). Then they were run.
+
+**Live — GO** (Linux, wasmer 7.2.0).
+- `sandbox setup` over a sandbox on the old build replaces `python.webc` by itself, since
+  its digest no longer matches: 38 s, no wheel fetched. From nothing: 51 s.
+- All 19 `python::tests` smokes on the freshly provisioned one, and
+  `live_the_registry_still_serves_the_pinned_python_build`. `runs_real_python_in_sandbox`
+  now asks for `sys.version_info.releaselevel` and refuses anything but `final`.
+- The previous entry's script prints the same, but for `html.parser` taking what is inside
+  an `<iframe>` as text. The installed image printed it again with no network and an empty
+  cache.
+- A warm start 0.9 s against 1.0 s; `import numpy` 0.23 s against 0.38 s; pandas with
+  pyplot 2.1 s against 2.6 s.
+- **A failure that was the measurement's.** `a_timed_out_call_keeps_none_of_its_outputs`
+  failed once, with the smokes split over two sandboxes at the same time. Its limit is 8 s
+  and its script had not started: on this machine's disk a cold start takes 6.3–6.8 s on
+  either build, and 12 s when two sandboxes are read together (measured with the files
+  dropped from the page cache). Alone it passed every time.
+
+**Left as it is.** The compilation cache keeps the old build's modules, ~75 MB, until the
+sandbox directory is removed. Not run on Windows or macOS.
+
+**Tests.** `the_image_manifest_drops_the_packages_dependencies`; the manifest fixture is the
+new package's. Unit tests 5446 green, 331 `#[ignore]` on Linux.

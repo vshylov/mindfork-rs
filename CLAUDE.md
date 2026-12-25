@@ -193,7 +193,7 @@ rented instead of hosted — `python tools/e2e_hf.py run`, see
 
 ## Status (2026-12-25, version 0.32.2)
 
-The **M0–M9** plan is done, plus extensive post-M9 work — **5445 unit tests
+The **M0–M9** plan is done, plus extensive post-M9 work — **5446 unit tests
 green, 338 `#[ignore]`** (live smokes + real-clipboard round trips + the
 screenshot-dump and demo-reel regenerators).
 

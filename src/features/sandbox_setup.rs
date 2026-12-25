@@ -26,35 +26,33 @@ use crate::shared::sandbox::{SandboxRunner, WasmerSandbox, locate_wasmer};
 pub const WASMER_VERSION: &str = "7.2.0";
 /// The CPython package in the Wasmer registry (downloaded into `python.webc`).
 ///
+/// **The package's number is not the interpreter's.** `3.13.20` holds CPython 3.13.15;
+/// `3.13.5`, pinned here until December 2026, held **3.13.0rc2** — a release candidate of
+/// September 2024 — with OpenSSL 3.5.1. Ask the interpreter: `sys.version`
+/// (`runs_real_python_in_sandbox` refuses a pre-release).
+///
 /// **The `=` is load-bearing.** A wasmer package selector is a semver *range*,
-/// not a pin: `python/python@3.13.5` resolves to the newest `3.13.x`, which is
-/// how an unversioned `python/python` and a naively "pinned" one end up at the
-/// same place. Measured against the live registry, 2026-08-30:
+/// not a pin. Measured against the live registry, 2026-12-25:
 ///
 /// | Selector | Resolves to |
 /// |---|---|
-/// | `python/python` | 3.13.17 |
-/// | `python/python@3.13.5` | **3.13.17** |
+/// | `python/python` | 3.13.20 |
+/// | `python/python@3.13.5` | **3.13.20** |
 /// | `python/python@=3.13.5` | 3.13.5 |
 ///
 /// What made that matter: the registry published 3.13.15/16/17 on 18–21 August
-/// 2026, and their payload is 155,874,883 bytes against 3.13.5's 44,680,028 —
-/// a build [`WASMER_VERSION`] cannot compile. Every fresh `sandbox setup` since
-/// then produced a sandbox that could not run Python at all, failing with
+/// 2026, built with a WebAssembly feature (wide arithmetic) that the V8 in
+/// [`WASMER_VERSION`] does not compile, and every fresh `sandbox setup` followed the
+/// range to them and produced a sandbox that could not run Python at all:
 /// `Validate("Failed to create V8 module: null module reference returned from
-/// V8")` (and, earlier and more quietly, a partial warm-up). The runtime beside
-/// this line was already pinned exactly; the package it runs was not.
+/// V8")`. Builds since 3.13.18 leave the feature out.
 ///
-/// 3.13.5 is the last version before that batch and is what every working
-/// sandbox in this project holds — verified byte for byte, sha256
-/// `c03ebe0946e66edf598fd7a1f192101f60e4e9c0095aecd04e049989692bdcab`.
-/// Bumping it means downloading the candidate and running
-/// `runs_real_python_in_sandbox` against a **freshly provisioned** directory:
-/// an existing sandbox keeps working across a bad publish, so only a fresh one
-/// can tell you.
-const PYTHON_PACKAGE: &str = "python/python@=3.13.5";
-/// sha256 of the `python.webc` that [`PYTHON_PACKAGE`] resolves to — the digest
-/// the comment above has been quoting since the August 2026 incident.
+/// Bumping it means downloading the candidate and running the sandbox smokes against a
+/// **freshly provisioned** directory: an existing sandbox keeps working across a bad
+/// publish, so only a fresh one can tell you. Look at the unpacked manifest as well —
+/// 3.13.20 brought a dependency ([`with_site_packages`]).
+const PYTHON_PACKAGE: &str = "python/python@=3.13.20";
+/// sha256 of the `python.webc` that [`PYTHON_PACKAGE`] resolves to.
 ///
 /// It is checked on the **finished file**, not on a download, because this one
 /// asset is fetched by the `wasmer` binary rather than by our client: there is
@@ -63,7 +61,7 @@ const PYTHON_PACKAGE: &str = "python/python@=3.13.5";
 /// in the promise SECURITY.md makes about this command
 /// ([docs/research/code-signing.md](../../docs/research/code-signing.md) §3.2).
 const PYTHON_PACKAGE_SHA256: &str =
-    "c03ebe0946e66edf598fd7a1f192101f60e4e9c0095aecd04e049989692bdcab";
+    "a9fa8202f1bf6a4eca8d31ee5f2b1970c8f45af5c5520cc954d28a133333d8e7";
 /// User-Agent for downloads (GitHub/PyPI sometimes reject an empty UA).
 const USER_AGENT: &str = "mindfork-sandbox-setup";
 
@@ -286,9 +284,9 @@ const WARMUP_TIMEOUT: Duration = Duration::from_secs(600);
 /// hangs, it does not time a slow disk.
 const PACK_STEP_TIMEOUT: Duration = Duration::from_secs(600);
 
-/// How long `wasmer package download` may run. The package is 44.7 MB, so this bounds a
+/// How long `wasmer package download` may run. The package is 61.7 MB, so this bounds a
 /// registry that accepted the connection and then stalled, while leaving a link of about
-/// 200 kbit/s room to finish: past it the download is stopped, and the command says so
+/// 300 kbit/s room to finish: past it the download is stopped, and the command says so
 /// instead of waiting for ever.
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(1800);
 
@@ -419,16 +417,28 @@ async fn install_image(dir: &Path, loc: &Locale, progress: &mut impl FnMut(&str)
 
 /// The unpacked CPython manifest with `site-packages` added as a volume at
 /// [`GUEST_SITE`](crate::shared::sandbox::GUEST_SITE) — relative to [`IMAGE_STAGING`],
-/// where the manifest sits — plus a `name`/`version` where `[package]` has none. `None`
-/// when there is no `[fs]` table to extend: a `python.webc` of another shape than the
-/// pinned one, which this does not guess at.
+/// where the manifest sits — plus a `name`/`version` where `[package]` has none, and
+/// **without its dependencies**. `None` when there is no `[fs]` table to extend: a
+/// `python.webc` of another shape than the pinned one, which this does not guess at.
+///
+/// The pinned package depends on `wasmer/bash`, any version. Left in, the image is no
+/// longer self-contained: every start resolves the dependency in the registry — measured,
+/// an image with it does not start offline — and what it resolves to is pinned by nobody.
+/// What goes with it is a shell for `subprocess`, which the sandbox never had.
 fn with_site_packages(manifest: &str) -> Option<String> {
     use crate::shared::sandbox::GUEST_SITE;
 
     let named = package_is_named(manifest);
     let mut out = String::with_capacity(manifest.len() + 128);
     let mut volume = false;
+    let mut dependencies = false;
     for line in manifest.lines() {
+        if line.starts_with('[') {
+            dependencies = line.trim() == "[dependencies]";
+        }
+        if dependencies {
+            continue;
+        }
         out.push_str(line);
         out.push('\n');
         match line.trim() {
@@ -805,7 +815,7 @@ async fn download_bytes(
 }
 
 /// Verifies a file already on disk against an expected sha256, streaming it in
-/// chunks — `python.webc` is ~45 MB, and the two callers
+/// chunks — `python.webc` is ~60 MB, and the two callers
 /// ([`ensure_python_webc`]) have no bytes in hand to hash on the way past.
 /// `label` names the subject in an error, the way a URL does for a download.
 async fn verify_file_sha256(path: &Path, expected: &str, label: &str, loc: &Locale) -> Result<()> {
@@ -1271,26 +1281,31 @@ mod tests {
     }
 
     /// The manifest `wasmer package unpack --format package` wrote for the pinned
-    /// `python.webc` (3.13.5), verbatim.
+    /// `python.webc` (3.13.20), cut to one `/nix/store` volume of four and one command of
+    /// four, otherwise verbatim.
     const UNPACKED_PYTHON_MANIFEST: &str = r#"[package]
-entrypoint = "python"
+license = "Python-2.0"
+entrypoint = "python3.13"
+
+[dependencies]
+"wasmer/bash" = "*"
 
 [fs]
-"/lib" = "./root/lib"
-"/usr/local" = "./root/usr/local"
+"/etc/ssl" = "./fs/etc/ssl"
+"/nix/store/vlgjd2179ahfh509p1aid8fl22bw8ri3-tzdata-2026c" = "./fs/nix/store/vlgjd2179ahfh509p1aid8fl22bw8ri3-tzdata-2026c"
 
 [[module]]
 name = "python"
 source = "./modules/python"
 
 [[command]]
-name = "python"
+name = "python3.13"
 module = "python"
 runner = "https://webc.org/runner/wasi"
 
 [command.annotations.wasi]
 atom = "python"
-env = ["PYTHONEXECUTABLE=/bin/python", "TERM=dumb"]
+env = ["PYTHONEXECUTABLE=/bin/python3.13", "SSL_CERT_DIR=/etc/ssl/certs", "SSL_CERT_FILE=/etc/ssl/certs/ca-bundle.crt"]
 "#;
 
     #[test]
@@ -1309,11 +1324,31 @@ env = ["PYTHONEXECUTABLE=/bin/python", "TERM=dumb"]
             fs_table.contains(&"\"/sp\" = \"../site-packages\""),
             "{out}"
         );
-        assert!(fs_table.contains(&"\"/lib\" = \"./root/lib\""), "{out}");
+        assert!(
+            fs_table.contains(&"\"/etc/ssl\" = \"./fs/etc/ssl\""),
+            "{out}"
+        );
         // `[package]` gains a name; `[[module]]` and `[[command]]` keep their own.
         assert!(package_is_named(&out), "{out}");
         assert_eq!(out.matches("name = ").count(), 3, "{out}");
-        assert!(out.contains("entrypoint = \"python\""), "{out}");
+        assert!(out.contains("entrypoint = \"python3.13\""), "{out}");
+    }
+
+    /// The image resolves nothing at launch: a dependency left in the manifest queries the
+    /// registry on every start, and offline the sandbox does not start at all. The table
+    /// goes, its neighbours stay, wherever in the file it stands.
+    #[test]
+    fn the_image_manifest_drops_the_packages_dependencies() {
+        let out = with_site_packages(UNPACKED_PYTHON_MANIFEST).unwrap();
+        assert!(!out.contains("dependencies"), "{out}");
+        assert!(!out.contains("wasmer/bash"), "{out}");
+        assert!(out.contains("license = \"Python-2.0\""), "{out}");
+
+        let last = "[package]\nname = \"x/y\"\n\n[fs]\n\"/lib\" = \"./lib\"\n\n\
+                    [dependencies]\n\"a/b\" = \"1\"\n\"c/d\" = \"2\"\n";
+        let out = with_site_packages(last).unwrap();
+        assert!(!out.contains("a/b") && !out.contains("c/d"), "{out}");
+        assert!(out.contains("\"/lib\" = \"./lib\""), "{out}");
     }
 
     #[test]
@@ -1415,7 +1450,7 @@ env = ["PYTHONEXECUTABLE=/bin/python", "TERM=dumb"]
     /// it never touches that directory's own `python.webc`. Run it when bumping
     /// [`PYTHON_PACKAGE`], together with `runs_real_python_in_sandbox`.
     #[tokio::test]
-    #[ignore = "downloads ~45 MB from the Wasmer registry"]
+    #[ignore = "downloads ~60 MB from the Wasmer registry"]
     async fn live_the_registry_still_serves_the_pinned_python_build() {
         let host = std::env::var("MINDFORK_SANDBOX_DIR")
             .map(PathBuf::from)

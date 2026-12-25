@@ -16,6 +16,11 @@ split by subsystem.
 
 ### Changed
 
+- **The Python sandbox runs CPython 3.13.15**, with OpenSSL 3.6.3 and SQLite 3.53. Until
+  now it ran a release candidate of 3.13.0, from September 2024: the package it came in
+  was numbered 3.13.5. Run `mindfork sandbox setup` to get it, a download of 62 MB. One
+  difference shows: Python's own HTML parser now takes what is inside an `<iframe>` as
+  text, as browsers do.
 - **Newer packages in the Python sandbox.** Thirteen of its packages move to their
   current versions, among them pypdf 7, urllib3, soupsieve, certifi's certificates and
   the time zone data. Run `mindfork sandbox setup` to get them; until then the sandbox

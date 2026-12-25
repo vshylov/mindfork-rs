@@ -1762,6 +1762,9 @@ mod tests {
     /// this smoke always really runs the sandbox — while removing the part that
     /// was only ever a nuisance, failing on a machine that simply never ran
     /// `mindfork sandbox setup`. A provisioning failure is still loud.
+    ///
+    /// The interpreter is asked for its release level, because the package's number does
+    /// not say it: `python/python@=3.13.5`, the pin until December 2026, was 3.13.0rc2.
     #[tokio::test]
     #[ignore = "runs the real wasmer sidecar; provisions one (~250 MB) if absent"]
     async fn runs_real_python_in_sandbox() {
@@ -1774,11 +1777,12 @@ mod tests {
             false,
             Duration::from_secs(120),
         );
+        let code = "import sys\nprint('hello sandbox', sys.version_info.releaselevel)";
         let out = tool
-            .invoke(&ctx, serde_json::json!({"code": "print('hello sandbox')"}))
+            .invoke(&ctx, serde_json::json!({"code": code}))
             .await
             .unwrap();
-        assert!(out.result.contains("hello sandbox"), "got: {}", out.result);
+        assert!(out.result.contains("sandbox final"), "got: {}", out.result);
     }
 
     /// A usable sandbox directory for [`runs_real_python_in_sandbox`], provisioning
