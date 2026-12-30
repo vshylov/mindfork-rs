@@ -3,9 +3,11 @@
 //!
 //! 1. **P1**: an unapproved canon asks for its approval and stops the run.
 //! 2. **A chapter is a session of B0's** ([`super::single`]), its own: given
-//!    the canon, its goal in the arc, the accepted chapters' text whole and
-//!    what the person asked of it (T27), it writes a draft, then a critique
-//!    and a revision at a time, at most [`MOST_REVISIONS`] revisions, within
+//!    the canon, the idea in the person's own words and what was said when
+//!    they approved the canon ([`super::idea`]), its goal in the arc, the
+//!    accepted chapters' text whole and what the person asked of it (T27), it
+//!    writes a draft, then a critique and a revision at a time, at most
+//!    [`MOST_REVISIONS`] revisions, fewer once the text stops changing, within
 //!    the chapter's budget and the model's window (T25).
 //! 3. **P2** asks about the chapter's last whole version. Accepted, the next
 //!    chapter opens with the notes left on it. Asked to change, the version
@@ -19,6 +21,7 @@
 
 use super::author_prompts::words_of;
 use super::engine::SharedLog;
+use super::idea;
 use super::port::{CallAddress, LlmPort, PortError, Role, Turn};
 use super::single::{self, Ask, Ended, Session, SingleConfig};
 use crate::entities::story::{
@@ -145,6 +148,9 @@ pub async fn advance(story: Story<'_>) -> Result<Outcome, StoryError> {
             .await?;
         return Ok(Outcome::Paused(question));
     }
+    let words = canon_approval(db)
+        .await?
+        .and_then(|approval| idea::section(&approval, config.window));
     let of = u32::try_from(canon.arc.chapters.len()).unwrap_or(u32::MAX);
     let mut earlier = Vec::new();
     let mut notes = None;
@@ -158,7 +164,7 @@ pub async fn advance(story: Story<'_>) -> Result<Outcome, StoryError> {
             earlier.push(accepted.text);
             continue;
         }
-        let ask = Ask::chapter(n, of, earlier, notes);
+        let ask = Ask::chapter(n, of, earlier, notes).with_idea(words);
         let mut writing = Writing {
             db,
             author,
@@ -170,6 +176,17 @@ pub async fn advance(story: Story<'_>) -> Result<Outcome, StoryError> {
         return Ok(writing.chapter(&ask).await?);
     }
     Ok(Outcome::Finished)
+}
+
+/// The answer that approved the canon at P1, if one did.
+async fn canon_approval(db: &StoryDb) -> Result<Option<Resolution>, StoryDbError> {
+    Ok(db
+        .questions()
+        .await?
+        .into_iter()
+        .rev()
+        .filter(|(q, _)| q.body == QuestionBody::Canon)
+        .find_map(|(_, answer)| answer.filter(|a| a.decision == Decision::Approve)))
 }
 
 /// The P2 question about version `version` of chapter `n`, with its answer.
@@ -239,7 +256,9 @@ impl Writing<'_> {
         let why = match written.ended {
             Ended::Failed(step, why) => Some((step, Stop::Failed(why))),
             Ended::Cancelled(step) => Some((step, Stop::Cancelled)),
-            Ended::Spent | Ended::Budget | Ended::Window | Ended::Revisions => None,
+            Ended::Spent | Ended::Budget | Ended::Window | Ended::Revisions | Ended::Settled => {
+                None
+            }
         };
         if let Some((step, why)) = why {
             return Ok(Outcome::Stopped { step, why });

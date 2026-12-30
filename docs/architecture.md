@@ -739,8 +739,11 @@ src/
 │  │                        dialect.rs — the dialect's own check of the printed JSON; single.rs —
 │  │                        B0, one writer in one session (`LlmPort::session`), rebuilt from the
 │  │                        call log on a resume; an `Ask` names the chapter it writes (M3's story
-│  │                        at `b0/`, chapter n at `ch<n>/b0/`), a story of one chapter asked M3's
-│  │                        prompts word for word; single_story.rs — the story tools' engine (PR
+│  │                        at `b0/`, chapter n at `ch<n>/b0/`); a version that comes back
+│  │                        unchanged opens the session again from itself (`opens_at`), a fresh
+│  │                        reader's critique next, and twice running ends it (`Ended::Settled`);
+│  │                        idea.rs — the person's own words beside the canon, kept in the
+│  │                        approval's evidence and clipped to the window; single_story.rs — the story tools' engine (PR
 │  │                        15, T25–T27): P1, a chapter as a session of its own to 24 revisions
 │  │                        under the chapter's budget, P2, a person's change as one turn over the
 │  │                        version and their notes; author_prompts.rs — the canon as the writer

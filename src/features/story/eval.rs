@@ -529,6 +529,7 @@ async fn write_open(
             Ended::Window => Ending::Finished("window".to_owned()),
             Ended::Revisions => Ending::Finished("revisions".to_owned()),
             Ended::Budget => Ending::Finished("budget".to_owned()),
+            Ended::Settled => Ending::Finished("settled".to_owned()),
             Ended::Cancelled(step) => Ending::Stopped {
                 step,
                 why: "cancelled".to_owned(),

@@ -29,11 +29,14 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::entities::attachment::{AttachMode, Attachment};
+use crate::entities::chat::Chat;
 use crate::entities::message::Message;
+use crate::entities::story::QuestionBody;
 use crate::entities::subagent::{RunKind, RunOutcome, SubagentRun};
 use crate::features::story::answer::UserRow;
 use crate::features::story::board::StoryBoard;
 use crate::features::story::conversation::PendingAnswer;
+use crate::features::story::idea::IdeaPart;
 use crate::features::story::run::{Ending, Landed, StoryRun};
 use crate::features::story::single_story::Stop;
 use crate::features::tools::ChatEffect;
@@ -195,7 +198,7 @@ pub(super) fn quit_line(loc: &'static Locale, board: &StoryBoard, run: Uuid) -> 
 pub(super) fn pending_answers(
     storage: &crate::shared::storage::Storage,
     board: &StoryBoard,
-    chat: &crate::entities::chat::Chat,
+    chat: &Chat,
 ) -> Vec<PendingAnswer> {
     let json = storage.json();
     let chat_key = chat.id.to_string();
@@ -220,13 +223,93 @@ pub(super) fn pending_answers(
             continue;
         };
         let since = status.pending_since.max(landed_at(&chat.messages, &story));
+        let idea = match question.body {
+            QuestionBody::Canon => idea_before(chat, &story, since),
+            QuestionBody::Chapter { .. } => Vec::new(),
+        };
         out.push(PendingAnswer {
             rows: rows_after(&chat.messages, since),
+            idea,
             story,
             question,
         });
     }
     out
+}
+
+/// The idea the canon of `story` was made from, as the chat holds it: the
+/// person's messages up to `since`, when the canon was put to them, then the
+/// files they attached (docs/research/story-writer-idea.md §3). What a tool
+/// brought — a fetched page, a transcript, a story's chapter — is not theirs.
+///
+/// A chat may hold several stories. What was written before another one's
+/// first run went out is that one's, so the idea starts after it.
+fn idea_before(
+    chat: &Chat,
+    story: &str,
+    since: Option<chrono::DateTime<chrono::Utc>>,
+) -> Vec<IdeaPart> {
+    let from = first_runs_of_others(&chat.messages, story);
+    let after = |at: chrono::DateTime<chrono::Utc>| from.is_none_or(|from| at > from);
+    let messages = chat
+        .messages
+        .iter()
+        .filter(|m| is_persons(m) && after(m.timestamp) && since.is_some_and(|s| m.timestamp <= s))
+        .map(|m| IdeaPart {
+            file: None,
+            text: m.text.clone(),
+        });
+    let files = chat
+        .attachments
+        .iter()
+        .filter(|a| is_persons_file(&a.source) && after(a.added_at))
+        .map(|a| IdeaPart {
+            file: Some(a.name.clone()),
+            text: a.text.clone(),
+        });
+    messages.chain(files).collect()
+}
+
+/// When the last of the chat's other stories began to be written: the latest
+/// of their first runs.
+fn first_runs_of_others(
+    messages: &[Message],
+    story: &str,
+) -> Option<chrono::DateTime<chrono::Utc>> {
+    let mut seen: Vec<&str> = Vec::new();
+    let mut latest = None;
+    for m in messages {
+        for call in &m.tool_calls {
+            let Some(other) = continued_story(call).filter(|s| *s != story) else {
+                continue;
+            };
+            if call.subagent.is_some() && !seen.contains(&other) {
+                seen.push(other);
+                latest = Some(m.timestamp);
+            }
+        }
+    }
+    latest
+}
+
+/// The story a `story_continue` call names.
+fn continued_story(call: &crate::entities::message::ToolCallRecord) -> Option<&str> {
+    (call.name == words::STORY_CONTINUE_ID)
+        .then(|| call.arguments.get("story")?.as_str().map(str::trim))
+        .flatten()
+}
+
+/// Whether an attachment from `source` is a file the person attached: a path,
+/// where a tool's is a link or a scheme of its own.
+fn is_persons_file(source: &str) -> bool {
+    !source.contains("://") && !source.starts_with("youtube:")
+}
+
+/// Whether a row is a message the person wrote.
+fn is_persons(m: &Message) -> bool {
+    m.role == crate::entities::message::MessageRole::User
+        && !m.is_notification()
+        && !m.text.trim().is_empty()
 }
 
 /// When the latest run of `story` landed in the chat: its notification row.
@@ -235,15 +318,7 @@ fn landed_at(messages: &[Message], story: &str) -> Option<chrono::DateTime<chron
     let records: Vec<Uuid> = messages
         .iter()
         .flat_map(|m| &m.tool_calls)
-        .filter(|call| {
-            call.name == words::STORY_CONTINUE_ID
-                && call
-                    .arguments
-                    .get("story")
-                    .and_then(serde_json::Value::as_str)
-                    .map(str::trim)
-                    == Some(story)
-        })
+        .filter(|call| continued_story(call) == Some(story))
         .filter_map(|call| call.subagent.as_ref().map(|run| run.id))
         .collect();
     messages
@@ -263,12 +338,7 @@ fn rows_after(messages: &[Message], since: Option<chrono::DateTime<chrono::Utc>>
     };
     messages
         .iter()
-        .filter(|m| {
-            m.role == crate::entities::message::MessageRole::User
-                && !m.is_notification()
-                && m.timestamp > since
-                && !m.text.trim().is_empty()
-        })
+        .filter(|m| is_persons(m) && m.timestamp > since)
         .map(|m| UserRow {
             id: m.id,
             at: m.timestamp,

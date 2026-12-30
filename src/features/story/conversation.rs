@@ -27,6 +27,7 @@ use uuid::Uuid;
 use super::answer::{ReadingReply, UserRow, read_reply, resolution};
 use super::board::{RunView, StoryBoard};
 use super::engine::{EngineAdapter, SharedLog};
+use super::idea::{self, IdeaPart};
 use super::port::{CallAddress, LlmPort, PortError, Prompt, Role};
 use super::schema::Schema;
 use super::single::SingleConfig;
@@ -230,6 +231,10 @@ pub struct PendingAnswer {
     /// The person's messages since it was put to them, oldest first; never a
     /// notification, an attachment or a tool's result.
     pub rows: Vec<UserRow>,
+    /// While the canon waits for its approval, what the person wrote before
+    /// it was put to them and the files they attached: the idea the writer is
+    /// given beside the canon ([`super::idea`]). Empty at every other question.
+    pub idea: Vec<IdeaPart>,
 }
 
 /// What `story_continue` was asked with, beside the story.
@@ -410,9 +415,9 @@ async fn settle(
             Ok(Continued::Start(None))
         };
     };
-    let rows = match answering.pending {
+    let (rows, words) = match answering.pending {
         Some(p) if answering.answering && p.question.id == question.id && !p.rows.is_empty() => {
-            &p.rows
+            (&p.rows, &p.idea)
         }
         _ => return Err(ContinueRefusal::NotAnswered),
     };
@@ -443,9 +448,13 @@ async fn settle(
     let reply = read_reply(&adapter, &call, &question.body, &shown, rows)
         .await
         .map_err(|e| ContinueRefusal::Failed(e.to_string()))?;
-    let Some(resolved) = resolution(&reply, rows, answering.notes) else {
+    let Some(mut resolved) = resolution(&reply, rows, answering.notes) else {
         return Err(ContinueRefusal::Unclear(reply));
     };
+    if question.body == QuestionBody::Canon && resolved.decision == Decision::Approve {
+        resolved.evidence[idea::EVIDENCE_KEY] =
+            json!(idea::clipped(words.clone(), idea::KEPT_CHARS));
+    }
     let mut author = db.author_writer().await?;
     author.resolve(&question.id, &resolved).await?;
     if question.body == QuestionBody::Canon && resolved.decision == Decision::Change {

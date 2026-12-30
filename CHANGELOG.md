@@ -14,6 +14,24 @@ split by subsystem.
 
 ## [Unreleased]
 
+### Changed
+
+- **A story's writer reads your idea in your own words.** The canon the assistant makes
+  of it left lines and details out, and the writer saw only the canon. It is now also
+  given your messages from before the canon and the files you attached, word for word.
+- **A chapter no longer spends its rounds repeating itself.** When a revision comes back
+  the same, the chapter is read by an editor who has not seen the earlier critiques, and
+  goes on from there; if that changes nothing either, it is done. On Gemini 4 Hydrogen two
+  revisions in three used to repeat the one before, now one in seven, and a story took half
+  the tokens.
+- **A chapter's title no longer gives away its ending**: the writer and its critique are
+  both told to keep what the chapter keeps back out of it.
+
+### Fixed
+
+- **What you add when you approve a story's canon reaches the writer.** It was recorded,
+  and the assistant said it was taken into account, but no chapter was written with it.
+
 ## [0.32.3] — 2026-12-25
 
 **A released Python in the sandbox, and newer packages.** The sandbox ran a release

@@ -8,8 +8,17 @@
 //!
 //! The story tools write each chapter as such a session (docs/history/fabula.md §6,
 //! T25–T27; [`super::single_story`]): an [`Ask`] names the chapter, its place
-//! in the arc, the accepted chapters before it and the person's notes for it.
-//! A story of one chapter is asked what M3 asked, word for word.
+//! in the arc, the accepted chapters before it, the person's notes for it and
+//! the idea in their own words ([`super::idea`]). Without the idea, a story of
+//! one chapter is asked what M3 asked, but for the title's rule.
+//!
+//! **A version that comes back unchanged** (docs/research/story-writer-idea.md
+//! §4). A session can stop moving: on `gemini-4-hydrogen` 50 of 72 revisions
+//! were the version before, letter for letter, each paid in full. The turns
+//! after such a revision start over from the chapter's ask and that version
+//! ([`opens_at`]), and its next critique is a fresh reader's, with none of the
+//! session's critiques before it. When the revision after that reader is the
+//! same text again, the session ends ([`Ended::Settled`]).
 //!
 //! - **The stores are the state**, as for the chapter's loop (spec §9): each
 //!   version written is a chapter version, every reply is in the call log
@@ -107,6 +116,9 @@ pub enum Ended {
     Window,
     /// It wrote its most revisions.
     Revisions,
+    /// A fresh reading of a version that had come back unchanged changed
+    /// nothing in it either.
+    Settled,
     /// A call was cancelled, at its address: a stop, a quit, a time limit.
     Cancelled(String),
     /// A call gave no usable answer, at its address.
@@ -136,6 +148,9 @@ pub struct Ask {
     pub earlier: Vec<String>,
     /// What the person asked of it at the checkpoint before.
     pub notes: Option<String>,
+    /// The idea in the person's own words, as the system prompt gives it
+    /// ([`super::idea::section`]).
+    pub idea: Option<String>,
     /// What each of the session's addresses starts with.
     pub prefix: String,
 }
@@ -148,6 +163,7 @@ impl Ask {
             of: 1,
             earlier: Vec::new(),
             notes: None,
+            idea: None,
             prefix: "b0/".to_owned(),
         }
     }
@@ -160,8 +176,15 @@ impl Ask {
             of,
             earlier,
             notes,
+            idea: None,
             prefix: format!("ch{n}/b0/"),
         }
+    }
+
+    /// The same ask, with the idea in the person's own words.
+    pub fn with_idea(mut self, idea: Option<String>) -> Self {
+        self.idea = idea;
+        self
     }
 
     /// Whether the arc is one chapter: asked as M3 asked.
@@ -175,6 +198,14 @@ impl Ask {
 
     /// The session's system prompt.
     pub fn system(&self, canon: &Canon) -> String {
+        let system = self.canon_system(canon);
+        match &self.idea {
+            Some(idea) => format!("{system}\n\n{idea}"),
+            None => system,
+        }
+    }
+
+    fn canon_system(&self, canon: &Canon) -> String {
         if self.one() {
             return system(canon);
         }
@@ -228,12 +259,31 @@ impl Ask {
     }
 
     /// The editor's turn.
-    pub fn critique(&self) -> &'static str {
-        if self.one() {
+    pub fn critique(&self) -> String {
+        let ask = if self.one() {
             CRITIQUE_ASK
         } else {
             CHAPTER_CRITIQUE_ASK
+        };
+        if self.idea.is_none() {
+            return ask.to_owned();
         }
+        format!(
+            "{ask} Count among them anything the person wrote in their own words that belongs in \
+             this {} and is missing from it or contradicted by it.",
+            self.noun()
+        )
+    }
+
+    /// The editor's turn on a version that came back unchanged: a reader who
+    /// has none of the session's critiques before them.
+    pub fn reread(&self) -> String {
+        format!(
+            "Put the writing aside and come to this {} as an editor who opens it for the first \
+             time and did not write it. {}",
+            self.noun(),
+            self.critique()
+        )
     }
 
     /// The writer's turn after a critique.
@@ -292,7 +342,8 @@ sheet or knows what they could not have learned, a line that announces a plan or
 instead of acting on it, or opens on thanks or agreement the moment does not call for, facts \
 of time, place, age or kinship that disagree, a person named or addressed two ways, a word \
 left in another language, a thread opened and dropped, a passage that drags or tells what it \
-should show, a story shorter or longer than asked. Most important first.";
+should show, a title that gives away what the story keeps back, a story shorter or longer than \
+asked. Most important first.";
 
 /// The editor's turn on a chapter of a longer arc: M3's, read against the
 /// chapters before it and the ones the arc keeps for later.
@@ -303,8 +354,9 @@ sheet or knows what they could not have learned, a line that announces a plan or
 of acting on it, or opens on thanks or agreement the moment does not call for, facts of time, \
 place, age or kinship that disagree with each other or with the chapters before, a person named \
 or addressed two ways, a word left in another language, a thread opened and dropped, a passage \
-that drags or tells what it should show, a chapter shorter or longer than asked, a chapter that \
-spends what the arc keeps for a later one. Most important first.";
+that drags or tells what it should show, a title that gives away what the chapter keeps back, a \
+chapter shorter or longer than asked, a chapter that spends what the arc keeps for a later one. \
+Most important first.";
 
 /// The writer's turn after a critique: told its last version's words and
 /// keeping the names, as F's reviser is (F2, F4, T21).
@@ -387,23 +439,66 @@ async fn replies(db: &StoryDb, prefix: &str) -> Result<BTreeMap<u32, (String, u6
     Ok(out)
 }
 
-/// The session's turns up to and including turn `last`'s reply.
+/// Whether turn `n` writes: odd turns do, even ones critique.
+fn writing(n: u32) -> bool {
+    n % 2 == 1
+}
+
+/// Whether writing turn `n` gave back the version it was asked to revise.
+fn came_back(replies: &BTreeMap<u32, (String, u64)>, n: u32) -> bool {
+    n >= 3
+        && writing(n)
+        && matches!(
+            (replies.get(&(n - 2)), replies.get(&n)),
+            (Some((before, _)), Some((after, _))) if before.trim() == after.trim()
+        )
+}
+
+/// The writing turn the session's next turns start from: the last that came
+/// back unchanged, else the draft. It stands in the draft's place, as the
+/// reply to the chapter's ask.
+fn opens_at(replies: &BTreeMap<u32, (String, u64)>) -> u32 {
+    replies
+        .keys()
+        .rev()
+        .copied()
+        .find(|n| came_back(replies, *n))
+        .unwrap_or(1)
+}
+
+/// What turn `n` is asked in a session that opens at turn `open`.
+fn asked(
+    ask: &Ask,
+    canon: &Canon,
+    words: (u32, u32),
+    replies: &BTreeMap<u32, (String, u64)>,
+    open: u32,
+    n: u32,
+) -> String {
+    if n == open {
+        ask.draft(canon, words)
+    } else if writing(n) {
+        ask.revise(words, last_words(replies, n))
+    } else if open > 1 && n == open + 1 {
+        ask.reread()
+    } else {
+        ask.critique()
+    }
+}
+
+/// The session's turns so far, from the one it opens at.
 fn session(
     ask: &Ask,
     canon: &Canon,
     words: (u32, u32),
     replies: &BTreeMap<u32, (String, u64)>,
 ) -> Vec<Turn> {
+    let open = opens_at(replies);
     let mut turns = Vec::new();
-    for (n, (text, _)) in replies {
-        let content = match n {
-            1 => ask.draft(canon, words),
-            n if n % 2 == 0 => ask.critique().to_owned(),
-            n => ask.revise(words, last_words(replies, *n)),
-        };
+    for (n, (text, _)) in replies.range(open..) {
         turns.push(Turn {
             role: "user",
-            content,
+            content: asked(ask, canon, words, replies, open, *n),
         });
         turns.push(Turn {
             role: "assistant",
@@ -413,16 +508,19 @@ fn session(
     turns
 }
 
+/// What a text weighs in tokens: about four characters a token in English,
+/// fewer in Russian; three, to err on the side of fitting the window.
+fn weight(text: &str) -> u64 {
+    text.chars().count() as u64 / 3
+}
+
 /// Whether the next critique and revision would not fit the window: the
 /// last call's whole size, the critique, and the revision twice over, since
 /// the revision's prompt holds the last version and its reply writes
 /// another.
 fn would_overflow(window: u64, last_size: u64, last_reply: &str) -> bool {
-    // About four characters a token in English, fewer in Russian: three, to
-    // err on the side of fitting.
-    let reply_tokens = last_reply.chars().count() as u64 / 3;
     let critique = 2_048;
-    last_size + critique + 2 * reply_tokens + 1_024 > window
+    last_size + critique + 2 * weight(last_reply) + 1_024 > window
 }
 
 /// Runs M3's session from where its stores leave it to its end.
@@ -484,7 +582,6 @@ pub async fn write_session(
     // A turn is asked only after the one before it answered, so the replies
     // recorded run from 1 without a gap.
     let mut done = replies(db, &ask.prefix).await?;
-    let writing = |n: u32| n % 2 == 1;
     let kept = |n: u32, text: &str| writing(n) && !broken_off(text);
     // A version written whose row was not stored before a kill.
     let stored = db.chapter_versions(ask.n).await?.len() as u32;
@@ -517,16 +614,21 @@ pub async fn write_session(
             if versions > config.most_revisions {
                 break Ended::Revisions;
             }
-            let (last, size) = done.values().next_back().expect("a turn is done");
-            if would_overflow(config.window, *size, last) {
+            let last_turn = next - 1;
+            let (last, size) = &done[&last_turn];
+            let mut size = *size;
+            if came_back(&done, last_turn) {
+                if came_back(&done, last_turn - 2) {
+                    break Ended::Settled;
+                }
+                // The next turns leave the ones before it behind.
+                size = weight(&system) + weight(&ask.draft(canon, config.words)) + weight(last);
+            }
+            if would_overflow(config.window, size, last) {
                 break Ended::Window;
             }
         }
-        let content = match next {
-            1 => ask.draft(canon, config.words),
-            n if writing(n) => ask.revise(config.words, last_words(&done, n)),
-            _ => ask.critique().to_owned(),
-        };
+        let content = asked(ask, canon, config.words, &done, opens_at(&done), next);
         let mut turns = session(ask, canon, config.words, &done);
         turns.push(Turn {
             role: "user",

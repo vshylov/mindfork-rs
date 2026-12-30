@@ -191,10 +191,10 @@ Backend selection: `MINDFORK_ENGINE_URL` (external, any OpenAI server) OR
 rented instead of hosted — `python tools/e2e_hf.py run`, see
 `docs/history/remote-e2e-hf.md`.
 
-## Status (2026-12-25, version 0.32.3)
+## Status (2026-12-30, version 0.32.3)
 
-The **M0–M9** plan is done, plus extensive post-M9 work — **5446 unit tests
-green, 338 `#[ignore]`** (live smokes + real-clipboard round trips + the
+The **M0–M9** plan is done, plus extensive post-M9 work — **5458 unit tests
+green, 339 `#[ignore]`** (live smokes + real-clipboard round trips + the
 screenshot-dump and demo-reel regenerators).
 
 **This list is pointers, not summaries.** One line per track, newest first: what
@@ -206,6 +206,12 @@ loaded in full at the start of every session and is capped at 30 000 bytes by
 being recent is dropped, not shortened.
 
 <!-- cyrillic-ok:start -->
+- **The story's writer reads the idea itself** (2026-12-30): the person's messages and
+  files beside the canon, what they add at its approval no longer lost; a revision that
+  comes back unchanged is read afresh, then the chapter ends; versions of one session
+  judged against each other. Live **GO**
+  ([docs/research/story-writer-idea.md](docs/research/story-writer-idea.md),
+  [docs/journal/stories.md](docs/journal/stories.md)).
 - **A path completed in the settings — track complete** (2026-12-19, two stages): the
   fourteen fields that hold one path get the commands' list under the editor, by what the
   field takes (GGUF, a program, `.json`, a folder); an empty field starts from the places,
@@ -384,15 +390,6 @@ being recent is dropped, not shortened.
   model with no list refuses the parameter and is asked again without it. Live
   **GO**, seven models
   ([docs/research/effort-tiers.md](docs/research/effort-tiers.md) §9, spec §8.1,
-  [docs/journal/engine.md](docs/journal/engine.md)).
-- **Reasoning effort: the nearest tier a model has, and `max` — track complete**
-  (2026-10-01, two stages). Ten OpenAI models take five different sets, and
-  `gemini-3.7/3.8-flash` refuse the `minimal` a muted turn asks for — titles
-  failed there and on `gpt-6.1-sol`. A refused value is asked once more as the
-  nearest the refusal lists (Gemini: the level above), remembered once accepted
-  (`shared/api/effort.rs`). `ReasoningEffort::Max`; Claude gets real
-  `xhigh`/`max`; xAI's top is `xhigh`. Live **GO**, controls red
-  ([docs/research/effort-tiers.md](docs/research/effort-tiers.md), spec §8.1,
   [docs/journal/engine.md](docs/journal/engine.md)).
 - **A headless launch (no TTY) exits with code 2** and a one-line reason — the
   TUI cannot be run from an agent's shell; how it *looks* needs a real terminal
