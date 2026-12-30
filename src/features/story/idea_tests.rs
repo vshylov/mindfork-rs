@@ -3,8 +3,8 @@
 
 use serde_json::json;
 
-use super::*;
-use crate::entities::story::Decision;
+use super::{EVIDENCE_KEY, IdeaPart, KEPT_CHARS, LEAST_CHARS, clipped, section};
+use crate::entities::story::{Decision, Resolution};
 
 fn message(text: &str) -> IdeaPart {
     IdeaPart {
