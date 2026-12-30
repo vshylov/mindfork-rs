@@ -487,8 +487,10 @@ much of the conversation it read from its prompt cache, the count adds the share
 `tokens: 8414 (cache 99%)`. A high share means the earlier conversation was
 reused rather than processed again, which is faster and, on a cloud, cheaper.
 `cache 0%` on a short chat is normal: providers cache only a prompt above about
-one to four thousand tokens. Anthropic always reads `0%`, because mindfork does
-not ask it to cache. On OpenRouter a share can fall back to `0%` from one turn to
+one to four thousand tokens. Claude keeps a chat for an hour after each request, so a turn after a longer pause
+starts at `0%`; writing to its cache costs twice the plain prompt and reading a tenth
+of it or less, which pays from the second turn on. Through OpenRouter Claude caches
+nothing yet. On OpenRouter a share can fall back to `0%` from one turn to
 the next when a different provider serves the model; xAI reads a few percent even
 on a first turn, a block of its own. DeepSeek's API reports its share as OpenAI's
 does. A vLLM server shows no share unless it was

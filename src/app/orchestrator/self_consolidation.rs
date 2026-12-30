@@ -18,7 +18,7 @@ use crate::entities::profile::ToolId;
 use crate::entities::sampling::SamplingConfig;
 use crate::entities::self_model::SelfModelParams;
 use crate::features::tools::{notes, self_model};
-use crate::shared::api::{ApiMessage, ChatRequest};
+use crate::shared::api::{ApiMessage, ChatRequest, Reuse};
 
 use super::Orchestrator;
 use super::request::last_user_message_at;
@@ -189,6 +189,7 @@ impl Orchestrator {
             messages: vec![ApiMessage::user(digest)],
             sampling,
             tools: self.registry.schemas_for(&allowed, loc),
+            reuse: Reuse::Soon,
         };
 
         // Spawn the task and set the slot (the "running" flag + a quiet status-bar indicator).

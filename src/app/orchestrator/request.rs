@@ -6,7 +6,7 @@ use crate::entities::message::{Message, MessageRole, ToolCallRecord};
 use crate::entities::message_image::MessageImage;
 use crate::entities::sampling::SamplingConfig;
 use crate::shared::api::contract::ApiRole;
-use crate::shared::api::{ApiImage, ApiMessage, ApiToolCall, ChatRequest};
+use crate::shared::api::{ApiImage, ApiMessage, ApiToolCall, ChatRequest, Reuse};
 use crate::shared::config::{AttachmentSettings, CompactionSettings};
 use crate::shared::i18n::Locale;
 
@@ -389,14 +389,19 @@ pub(super) fn build_request(
     tools: Vec<crate::shared::api::ToolSchema>,
     cx: &PromptContext<'_>,
 ) -> ChatRequest {
-    build_request_in(
-        &chat.system_message,
-        &chat.messages,
-        &RequestEnv::of(chat, cx.compaction.enabled),
-        sampling,
-        tools,
-        cx,
-    )
+    ChatRequest {
+        // The next one waits for the person: minutes, and as often as not more
+        // than five of them (docs/research/prompt-caching.md §9.2).
+        reuse: Reuse::AfterPerson,
+        ..build_request_in(
+            &chat.system_message,
+            &chat.messages,
+            &RequestEnv::of(chat, cx.compaction.enabled),
+            sampling,
+            tools,
+            cx,
+        )
+    }
 }
 
 /// Assembles a request from a persona, a conversation and an environment
@@ -457,6 +462,7 @@ pub(super) fn build_request_in(
         messages: wire,
         sampling,
         tools,
+        reuse: Reuse::Soon,
     }
 }
 

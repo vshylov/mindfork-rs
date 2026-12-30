@@ -171,6 +171,7 @@ pub(super) fn turn(sampling: SamplingConfig) -> ChatRequest {
         messages: vec![ApiMessage::user("hi")],
         sampling,
         tools: Vec::new(),
+        ..Default::default()
     }
 }
 
@@ -625,6 +626,7 @@ async fn a_tools_image_is_re_homed_without_waiting_for_the_catalogue() {
         ],
         sampling: Default::default(),
         tools: Vec::new(),
+        ..Default::default()
     };
     assert!(wire::carries_tool_images(&round.messages));
 

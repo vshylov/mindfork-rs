@@ -10,7 +10,7 @@ why, what was measured and what was rejected — the reasoning behind the code, 
 its current shape. For the current shape read the reference documents named above;
 for the traps that recur across areas read [lessons.md](../lessons.md).
 
-## Entries (120)
+## Entries (121)
 
 - Post-M9: managed — preflight model-file check (done)
 - Post-M9: `--no-mmap` flag + field hints in settings (done)
@@ -132,6 +132,7 @@ for the traps that recur across areas read [lessons.md](../lessons.md).
 - Post-M9: Qwen4-35B-A3B through OpenRouter, measured with no defect found (done)
 - Post-M9: `/continue` no longer offered on Gemini, found checking `gemini-helium` (done)
 - Post-M9: a conversation's edges — a greeting chat on Gemma 3, `Ctrl+U`'s unanswered tail and an empty chat (done)
+- Post-M9: Claude keeps the conversation in its prompt cache (done)
 
 ### Post-M9: managed — preflight model-file check (done)
 - **Symptom**: in managed mode, with a missing/inaccessible GGUF, the app would hang for
@@ -8083,3 +8084,42 @@ off.
   one role go as one), §11.8 (the tail, the empty chat, the refusal); architecture §5
   (`fold_opening`), §6 (the wires' merge); the manual's *Writing as you*; CHANGELOG
   (Fixed); docs/lessons.md §9.
+
+### Post-M9: Claude keeps the conversation in its prompt cache (done)
+
+2026-12-30. Anthropic caches nothing it is not asked to, and the client did not ask: the
+item had waited in the roadmap since the deferral of 2026-08-08. A probe of the story engine
+on Opus 5.6 put a price on it, $11.5 against $40 for the same calls, and the owner asked for
+it. The other half was already done: since F1 (e1) (2026-10-18) the prompt's start holds from
+turn to turn. Design, forks and figures:
+[docs/research/prompt-caching.md](../research/prompt-caching.md) §9.
+
+**What was done.**
+
+- **`ChatRequest::reuse`** says when the next request with the same beginning is expected:
+  `AfterPerson` for a chat's turn (`build_request`), `Soon` for a run's rounds (the default),
+  `Never` for a request asked once — a title, a roll, a page's retelling, a picture's name,
+  the story's readings and verdicts. Only Anthropic's client reads it.
+- **Four marks** (`anthropic/wire.rs`): the end of `system`, which becomes a text block to
+  carry one; the person's two latest messages; the automatic one, at the end. For an hour
+  after a person, for five minutes in a run, and none for a request asked once, whose body
+  is what it was.
+- **The hidden story runner's list price** counts what is read and written; it had said
+  that the calls carry no marks.
+
+**Decided by measuring, against the first plan.**
+
+- *Five minutes for everything* was F4's recommendation. In the owner's 36 chats 55% of the
+  pauses between turns last from five minutes to an hour: replayed, five minutes bring the
+  prompts' cost to 0.43 of today's, an hour to 0.26.
+- *The automatic mark alone* would lose the conversation after a turn of many tool rounds: it
+  looks twenty positions back. The control in the live smoke, without the marks on the
+  messages, wrote a third of the prompt again.
+
+**Live: GO.** The whole of a turn's first request read back past 24 tool rounds, on Haiku 5.5
+and 4.5, Sonnet 5.6 and Opus 5.6. In the app's own chat with tools and thinking, 97–99% of
+every request after the first, on Haiku 5.5 and Opus 5.6. `cached_tokens_anthropic_e2e_live`
+asserts its hit now, where it had logged a zero. A story's session on Haiku 5.5, stopped
+after 15 turns, read in each turn the whole prompt of the one before.
+
+5461 tests green, 341 ignored.

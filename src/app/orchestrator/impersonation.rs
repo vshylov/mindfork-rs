@@ -15,7 +15,7 @@ use crate::entities::chat::Chat;
 use crate::entities::message::{Message, MessageRole};
 use crate::entities::sampling::{ReasoningEffort, SamplingConfig};
 use crate::features::tools::self_model;
-use crate::shared::api::{ApiMessage, ChatChunk, ChatRequest, EngineBackend, FinishReason};
+use crate::shared::api::{ApiMessage, ChatChunk, ChatRequest, EngineBackend, FinishReason, Reuse};
 
 use super::Orchestrator;
 
@@ -277,6 +277,7 @@ pub(super) fn build_impersonation_request(
         messages,
         sampling,
         tools: Vec::new(),
+        reuse: Reuse::Soon,
     })
 }
 

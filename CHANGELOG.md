@@ -16,6 +16,12 @@ split by subsystem.
 
 ### Changed
 
+- **Long chats with Claude cost several times less.** mindfork now asks Anthropic to keep
+  the conversation in its prompt cache, for an hour after each request, so a turn pays in
+  full only for what is new. Replaying one person's chats, the prompts cost about a
+  quarter of what they did. The token counter shows it as `cache 99%`. Stories,
+  sub-agents and dialogues on Claude gain the same way. A chat of a single turn costs more
+  than before, up to twice its prompt, since writing to the cache is billed above it.
 - **A story's writer reads your idea in your own words.** The canon the assistant makes
   of it left lines and details out, and the writer saw only the canon. It is now also
   given your messages from before the canon and the files you attached, word for word.

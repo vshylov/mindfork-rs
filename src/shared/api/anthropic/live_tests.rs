@@ -1,5 +1,5 @@
 //! Live smokes of the Anthropic client against the real API: an effort level
-//! or a thinking shape the model does not have.
+//! or a thinking shape the model does not have, and the prompt cache.
 //! `#[ignore]` — not in CI; silently skipped without their variables.
 //!
 //! A file of its own, named as a test file: the coverage report leaves such
@@ -13,10 +13,11 @@
 
 use futures_util::StreamExt;
 
-use super::client::AnthropicClient;
+use super::client::{ANTHROPIC_VERSION, AnthropicClient};
+use super::wire::build_request;
 use crate::entities::sampling::{ReasoningEffort, SamplingConfig};
 use crate::shared::api::contract::{
-    ApiMessage, ChatChunk, ChatRequest, EngineBackend, FinishReason,
+    ApiMessage, ApiToolCall, ChatChunk, ChatRequest, EngineBackend, FinishReason, Reuse, ToolSchema,
 };
 
 /// A client for the model `var` declares, or `None` when the key or the
@@ -52,6 +53,7 @@ async fn turn_at(
             ..Default::default()
         },
         tools: vec![],
+        ..Default::default()
     };
     let mut stream = client
         .chat_stream(req, Default::default())
@@ -160,6 +162,7 @@ async fn a_thinking_turn_survives_a_model_without_adaptive_thinking() {
                 ..Default::default()
             },
             tools: vec![],
+            ..Default::default()
         };
         let mut stream = client
             .chat_stream(req, Default::default())
@@ -256,6 +259,145 @@ async fn thinking_off_reaches_each_claude_model() {
             "{model}: thinking off as {:?}\n  {}",
             client.mutes_as().unwrap_or(super::wire::Mute::Disabled),
             lines.join("\n  ")
+        );
+    }
+}
+
+/// What a request's prompt was made of, in tokens.
+#[derive(Debug, Clone, Copy)]
+struct Prompt {
+    read: u64,
+    written: u64,
+    /// The part of `written` kept for an hour.
+    for_an_hour: u64,
+    plain: u64,
+}
+
+impl Prompt {
+    fn whole(self) -> u64 {
+        self.read + self.written + self.plain
+    }
+}
+
+/// Sends `req` in the client's own body, unstreamed, and reads its usage.
+/// `marked` false takes the marks off the messages: the control, a body with
+/// the system's mark and the automatic breakpoint alone.
+async fn prompt_of(key: &str, model: &str, req: &ChatRequest, marked: bool) -> Prompt {
+    let mut body = serde_json::to_value(build_request(req, model, false)).unwrap();
+    if !marked {
+        for m in body["messages"].as_array_mut().unwrap() {
+            for b in m["content"].as_array_mut().unwrap() {
+                b.as_object_mut().unwrap().remove("cache_control");
+            }
+        }
+    }
+    let response = reqwest::Client::new()
+        .post("https://api.anthropic.com/v1/messages")
+        .header("x-api-key", key)
+        .header("anthropic-version", ANTHROPIC_VERSION)
+        .json(&body)
+        .send()
+        .await
+        .unwrap();
+    let status = response.status();
+    let reply: serde_json::Value = response.json().await.unwrap();
+    assert!(status.is_success(), "{model}: {status} {reply}");
+    let usage = &reply["usage"];
+    let n = |v: &serde_json::Value| v.as_u64().unwrap_or(0);
+    Prompt {
+        read: n(&usage["cache_read_input_tokens"]),
+        written: n(&usage["cache_creation_input_tokens"]),
+        for_an_hour: n(&usage["cache_creation"]["ephemeral_1h_input_tokens"]),
+        plain: n(&usage["input_tokens"]),
+    }
+}
+
+/// A turn of many tool rounds, then the person's next message
+/// (docs/research/prompt-caching.md §9.3). The rounds leave the turn's first
+/// request further back than the automatic breakpoint looks, so the mark on the
+/// person's message before is what finds the conversation; the control, without
+/// it, writes everything after the system message again. Each arm has a nonce of
+/// its own: a cache outlives the run.
+///
+/// `MINDFORK_ANTHROPIC_KEY=… [MINDFORK_LIVE_CACHE_MODELS=a,b] cargo test
+/// a_conversation_is_read_back_past_a_long_turn_live -- --ignored --nocapture`
+#[tokio::test]
+#[ignore = "requires MINDFORK_ANTHROPIC_KEY"]
+async fn a_conversation_is_read_back_past_a_long_turn_live() {
+    let Ok(key) = std::env::var("MINDFORK_ANTHROPIC_KEY") else {
+        eprintln!("skip: MINDFORK_ANTHROPIC_KEY not set");
+        return;
+    };
+    let models =
+        std::env::var("MINDFORK_LIVE_CACHE_MODELS").unwrap_or_else(|_| "claude-haiku-5-5".into());
+    let filler = |what: &str, n: usize| -> String {
+        (0..n)
+            .map(|i| format!("{what} {i}: lamp {} at {:02}:00.\n", i % 7, i % 24))
+            .collect()
+    };
+    for model in models.split(',').map(str::trim) {
+        let mut reads = Vec::new();
+        for marked in [true, false] {
+            let nonce = uuid::Uuid::new_v4();
+            let turn = |messages: Vec<ApiMessage>| ChatRequest {
+                system: Some(format!("Log {nonce}.\n{}", filler("Entry", 400))),
+                messages,
+                sampling: SamplingConfig {
+                    max_tokens: Some(64),
+                    ..Default::default()
+                },
+                tools: vec![ToolSchema {
+                    name: "look".into(),
+                    description: "Looks at a lamp.".into(),
+                    parameters: serde_json::json!({"type": "object", "properties": {}}),
+                }],
+                reuse: Reuse::AfterPerson,
+                ..Default::default()
+            };
+            let mut messages = vec![
+                ApiMessage::user(filler("Note", 200)),
+                ApiMessage::assistant("Noted."),
+                ApiMessage::user("Look at every lamp."),
+            ];
+            let first = prompt_of(&key, model, &turn(messages.clone()), marked).await;
+            for i in 0..24 {
+                let id = format!("toolu_{i:02}");
+                messages.push(ApiMessage::assistant_tool_calls(
+                    "",
+                    vec![ApiToolCall {
+                        id: id.clone(),
+                        name: "look".into(),
+                        arguments: "{}".into(),
+                        thought_signature: None,
+                    }],
+                ));
+                messages.push(ApiMessage::tool(id, format!("Lamp {i} is lit.")));
+            }
+            messages.push(ApiMessage::assistant("All are lit."));
+            messages.push(ApiMessage::user("Thanks. Reply with one word."));
+            let next = prompt_of(&key, model, &turn(messages), marked).await;
+            eprintln!("{model} marked={marked}: {first:?} then {next:?}");
+            assert_eq!(
+                first.read, 0,
+                "{model}: a fresh nonce was read from a cache"
+            );
+            assert_eq!(
+                first.for_an_hour, first.written,
+                "{model}: not kept an hour"
+            );
+            reads.push((first, next));
+        }
+        let [(first, next), (_, control)] = reads[..] else {
+            unreachable!()
+        };
+        // All of the turn's first request but its last few tokens.
+        assert!(
+            next.read + 16 >= first.whole(),
+            "{model}: the conversation was written again: {first:?} then {next:?}"
+        );
+        assert!(
+            control.read < next.read,
+            "{model}: the marks on the messages are not what finds it: {control:?}"
         );
     }
 }

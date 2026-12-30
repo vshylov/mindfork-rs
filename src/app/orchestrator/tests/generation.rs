@@ -2764,6 +2764,7 @@ fn the_estimate_counts_the_tool_schemas() {
         messages: vec![crate::shared::api::ApiMessage::user("hi")],
         sampling: Default::default(),
         tools: Vec::new(),
+        ..Default::default()
     };
     let schema = ToolSchema {
         name: "note_save".into(),

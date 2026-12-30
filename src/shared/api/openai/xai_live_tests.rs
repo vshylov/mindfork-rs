@@ -57,6 +57,7 @@ fn turn(sampling: SamplingConfig) -> ChatRequest {
             ..sampling
         },
         tools: vec![],
+        ..Default::default()
     }
 }
 

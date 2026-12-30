@@ -676,6 +676,7 @@ mod tests {
                 ..Default::default()
             },
             tools: vec![],
+            ..Default::default()
         }
     }
 

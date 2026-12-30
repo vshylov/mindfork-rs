@@ -546,6 +546,7 @@ mod tests {
             messages: Vec::new(),
             sampling: Default::default(),
             tools: Vec::new(),
+            ..Default::default()
         }
     }
 

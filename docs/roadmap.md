@@ -180,8 +180,10 @@ effort tiers and Fabula — have all closed
   pick changes (6 of 8 follow-ups). Each miss costs about 9× the prompt on OpenAI
   6.1 and 7–14× the prefill locally (§2.2 there). User's decision: F1 (e1),
   picking by the chat's opening, behind a probe; (e2) on no-go. **Built, probe
-  GO**: the prefix holds on 8 of 8 follow-ups. Anthropic breakpoints and
-  `prompt_cache_key` remain as above.
+  GO**: the prefix holds on 8 of 8 follow-ups. **Anthropic's marks are built**
+  (2026-12-30, §9 there): a chat asks for an hour, a run for five minutes. What
+  remains: Claude through OpenRouter, whose route caches nothing for it either, and
+  `prompt_cache_key`.
 - **DeepSeek's API — leftovers** ([deepseek-mode.md](history/deepseek-mode.md);
   the mode of its own is built, both stages, 2026-10-19: the key, the picker, the
   window and the image input from DeepSeek's list, the thinking switch typed from
@@ -215,7 +217,9 @@ effort tiers and Fabula — have all closed
   Fabula track ([fabula.md](history/fabula.md) §5): G2 on Claude Sonnet 5.5 (PR 9) read 14 million
   prompt tokens with no cache read, and a character's call grew threefold from the first
   chapter to the second, since it carries every reflection it ever wrote. What would bring it
-  forward: the long form (M4), or a chapter's price on a cloud model.
+  forward: the long form (M4), or a chapter's price on a cloud model. *The characters are
+  gone with the simulation, and Anthropic's cache is read since 2026-12-30
+  ([prompt-caching.md](research/prompt-caching.md) §9).*
 - **Models per role in a story** — **deferred** (the owner's decision, 2026-10-31,
   [research/fabula-engine.md](research/fabula-engine.md) §14–§15). Every role runs on the
   chat's one model. The groundwork it needs is known: a pure client factory taken out of
@@ -223,10 +227,11 @@ effort tiers and Fabula — have all closed
   under the layer rule, a pool of per-role clients over it, and a session budget per
   provider. What would bring it back: M3 showing that one role's quality, not the
   simulation, is what holds a story back. Since B0 the roles are one writer, and it is asked
-  for again: on the owner's idea a story by Claude Opus 5.5 in one pass was preferred to the
-  engine's on `gemini-4-hydrogen` in every reading, so a **model for the writer apart from
-  the chat's** may give more than any prompt. Not measured: the engine on such a model
-  ([research/story-writer-idea.md](research/story-writer-idea.md) §7).
+  for again, as a **model for the writer apart from the chat's**: on the owner's idea the
+  same engine on Claude Opus 5.6 was preferred in all 32 readings, to one pass of the same
+  model and to the engine on `gemini-4-hydrogen` alike, and the owner calls it another level
+  ([research/story-writer-idea.md](research/story-writer-idea.md) §8). To be planned next,
+  with the owner.
 - **A story writer's craft, one change at a time** — **idea**
   ([research/story-writer-idea.md](research/story-writer-idea.md) §7). To be judged each
   against the engine as it stands, since a writer rewritten whole lost to it 0 to 12: the

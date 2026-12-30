@@ -177,7 +177,31 @@ The judging of this section cost $6.19, the whole investigation $36.4.
   not need; every chapter is 1,200 to 2,500 words whatever its matter. Each is a change to be
   judged on its own ([roadmap.md](../roadmap.md)).
 - **A model for the writer apart from the chat's.** The largest distance measured here is
-  between models. The engine on a stronger model was not run.
+  between models. The engine on a stronger model was not run here; §8 did.
 - **`temperature` on Gemini 4.** The writer sends 0.8. Google's documentation says that Gemini
   4 deprecates the sampling parameters and that a later model may refuse them; it is the
   client's matter for every request, not the story's.
+
+## 8. The same engine on Claude Opus 5.6
+
+2026-12-30, after the merge, at the owner's request: §6's story once more, the same
+canon, idea and wishes, on `claude-opus-5-6` over Anthropic's own wire. One story, 129
+calls, 47 minutes, $11.5 with the prompt cache marked by hand; the same calls list at $40
+without it, which is why the marks were built next ([prompt-caching.md](prompt-caching.md)
+§9). Chapters 2 and 3 ended on the window the test sets, 131,072 tokens, at versions 21 and
+20; one revision of 63 repeated the version before.
+
+Judged as in §2.3, both orders, by the two Gemini models:
+
+| The story by the engine on Opus 5.6 against | readings |
+| --- | --- |
+| the owner's by Opus 5.5 in one pass | 4 : 0 |
+| the engine's three on `gemini-4-hydrogen` (§6) | 12 : 0 |
+| the owner's first from the engine | 4 : 0 |
+| three by Opus 5.6 in one pass | 12 : 0 |
+
+- **It is not the model alone.** One pass of the same model lost to the engine 12 to 0, and
+  one of those lost to the owner's Opus 5.5 story 0 to 4, which the engine's beat.
+- **The owner's reading** agrees: noticeably stronger than the stories written on Gemini,
+  "another level".
+- One story of one idea. The probe cost $15.6.

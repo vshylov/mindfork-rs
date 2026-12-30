@@ -16,6 +16,7 @@ use crate::entities::story::{Decision, QuestionBody, fixture_canon};
 use crate::entities::subagent::{RunKind, RunOutcome};
 use crate::features::story::conversation::{ContinueRefusal, PendingAnswer};
 use crate::features::tools::story::conversation as words;
+use crate::shared::api::Reuse;
 use crate::shared::api::contract::ApiRole;
 use crate::shared::storage::story::{StoryDb, story_status_of};
 
@@ -220,6 +221,16 @@ async fn a_story_goes_from_its_canon_to_a_run_on_the_persons_own_words() {
                 .is_some_and(|s| s.contains("You read what a person wrote"))
         })
         .expect("one reading");
+    assert_eq!(listener.reuse, Reuse::Never, "one reading of one reply");
+    let draft = requests
+        .iter()
+        .find(|r| {
+            r.system
+                .as_deref()
+                .is_some_and(|s| s.starts_with("You are a writer."))
+        })
+        .expect("the draft");
+    assert_eq!(draft.reuse, Reuse::Soon, "the critique follows it");
     let asked = &listener.messages[0].content;
     assert!(asked.contains(APPROVAL), "{asked}");
     assert!(

@@ -20,7 +20,7 @@ use tokio_util::sync::CancellationToken;
 use super::super::compaction::{CompactEnd, CompactOrigin};
 use crate::features::compaction::summary_system_message;
 use crate::shared::api::contract::ChatStream;
-use crate::shared::api::{ChatRequest, ServerKind};
+use crate::shared::api::{ChatRequest, Reuse, ServerKind};
 use crate::shared::config::{CompactionSettings, DEFAULT_COMPACTION_SUMMARY_WORDS};
 use crate::shared::i18n::{Lang, locale};
 
@@ -284,6 +284,7 @@ async fn a_conversation_that_is_still_short_is_answered() {
 async fn a_successful_roll_stores_the_summary_and_tells_the_feed() {
     const SUMMARY: &str = "Ранее: обсудили первый и второй вопрос.";
     let backend = RecordingBackend::new(&["ответ один", "ответ два", SUMMARY]);
+    let asked = backend.clone();
     let (dir, cmd_tx, mut evt_rx, handle) = spawn_orch_cfg(Some(backend.clone()), compact_cfg(1));
     let activated = wait_for(&mut evt_rx, |e| matches!(e, AppEvent::ChatActivated { .. }))
         .await
@@ -303,6 +304,11 @@ async fn a_successful_roll_stores_the_summary_and_tells_the_feed() {
         "the event names the chat it is about"
     );
     assert_eq!(summary, SUMMARY, "the event carries what the model wrote");
+    assert_eq!(
+        asked.rolls()[0].reuse,
+        Reuse::Never,
+        "a roll is not repeated"
+    );
 
     cmd_tx.send(AppCommand::Quit).unwrap();
     handle.await.unwrap();
@@ -1497,6 +1503,7 @@ async fn the_collect_keeps_the_figure_only_off_a_stream_that_ended() {
         messages: Vec::new(),
         sampling: Default::default(),
         tools: Vec::new(),
+        ..Default::default()
     };
     let scripted =
         |chunks: Vec<ChatChunk>| Arc::new(MockBackend::scripted(chunks)) as Arc<dyn EngineBackend>;
