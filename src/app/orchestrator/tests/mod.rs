@@ -325,6 +325,7 @@ fn bare_orch_rx() -> (tempfile::TempDir, Orchestrator, UnboundedReceiver<AppEven
         story_board: Arc::default(),
         pending_landings: Vec::new(),
         session_budget_memo: None,
+        writer_budget_memo: None,
         imp_cancel: None,
         imp_gen: None,
         imp_done_tx,

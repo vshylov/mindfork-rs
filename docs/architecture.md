@@ -360,7 +360,7 @@ src/
 │  │  ├─ background_runs.rs sub-agent runs out in the background: seats, landing by id, the notification (spec §9.3.2)
 │  │  ├─ story_runs.rs      a story's run out in the background, the third payload (spec §9.16,
 │  │  │                     docs/history/fabula.md PR 8): its spec and placeholder, the run on the turn's
-│  │  │                     backend under the app's budget, the landing — the record, the
+│  │  │                     backend, or on the client of the story's own writer, under the app's budget, the landing — the record, the
 │  │  │                     notification's body, the chapter's attachment decided against the chat
 │  │  │                     at the landing, the line a quit leaves; the turn's snapshot of the
 │  │  │                     questions waiting, with the person's rows since each was put (PR 9),
@@ -736,7 +736,9 @@ src/
 │  │                        to the provider where it enforces one, else the fallback, a role's own
 │  │                        sampling; schema.rs — Schema, the dialect by construction, printed in
 │  │                        the order declared, and the validator that runs before serde;
-│  │                        dialect.rs — the dialect's own check of the printed JSON; single.rs —
+│  │                        dialect.rs — the dialect's own check of the printed JSON; writer.rs —
+│  │                        who writes, read from the settings with the turn: the chat's model, a
+│  │                        cloud's with its client, or what is missing of one; single.rs —
 │  │                        B0, one writer in one session (`LlmPort::session`), rebuilt from the
 │  │                        call log on a resume; an `Ask` names the chapter it writes (M3's story
 │  │                        at `b0/`, chapter n at `ch<n>/b0/`); a version that comes back
@@ -753,8 +755,7 @@ src/
 │  │                        filling the gaps, the title from the `story_create` call; board.rs — the story runs out: a story claimed
 │  │                        by one run at a time, the call each is in, what `story_status` and a
 │  │                        quit read; run.rs — a run as the app starts it (PR 8): the story opened
-│  │                        from its chat's directory, the writer on the chat's model, the window
-│  │                        the settings or the engine name, the time limit cancelling the calls so
+│  │                        from its chat's directory, the window the settings or the engine name, the time limit cancelling the calls so
 │  │                        the engine stops at a turn, the landing's data read from the stores;
 │  │                        answer.rs — the person's reply to a pause read by one
 │  │                        schema-constrained call (the Listener), conservatively, and the
@@ -1014,6 +1015,9 @@ src/
    │  │                     `output_config.format` beside the effort; thinking off as `disabled`, or in the
    │  │                     shape a model's refusal names — `between_tools`, the lowest effort — kept per client;
    │  │                     the prompt cache marked by `ChatRequest::reuse`, the one wire that reads it)
+   │  ├─ cloud.rs           a cloud's chat client from its section and key (`cloud_client`): the one
+   │  │                     place that knows which wire a provider speaks, for the supervisor's
+   │  │                     engines and a story's writer; the key's resolution, stored before env
    │  ├─ catalogue.rs       the provider's model catalogue behind the settings picker: eight
    │  │                     endpoint shapes (OpenAI-compatible / Gemini native / Anthropic /
    │  │                     xAI language-models / OpenRouter's text models / OpenRouter's

@@ -17,9 +17,11 @@ use crate::features::story::board::RunView;
 use crate::features::story::conversation::{
     ContinueRefusal, CreateRefusal, PendingAnswer, Resolved, StoryFiles,
 };
+use crate::features::story::writer::NoWriter;
 use crate::features::tools::Tool;
 use crate::features::tools::story::question_text;
 use crate::features::tools::testkit::ctx_with_storage_lang;
+use crate::shared::config::CloudProvider;
 use crate::shared::i18n::{Lang, Locale, locale};
 use crate::shared::storage::story::story_status_of;
 
@@ -318,9 +320,19 @@ fn every_text_reads_filled_in_both_languages() {
             Some(resolved(&chapter, Decision::Approve)),
             Some(resolved(&chapter, Decision::Change)),
         ] {
-            let started = started_text(loc, "harbour", resolved.as_ref(), "chat://abc");
+            let started = started_text(loc, "harbour", resolved.as_ref(), "chat://abc", None);
             filled(&started);
             assert!(started.contains("chat://abc"), "{started}");
+            // A writer of its own is named; the chat's model is not.
+            let own = started_text(
+                loc,
+                "harbour",
+                resolved.as_ref(),
+                "chat://abc",
+                Some("opus"),
+            );
+            filled(&own);
+            assert!(own.contains("opus") && own.len() > started.len(), "{own}");
             filled(&brief_text(loc, resolved.as_ref()));
         }
         // A woken turn's resume says the decision is the user's and names
@@ -330,6 +342,19 @@ fn every_text_reads_filled_in_both_languages() {
             woken.contains("story_continue") && woken.contains("harbour"),
             "{woken}"
         );
+        // A writer that cannot be asked: whose it is, that the answer is kept
+        // for the story named, and the call to make once it is mended.
+        for what in [
+            NoWriter::Model(CloudProvider::Claude),
+            NoWriter::Key(CloudProvider::Claude),
+        ] {
+            let text =
+                continue_refusal_text(loc, "harbour", &ContinueRefusal::NoWriter(what), None);
+            filled(&text);
+            for want in ["Claude", "harbour", "story_continue"] {
+                assert!(text.contains(want), "{want:?} not in {text}");
+            }
+        }
         filled(&canon_change_text(loc, "harbour", "- Make Mara older."));
         filled(&finished_text(loc, "harbour", 2));
         let line = reminder(loc, &[pending.clone(), pending.clone()]).unwrap();

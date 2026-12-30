@@ -2,11 +2,11 @@
 # Generated from PRIVACY.md by tools/site_legal_pages.py - do not edit.
 title = "Privacy policy"
 description = "What mindfork keeps on your machine, what leaves it and only on which setting of yours, and what reaches its author — which is nothing."
-updated = "2026-12-17"
+updated = "2026-12-30"
 template = "doc.html"
 +++
 
-Effective **2026-12-17**. It covers three things that are easy to confuse: the
+Effective **2026-12-30**. It covers three things that are easy to confuse: the
 **mindfork application**, the website **mindfork.io**, and the project's
 presence on **GitHub**. They have very different answers, so they are kept
 apart below.
@@ -166,7 +166,9 @@ compacting a long history into a rolling summary, summarizing a page that
 them on — reflection, the notes/self-model consolidation passes, naming a
 pasted picture by what it shows (the picture is sent to the chat's model once
 more, as soon as you paste it), and the chapters of a story, each written in the
-background in some fifty requests.
+background in some fifty requests. Those go to the chat's model, or, once you choose a
+writer in *Tools → Story writing*, to the provider you chose: the story's canon, your
+messages and files it was made from, its chapters and what you asked of them.
 
 **Probes.** In managed and external mode the app asks the server `/health` and
 `/props`, and `GET /models` for what it is running — the model's name, context

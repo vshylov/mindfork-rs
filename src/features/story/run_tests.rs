@@ -68,6 +68,7 @@ fn spec_in(dir: &std::path::Path) -> StoryRun {
         window: None,
         timeout: Duration::from_secs(60),
         fallback_only: false,
+        writer: None,
     }
 }
 

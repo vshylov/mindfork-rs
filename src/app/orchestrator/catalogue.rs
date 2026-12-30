@@ -59,7 +59,7 @@ impl Orchestrator {
     ///
     /// The key follows exactly the rule a request follows — a stored key first,
     /// then the environment variable the slot names
-    /// ([`resolve_api_key`](crate::app::supervisor::resolve_api_key)) — so the
+    /// ([`resolve_api_key`](crate::shared::api::cloud::resolve_api_key)) — so the
     /// picker cannot claim "no key" for a setup that chats perfectly well.
     pub(super) fn catalogue_request(
         &self,
@@ -123,6 +123,20 @@ impl Orchestrator {
                 cfg.impersonation_engine.cloud(),
                 cfg.impersonation_engine.secret_key(),
             ),
+            // A story's writer has the provider's own section and key.
+            ModelSlot::StoryWriter => {
+                let writer = &cfg.tools.story_writer;
+                let provider = writer
+                    .mode
+                    .cloud_provider()
+                    .ok_or(CatalogueError::NotConfigured)?;
+                (
+                    ServerMode::of_cloud(provider),
+                    &cfg.engine.external,
+                    Some(cfg.engine.section(provider)),
+                    writer.secret_key(),
+                )
+            }
             ModelSlot::Embedder => (
                 cfg.embed.mode,
                 &cfg.embed.external,
@@ -139,7 +153,8 @@ impl Orchestrator {
         };
         let stored = secret
             .and_then(|k| crate::shared::secrets::stored_key(&cfg.api_keys, &k.storage_name()));
-        let key = crate::app::supervisor::resolve_api_key(stored.as_deref(), env.as_deref()).ok();
+        let key =
+            crate::shared::api::cloud::resolve_api_key(stored.as_deref(), env.as_deref()).ok();
         let mut request = source(slot, mode, external, cloud, key)?;
         // The switch is the provider's, not the engine's: the model list is a
         // request to the gateway like any other, and is named — or not — with
@@ -261,7 +276,9 @@ fn source(
                 ModelSlot::Transcription => CatalogueShape::OpenRouterTranscription,
                 ModelSlot::Video => CatalogueShape::OpenRouterVideo,
                 ModelSlot::Image => CatalogueShape::OpenRouterImages,
-                ModelSlot::Assistant | ModelSlot::Impersonation => CatalogueShape::OpenRouter,
+                ModelSlot::Assistant | ModelSlot::Impersonation | ModelSlot::StoryWriter => {
+                    CatalogueShape::OpenRouter
+                }
             };
             let base = cloud
                 .and_then(|c| c.url.as_deref())

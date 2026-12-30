@@ -4207,6 +4207,15 @@ impl BackgroundStart {
         }
     }
 
+    /// The provider a story's own writer is on and the streams it allows;
+    /// `None` for every run on the chat's engine.
+    pub(super) fn story_writer(&self) -> Option<(crate::shared::config::CloudProvider, u32)> {
+        match &self.spec {
+            RunSpec::Story(spec) => spec.writer().map(|w| (w.provider, w.sessions)),
+            RunSpec::Subagent(_) | RunSpec::Dialogue(_) => None,
+        }
+    }
+
     /// The run as it will land, before it runs: what the orchestrator's
     /// mirror starts from (the same shape `ChildStarted` carries).
     pub(super) fn placeholder(&self) -> SubagentRun {

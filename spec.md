@@ -2831,8 +2831,8 @@ what it charged for it.
 
 ### 9.16. The story tools (Fabula, experimental)
 
-Fabula is a story engine run from the chat. Each chapter is written by one writer,
-the chat's own model, in a session of its own: a draft, then a critique and a
+Fabula is a story engine run from the chat. Each chapter is written by one writer —
+the chat's own model, or one chosen for it (*The writer's model* below) — in a session of its own: a draft, then a critique and a
 revision at a time (docs/history/fabula.md §6, T25–T27). The simulation it was built around —
 characters proposing actions, a World Master committing them to a branched event
 log, an Author picking a branch and reviewers returning notes — lost to that writer
@@ -2922,10 +2922,24 @@ they like, or asks for changes.
   the landing by id, the notification and its wake, `/subagents stop` and `F6`,
   the tasks screen, a slot of `tools.subagent_background_max` (docs/history/fabula.md §6,
   T7 (a)). It takes the story **from where it stands to its next pause** — the
-  canon's approval (P1) or a chapter's checkpoint (P2) — on the chat's own engine,
-  each call under the app's session budget, so at `sessions = 1` a chapter's calls
+  canon's approval (P1) or a chapter's checkpoint (P2) — on the chat's own engine or
+  its writer's, each call under the app's session budget, so at `sessions = 1` a chapter's calls
   and the chat's turns take turns request by request. A story has one run at a
   time; a second is refused with the first one's address.
+- **The writer's model** ([docs/research/story-writer-model.md](docs/research/story-writer-model.md)).
+  `tools.story_writer` names who writes the chapters: `shared`, the default — the chat's
+  model, whatever engine it is on — or one of the six clouds, with a model kept for each.
+  Its key is the provider's stored one, its address, its key's variable and its `sessions`
+  those of the provider's section under *Model/server*, whichever mode the chat is in; its
+  sampling is the engine's and is not set. The writer has the chapters alone: the chat's
+  model composes the canon, asks the questions and reads the person's answers. It is read
+  when a run starts, so a change counts from the next chapter, or from where a stopped one
+  goes on. On the provider the chat is on, it shares the chat's session budget; on another
+  it has one of its own, so neither waits for the other. A cloud with no model chosen or no
+  key **starts no run**, and the tool says which is missing: the chat's model never writes in
+  its place. The person's answer is kept, and what needs no writer — the last chapter
+  accepted, a change to the canon — goes through. The started line and the landing name
+  the model. No price is shown beforehand: the application knows none.
 - **A chapter** (docs/history/fabula.md §6, T25–T27) is a session of the writer's, its
   turns sent as the conversation they are, at a medium effort with room for 32,000
   tokens a reply. It is given the canon, **the idea in the person's own words** and what
@@ -2958,7 +2972,8 @@ they like, or asks for changes.
   its last version written, asked about at P2 — or, with no version yet, stops the
   run there. The model's window ends it the same way, before a critique and
   revision that would not fit: `compaction.context_tokens` where it is typed, a
-  managed server's `-c`, else what the engine reports, else 131,072 tokens.
+  managed server's `-c`, else what the engine reports, else 131,072 tokens. The first
+  two are the chat model's, and are not read for a writer of its own.
 - **The landing.** The chapter a checkpoint asks about is attached to the chat as
   `<story> — chapter <n>.md` ([§9.7](#97-chat-file-attachments-file-attach)),
   decided inline or by reference against the chat's budget at the landing and
@@ -4898,8 +4913,10 @@ section and subsection), `Esc` — cancel.
   `subagent_background_wake`, `subagent_background_max`), *Web search*,
   *Python* (a switch + the path), *Video (YouTube)* (who watches, and with
   what — below), *Image generation* (below), *Files* (access + a sandbox
-  directory), and last *Story writing (experimental)* — `story`, off, then
-  `story_run_timeout_secs`, `story_budget_tokens` and `story_budget_usd`
+  directory), and last *Story writing (experimental)* — `story`, off, then *Story:
+  writer* (`story_writer`: the chat's model, or a cloud) and, for a cloud, its model —
+  `Enter` lists the provider's chat models —, that provider's API key and, under
+  `openrouter`, *Name the app to OpenRouter*; then `story_run_timeout_secs`, `story_budget_tokens` and `story_budget_usd`
   ([9.16](#916-the-story-tools-fabula-experimental)).
 
   **The *Image generation* group** ([9.15](#915-drawing-a-picture-image_generate))

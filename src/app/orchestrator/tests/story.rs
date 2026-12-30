@@ -55,6 +55,7 @@ where
         window: None,
         timeout: Duration::from_secs(60),
         fallback_only: false,
+        writer: None,
     };
     write_story(&run.db, &run.log, write).await;
     let run_id = run.run;
@@ -277,6 +278,7 @@ fn a_story_records_end_reads_as_the_run_ended() {
             window: None,
             timeout: Duration::from_secs(1),
             fallback_only: false,
+            writer: None,
         },
         "The harbour".to_owned(),
         "Write chapter 1.".to_owned(),

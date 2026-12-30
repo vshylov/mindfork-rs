@@ -19,6 +19,7 @@ use uuid::Uuid;
 use super::super::story_runs::StorySpec;
 use super::{BackgroundStart, CallResult, RunSpec, SharedParts, TurnLoop, TurnProgress};
 use crate::features::story::conversation::{self, Answering, Continued, Listener};
+use crate::features::story::writer::OwnWriter;
 use crate::features::tools::story::STORY_CONTINUE_ID;
 use crate::features::tools::story::conversation as words;
 use crate::shared::api::contract::ApiToolCall;
@@ -86,7 +87,7 @@ impl TurnLoop<'_> {
                 cancel: self.cancel.child_token(),
                 fallback_only: self.ctx.story_params.fallback_only,
             },
-            self.ctx.story_params.budget(),
+            self.ctx.story_params.terms(),
         )
         .await;
         let resolved = match prepared {
@@ -108,6 +109,7 @@ impl TurnLoop<'_> {
             .ctx
             .story_params
             .run((self.ctx.chat_id, id, run), &files, &model);
+        let writer = story_run.writer.as_ref().map(OwnWriter::name);
         let spec = StorySpec::new(
             story_run,
             id.to_owned(),
@@ -121,6 +123,7 @@ impl TurnLoop<'_> {
             id,
             resolved.as_ref(),
             &crate::features::chat_links::uri(run),
+            writer.as_deref(),
         );
         self.progress(TurnProgress::BackgroundStart(Box::new(BackgroundStart {
             spec: RunSpec::Story(Box::new(spec)),

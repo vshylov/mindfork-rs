@@ -6281,23 +6281,24 @@ fn background_rows_save_their_fields() {
 // ---------- Stories (tools.story*, docs/history/fabula.md §4, PR 8) ----------
 
 /// The story rows are a group of their own, the last of the Tools section:
-/// the switch (off), the run's time limit, the chapter's token budget and its
+/// the switch (off), the writer (the chat's model), the run's time limit, the chapter's token budget and its
 /// dollar budget (empty — none), each described.
 #[test]
 fn story_rows_close_the_tools_section_in_a_group_of_their_own() {
     let s = screen();
     let rows = s.tool_fields();
-    let ids: Vec<FieldId> = rows.iter().rev().take(4).rev().map(|r| r.id).collect();
+    let ids: Vec<FieldId> = rows.iter().rev().take(5).rev().map(|r| r.id).collect();
     assert_eq!(
         ids,
         [
             FieldId::TStory,
+            FieldId::TStoryWriter,
             FieldId::TStoryTimeout,
             FieldId::TStoryBudgetTokens,
             FieldId::TStoryBudgetUsd,
         ]
     );
-    let first = rows.len() - 4;
+    let first = rows.len() - 5;
     assert_ne!(
         rows[first].group,
         rows[first - 1].group,
@@ -6308,9 +6309,91 @@ fn story_rows_close_the_tools_section_in_a_group_of_their_own() {
         assert!(r.description.is_some(), "{:?} is described", r.id);
     }
     assert!(matches!(rows[first].kind, FieldKind::Toggle(false)));
-    assert!(matches!(&rows[first + 1].kind, FieldKind::Text(v) if v == "21600"));
-    assert!(matches!(&rows[first + 2].kind, FieldKind::Text(v) if v == "6000000"));
-    assert!(matches!(&rows[first + 3].kind, FieldKind::Text(v) if v.is_empty()));
+    assert!(matches!(&rows[first + 2].kind, FieldKind::Text(v) if v == "21600"));
+    assert!(matches!(&rows[first + 3].kind, FieldKind::Text(v) if v == "6000000"));
+    assert!(matches!(&rows[first + 4].kind, FieldKind::Text(v) if v.is_empty()));
+}
+
+/// The writer's rows (docs/research/story-writer-model.md): the chat's model
+/// needs none; a cloud brings its model and its one key, named as its own, and the
+/// gateway its provider-wide switch — each described, in every language.
+#[test]
+fn a_storys_writer_brings_its_model_and_its_providers_key() {
+    use crate::shared::config::StoryWriterMode;
+    for lang in crate::shared::i18n::Lang::ALL.iter().copied() {
+        for mode in StoryWriterMode::ALL {
+            let mut s = screen();
+            s.config.interface.language = lang;
+            s.config.tools.story_writer.mode = mode;
+            let rows = s.tool_fields();
+            let at = |id| rows.iter().position(|r| r.id == id).unwrap();
+            let between = &rows[at(FieldId::TStoryWriter) + 1..at(FieldId::TStoryTimeout)];
+            let ids: Vec<FieldId> = between.iter().map(|r| r.id).collect();
+            let mut expected = Vec::new();
+            if let Some(provider) = mode.cloud_provider() {
+                expected = vec![FieldId::TStoryWriterModel, FieldId::TStoryWriterKey];
+                if provider == CloudProvider::OpenRouter {
+                    expected.push(FieldId::GatewayAttribution);
+                }
+                assert!(
+                    between[1].label.contains(provider.display_name()),
+                    "{}",
+                    between[1].label
+                );
+                assert_eq!(
+                    s.secret_field_key(FieldId::TStoryWriterKey),
+                    Some(SecretKey::Provider(provider))
+                );
+            }
+            assert_eq!(ids, expected, "{lang:?} {mode:?}");
+            assert!(between.iter().all(|r| r.description.is_some()));
+        }
+    }
+    assert!(super::helpers::is_secret_field(FieldId::TStoryWriterKey));
+}
+
+/// The writer cycles from the chat's model through the clouds; `Enter` on its
+/// model asks for that provider's list, a pick is kept, and each cloud keeps its
+/// own.
+#[test]
+fn a_storys_writer_is_picked_from_its_providers_list() {
+    use crate::shared::config::StoryWriterMode;
+    let mut s = screen();
+    let to = |s: &mut SettingsScreen, id: FieldId| {
+        goto_section(s, Section::Tools);
+        goto_field(s, id);
+    };
+    to(&mut s, FieldId::TStoryWriter);
+    for want in [
+        StoryWriterMode::OpenAi,
+        StoryWriterMode::Gemini,
+        StoryWriterMode::Claude,
+    ] {
+        match s.handle_key(key(KeyCode::Right)) {
+            Some(SettingsIntent::SaveConfig(c)) => assert_eq!(c.tools.story_writer.mode, want),
+            other => panic!("expected SaveConfig, got {other:?}"),
+        }
+    }
+    to(&mut s, FieldId::TStoryWriterModel);
+    assert_eq!(
+        s.handle_key(key(KeyCode::Enter)),
+        Some(SettingsIntent::ListModels(ModelSlot::StoryWriter))
+    );
+    s.set_model_catalogue(
+        ModelSlot::StoryWriter,
+        Ok(vec![cat("claude-opus-5-6", None, ModelRole::Chat)].into()),
+    );
+    match s.handle_key(key(KeyCode::Enter)) {
+        Some(SettingsIntent::SaveConfig(c)) => {
+            assert_eq!(c.tools.story_writer.model(), Some("claude-opus-5-6"));
+        }
+        other => panic!("expected SaveConfig, got {other:?}"),
+    }
+    let writer = &mut s.config.tools.story_writer;
+    writer.mode = StoryWriterMode::Grok;
+    assert_eq!(writer.model(), None, "Grok has none chosen");
+    writer.mode = StoryWriterMode::Claude;
+    assert_eq!(writer.model(), Some("claude-opus-5-6"), "Claude's is kept");
 }
 
 /// The switch toggles; the limit and the token budget store what is typed;

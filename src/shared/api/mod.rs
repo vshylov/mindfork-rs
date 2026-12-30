@@ -7,6 +7,7 @@
 
 pub mod anthropic;
 pub mod catalogue;
+pub mod cloud;
 pub mod contract;
 pub mod effort;
 pub mod embed_policy;

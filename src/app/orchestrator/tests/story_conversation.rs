@@ -293,6 +293,155 @@ async fn a_story_goes_from_its_canon_to_a_run_on_the_persons_own_words() {
     assert!(closing.contains("ch1/b0/t1"), "{closing}");
 }
 
+/// The chat's side of a story up to the approval's run, for the tests of who
+/// writes it: the canon made, approved, and `story_continue` called once.
+fn to_the_run() -> Vec<Script> {
+    vec![
+        call("c1", "story_create", &create_args()),
+        text("Here is the canon. Do you approve it?"),
+        call("c2", "story_continue", r#"{"story": "the-harbour"}"#),
+        text("Done."),
+    ]
+}
+
+/// Plays [`to_the_run`] under `config` until `ended`, quits, and returns the
+/// chat as it was stored.
+async fn played(
+    backend: &Arc<KeyedRecorder>,
+    config: AppConfig,
+    ended: impl Fn(&AppEvent) -> bool,
+) -> Chat {
+    let (dir, cmd_tx, mut rx, handle) =
+        spawn_orch_cfg(Some(backend.clone() as Arc<dyn EngineBackend>), config);
+    let active = wait_for(&mut rx, |e| matches!(e, AppEvent::ChatActivated { .. })).await;
+    let Some(AppEvent::ChatActivated { id: chat, .. }) = active else {
+        unreachable!()
+    };
+    cmd_tx.send(AppCommand::SendMessage(FIRST.into())).unwrap();
+    wait_for(&mut rx, |e| matches!(e, AppEvent::Finished { .. }))
+        .await
+        .unwrap();
+    cmd_tx
+        .send(AppCommand::SendMessage(APPROVAL.into()))
+        .unwrap();
+    wait_for(&mut rx, ended).await.expect("the run's end");
+    cmd_tx.send(AppCommand::Quit).unwrap();
+    handle.await.unwrap();
+    load(dir.path(), chat)
+}
+
+/// The settings with Claude on `url` as the stories' writer; its key is in a
+/// variable every machine has.
+fn written_by_claude(url: String) -> AppConfig {
+    let mut config = cfg();
+    config.tools.story_writer.mode = crate::shared::config::StoryWriterMode::Claude;
+    config.tools.story_writer.set_model("claude-opus-5-6");
+    config.engine.claude.url = Some(url);
+    config.engine.claude.api_key_env = Some("PATH".to_owned());
+    config
+}
+
+/// A story whose writer is a cloud's model is written there and nowhere else:
+/// the draft is asked of that provider, by its own wire and under the model
+/// chosen, while the chat's engine still answers the person and reads their
+/// reply. The started line and the landing name the writer
+/// (docs/research/story-writer-model.md §3).
+#[tokio::test]
+async fn a_story_is_written_by_the_model_the_settings_name() {
+    use crate::shared::api::sse_stub::{BAD_REQUEST, JSON, serve_in_turn};
+    const REFUSAL: &str =
+        r#"{"type":"error","error":{"type":"invalid_request_error","message":"no such luck"}}"#;
+    let (url, asked) = serve_in_turn(&[(BAD_REQUEST, JSON, REFUSAL)]);
+    let backend = backend(to_the_run());
+    let out = std::cell::Cell::new(false);
+    let chat = played(&backend, written_by_claude(url), |e| {
+        if let AppEvent::BackgroundRuns { out: n } = e {
+            let was = out.replace(*n > 0);
+            return was && *n == 0;
+        }
+        false
+    })
+    .await;
+
+    let bodies = asked.join().unwrap();
+    let body: serde_json::Value = serde_json::from_str(&bodies[0]).expect("one request");
+    assert_eq!(body["model"], "claude-opus-5-6");
+    assert!(body.to_string().contains("You are a writer."), "{body}");
+    let systems: Vec<String> = backend
+        .requests()
+        .into_iter()
+        .filter_map(|r| r.system)
+        .collect();
+    assert!(!systems.iter().any(|s| s.starts_with("You are a writer.")));
+    assert!(
+        systems
+            .iter()
+            .any(|s| s.contains("You read what a person wrote")),
+        "the chat's model reads the answer"
+    );
+    let started = &chat
+        .messages
+        .iter()
+        .find(|m| m.tool_call_id.as_deref() == Some("c2"));
+    assert!(started.unwrap().text.contains("claude-opus-5-6 (Claude)"));
+    let landing = chat.messages.iter().find(|m| m.is_notification()).unwrap();
+    for want in ["claude-opus-5-6 (Claude)", "no such luck"] {
+        assert!(
+            landing.text.contains(want),
+            "{want:?} not in {}",
+            landing.text
+        );
+    }
+}
+
+/// A writer with no key starts nothing — the chat's model does not write in its
+/// place — and the assistant is told why; the background slot is given back.
+#[tokio::test]
+async fn a_writer_with_no_key_starts_no_run() {
+    use crate::features::story::writer::NoWriter;
+    let mut config = written_by_claude("http://127.0.0.1:9".to_owned());
+    config.engine.claude.api_key_env = None;
+    let backend = backend(to_the_run());
+    let chat = played(&backend, config, |e| matches!(e, AppEvent::Finished { .. })).await;
+    let loc = crate::shared::i18n::locale(crate::shared::i18n::Lang::default());
+    let what = NoWriter::Key(crate::shared::config::CloudProvider::Claude);
+    let refused = chat
+        .messages
+        .iter()
+        .find(|m| m.tool_call_id.as_deref() == Some("c2"))
+        .unwrap();
+    assert_eq!(
+        refused.text,
+        words::continue_refusal_text(loc, "the-harbour", &ContinueRefusal::NoWriter(what), None)
+    );
+    let asked_to_write = |r: &crate::shared::api::ChatRequest| {
+        r.system
+            .as_deref()
+            .is_some_and(|s| s.starts_with("You are a writer."))
+    };
+    assert!(!backend.requests().iter().any(asked_to_write));
+}
+
+/// Whose budget a writer streams under (docs/research/story-writer-model.md §4,
+/// W3): the chat's while the chat is on the same provider, and otherwise one of
+/// its own, the same for every story there until its size changes.
+#[tokio::test]
+async fn a_writer_shares_the_chats_budget_only_on_the_chats_provider() {
+    use crate::shared::config::{CloudProvider, ServerMode};
+    let (_dir, mut orch) = bare_orch();
+    let chats = orch.session_budget();
+    let own = orch.writer_budget(CloudProvider::Claude, 1);
+    assert!(!Arc::ptr_eq(&own, &chats), "the chat is on a local server");
+    let again = orch.writer_budget(CloudProvider::Claude, 1);
+    assert!(Arc::ptr_eq(&own, &again), "two stories count together");
+    let wider = orch.writer_budget(CloudProvider::Claude, 2);
+    assert!(!Arc::ptr_eq(&own, &wider));
+    orch.config.engine.mode = ServerMode::Claude;
+    let chats = orch.session_budget();
+    let shared = orch.writer_budget(CloudProvider::Claude, 1);
+    assert!(Arc::ptr_eq(&shared, &chats), "one account");
+}
+
 /// A turn the app woke on a notification answers no message of the
 /// person's: `story_continue` there is refused even when their reply sits in
 /// the chat, and no reading is made.

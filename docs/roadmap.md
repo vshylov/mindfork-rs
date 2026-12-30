@@ -220,18 +220,11 @@ effort tiers and Fabula — have all closed
   forward: the long form (M4), or a chapter's price on a cloud model. *The characters are
   gone with the simulation, and Anthropic's cache is read since 2026-12-30
   ([prompt-caching.md](research/prompt-caching.md) §9).*
-- **Models per role in a story** — **deferred** (the owner's decision, 2026-10-31,
-  [research/fabula-engine.md](research/fabula-engine.md) §14–§15). Every role runs on the
-  chat's one model. The groundwork it needs is known: a pure client factory taken out of
-  `cloud_chat_setup` and moved into `shared/api`, so the engine in `features` can reach it
-  under the layer rule, a pool of per-role clients over it, and a session budget per
-  provider. What would bring it back: M3 showing that one role's quality, not the
-  simulation, is what holds a story back. Since B0 the roles are one writer, and it is asked
-  for again, as a **model for the writer apart from the chat's**: on the owner's idea the
-  same engine on Claude Opus 5.6 was preferred in all 32 readings, to one pass of the same
-  model and to the engine on `gemini-4-hydrogen` alike, and the owner calls it another level
-  ([research/story-writer-idea.md](research/story-writer-idea.md) §8). To be planned next,
-  with the owner.
+- **More of a story's writer to choose** — **on demand**
+  ([research/story-writer-model.md](research/story-writer-model.md) §5). The writer has a
+  model of its own since 2026-12-30, one for every story and on a cloud. Left out by the
+  owner's choice: a writer per story or per profile, an external server for it, its
+  sampling, and a price beforehand, which would need prices the application does not have.
 - **A story writer's craft, one change at a time** — **idea**
   ([research/story-writer-idea.md](research/story-writer-idea.md) §7). To be judged each
   against the engine as it stands, since a writer rewritten whole lost to it 0 to 12: the

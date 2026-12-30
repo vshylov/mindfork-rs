@@ -25,8 +25,8 @@ use crate::features::tools::meta::{ToolGate, ToolInfo};
 use crate::shared::config::{
     AppConfig, AutoTitleMode, CloudProvider, CloudSettings, FlashAttn, ImageGenProvider,
     ImpersonationMode, ManagedSettings, McpServerConfig, MediaResolution, NoteOrder, PythonMode,
-    SecretSlot, ServerMode, SpecType, SttMode, Theme, ThemeMode, TtsCloudSettings, TtsMode,
-    VideoProvider,
+    SecretSlot, ServerMode, SpecType, StoryWriterMode, SttMode, Theme, ThemeMode, TtsCloudSettings,
+    TtsMode, VideoProvider,
 };
 use crate::shared::embed_prefix::EmbedConvention;
 use crate::shared::i18n::Locale;
@@ -688,6 +688,14 @@ enum FieldId {
     TQuitSettle,
     /// Offer the story tools (`tools.story`, docs/history/fabula.md), off by default.
     TStory,
+    /// Who writes a story's chapters (`tools.story_writer.mode`,
+    /// docs/research/story-writer-model.md): the chat's model, or a cloud's.
+    TStoryWriter,
+    /// The model on the cloud chosen; each cloud keeps its own.
+    TStoryWriterModel,
+    /// The **stored** key of that cloud (ADR 0008), entered here for the reason
+    /// [`FieldId::VideoApiKey`] is.
+    TStoryWriterKey,
     /// The time limit of one story run, in seconds (`tools.story_run_timeout_secs`).
     TStoryTimeout,
     /// A chapter's token budget (`tools.story_budget_tokens`; 0 — none).

@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use super::{
     Answering, ContinueRefusal, Continued, CreateRefusal, Listener, PendingAnswer, Resolved,
-    StoryFiles, create, prepare, story_id,
+    StoryFiles, Terms, create, prepare, story_id,
 };
 use crate::entities::story::{
     Canon, ChapterArc, Decision, Question, QuestionBody, VersionOrigin, fixture_canon,
@@ -19,6 +19,7 @@ use crate::entities::story::{
 use crate::features::story::answer::UserRow;
 use crate::features::story::board::StoryBoard;
 use crate::features::story::idea::IdeaPart;
+use crate::features::story::writer::NoWriter;
 use crate::shared::api::contract::{ChatChunk, FinishReason};
 use crate::shared::api::mock::MockBackend;
 use crate::shared::storage::story::{StoryDb, story_status_of};
@@ -29,7 +30,7 @@ struct Fixture {
     files: StoryFiles,
     board: StoryBoard,
     chat: Uuid,
-    budget: crate::features::story::single_story::Budget,
+    terms: Terms,
 }
 
 fn fixture() -> Fixture {
@@ -43,7 +44,7 @@ fn fixture() -> Fixture {
         files,
         board: StoryBoard::new(),
         chat: Uuid::new_v4(),
-        budget: Default::default(),
+        terms: Terms::default(),
     }
 }
 
@@ -77,7 +78,7 @@ impl Fixture {
                 cancel: CancellationToken::new(),
                 fallback_only: false,
             },
-            self.budget,
+            self.terms,
         )
         .await;
         (run, prepared)
@@ -547,7 +548,7 @@ async fn a_spent_chapter_starts_no_run_and_keeps_the_answer() {
         drop(log);
         db.close().await.unwrap();
     }
-    f.budget = crate::features::story::single_story::Budget {
+    f.terms.budget = crate::features::story::single_story::Budget {
         tokens: Some(1_000),
         usd: None,
     };
@@ -571,7 +572,7 @@ async fn a_spent_chapter_starts_no_run_and_keeps_the_answer() {
     );
     assert!(f.status().canon_approved, "the answer is kept");
     // With room, the same story resumes.
-    f.budget = crate::features::story::single_story::Budget {
+    f.terms.budget = crate::features::story::single_story::Budget {
         tokens: Some(5_000),
         usd: None,
     };
@@ -581,6 +582,47 @@ async fn a_spent_chapter_starts_no_run_and_keeps_the_answer() {
         notes: None,
     };
     let (run, resumed) = f.prepare(none, reading(json!({}))).await;
+    assert_eq!(resumed, Ok(Continued::Start(None)));
+    f.board.release(run);
+}
+
+/// A writer the settings name and cannot be asked starts no run, and the
+/// person's answer is kept: once it can be, the story goes on from it, unasked
+/// again. What needs no writer — here a change to the canon — is not refused
+/// (docs/research/story-writer-model.md §4, W2).
+#[tokio::test]
+async fn a_missing_writer_starts_no_run_and_keeps_the_answer() {
+    use crate::shared::config::CloudProvider;
+    let mut f = fixture();
+    let what = NoWriter::Key(CloudProvider::Claude);
+    f.terms.no_writer = Some(what);
+    let p1 = f.create(&fixture_canon(), false).await.unwrap();
+    let p = pending(&p1, &["Make Mara older."]);
+    let change = json!({"answers": [], "changes": ["Make Mara older."], "decision": "change"});
+    let (_, changed) = f.prepare(answering(&p), reading(change)).await;
+    assert!(
+        matches!(changed, Ok(Continued::CanonChange(_))),
+        "{changed:?}"
+    );
+
+    let revised = f.create(&fixture_canon(), true).await.unwrap();
+    let p = pending(&revised, &["Approved."]);
+    let approve = json!({"answers": [], "changes": [], "decision": "approve"});
+    let (_, refused) = f.prepare(answering(&p), reading(approve)).await;
+    assert_eq!(refused, Err(ContinueRefusal::NoWriter(what)));
+    assert!(
+        f.board.of_chat(f.chat).is_empty(),
+        "the story is given back"
+    );
+    assert!(f.status().canon_approved, "the answer is kept");
+
+    f.terms.no_writer = None;
+    let go_on = Answering {
+        pending: None,
+        answering: true,
+        notes: None,
+    };
+    let (run, resumed) = f.prepare(go_on, reading(json!({}))).await;
     assert_eq!(resumed, Ok(Continued::Start(None)));
     f.board.release(run);
 }

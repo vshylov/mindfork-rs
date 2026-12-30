@@ -379,6 +379,7 @@ impl ToolParams {
                 cfg.engine.mode,
                 cfg.engine.managed.spec_type,
                 story_window(cfg),
+                crate::features::story::writer::Writer::of(cfg),
             ),
         }
     }

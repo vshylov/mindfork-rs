@@ -177,6 +177,18 @@ impl ServerMode {
         }
     }
 
+    /// The mode of `provider`: the inverse of [`Self::cloud_provider`].
+    pub fn of_cloud(provider: CloudProvider) -> Self {
+        match provider {
+            CloudProvider::OpenAi => ServerMode::OpenAi,
+            CloudProvider::Gemini => ServerMode::Gemini,
+            CloudProvider::Claude => ServerMode::Claude,
+            CloudProvider::Grok => ServerMode::Grok,
+            CloudProvider::DeepSeek => ServerMode::DeepSeek,
+            CloudProvider::OpenRouter => ServerMode::OpenRouter,
+        }
+    }
+
     /// Stable string key for storage and tool results — the serde spelling of
     /// the variant (pinned by `server_mode_key_matches_serde`). Values persist
     /// in `data.db` (`llm_history.mode`, spec §9.14) — do not rename.
@@ -687,6 +699,20 @@ pub struct EngineSettings {
 }
 
 impl EngineSettings {
+    /// `provider`'s section, whichever mode is active: what a slot without an
+    /// address of its own reads (a story's writer,
+    /// docs/research/story-writer-model.md §3).
+    pub fn section(&self, provider: CloudProvider) -> &CloudSettings {
+        match provider {
+            CloudProvider::OpenAi => &self.openai,
+            CloudProvider::Gemini => &self.gemini,
+            CloudProvider::Claude => &self.claude,
+            CloudProvider::Grok => &self.grok,
+            CloudProvider::DeepSeek => &self.deepseek,
+            CloudProvider::OpenRouter => &self.openrouter,
+        }
+    }
+
     /// Active provider's cloud settings (`None` — local managed/external).
     pub fn cloud(&self) -> Option<&CloudSettings> {
         cloud_ref(
@@ -885,6 +911,15 @@ impl SecretSlot for TtsSettings {
     }
     fn external_slot(&self) -> Option<ExternalSlot> {
         (self.mode == TtsMode::External).then_some(ExternalSlot::Tts)
+    }
+}
+
+impl SecretSlot for StoryWriterSettings {
+    fn provider(&self) -> Option<CloudProvider> {
+        self.mode.cloud_provider()
+    }
+    fn external_slot(&self) -> Option<ExternalSlot> {
+        None
     }
 }
 
@@ -1244,6 +1279,90 @@ impl PythonMode {
 // axis B; mirrors `theme_label` for `Theme` — kept next to the other settings-screen
 // label helpers rather than on the type itself).
 
+/// Who writes a story's chapters (`tools.story_writer`, spec §9.16,
+/// docs/research/story-writer-model.md §2): the chat's own model, or a cloud's.
+/// A local server is a writer only as the chat's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum StoryWriterMode {
+    /// The chat's model, whatever engine it is on.
+    #[default]
+    Shared,
+    #[serde(rename = "openai")]
+    OpenAi,
+    Gemini,
+    Claude,
+    Grok,
+    #[serde(rename = "deepseek")]
+    DeepSeek,
+    #[serde(rename = "openrouter")]
+    OpenRouter,
+}
+
+impl StoryWriterMode {
+    /// All variants in UI-cycle order (Choice field).
+    pub const ALL: [StoryWriterMode; 7] = [
+        StoryWriterMode::Shared,
+        StoryWriterMode::OpenAi,
+        StoryWriterMode::Gemini,
+        StoryWriterMode::Claude,
+        StoryWriterMode::Grok,
+        StoryWriterMode::DeepSeek,
+        StoryWriterMode::OpenRouter,
+    ];
+
+    /// The writer's provider (`None` — the chat's model writes).
+    pub fn cloud_provider(self) -> Option<CloudProvider> {
+        match self {
+            StoryWriterMode::Shared => None,
+            StoryWriterMode::OpenAi => Some(CloudProvider::OpenAi),
+            StoryWriterMode::Gemini => Some(CloudProvider::Gemini),
+            StoryWriterMode::Claude => Some(CloudProvider::Claude),
+            StoryWriterMode::Grok => Some(CloudProvider::Grok),
+            StoryWriterMode::DeepSeek => Some(CloudProvider::DeepSeek),
+            StoryWriterMode::OpenRouter => Some(CloudProvider::OpenRouter),
+        }
+    }
+
+    /// Cyclic iteration honoring direction (`dir` = +1/-1).
+    pub fn cycle(self, dir: i32) -> Self {
+        let i = Self::ALL.iter().position(|m| *m == self).unwrap_or(0) as i32;
+        Self::ALL[(i + dir).rem_euclid(Self::ALL.len() as i32) as usize]
+    }
+}
+
+/// The writer of a story's chapters: who, and on which model. Its key, address
+/// and allowed sessions are the provider's, from its section of the chat engine
+/// ([`EngineSettings::section`]); its sampling is the story engine's own.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StoryWriterSettings {
+    pub mode: StoryWriterMode,
+    /// The model chosen on each cloud, so that a switch loses none. No default:
+    /// one that names a model ages, and would spend money no one chose to.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub models: std::collections::BTreeMap<StoryWriterMode, String>,
+}
+
+impl StoryWriterSettings {
+    /// The model chosen for the current mode, trimmed; `None` — none is, or the
+    /// chat's writes.
+    pub fn model(&self) -> Option<&str> {
+        self.models
+            .get(&self.mode)
+            .map(|m| m.trim())
+            .filter(|m| !m.is_empty())
+    }
+
+    /// Keeps `model` for the current mode; an empty one is removed.
+    pub fn set_model(&mut self, model: &str) {
+        match model.trim() {
+            "" => self.models.remove(&self.mode),
+            model => self.models.insert(self.mode, model.to_owned()),
+        };
+    }
+}
+
 /// Global "master switches" for external tools (security/privacy,
 /// spec §9.4, §13.2). Effective set = `Profile.enabled_tools ∩ globally enabled`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1391,6 +1510,9 @@ pub struct ToolSettings {
     /// call's cost, as OpenRouter does; `None`, the default — none (T6 (a)).
     #[serde(default)]
     pub story_budget_usd: Option<f64>,
+    /// Who writes a story's chapters: the chat's model, or a cloud's
+    /// (docs/research/story-writer-model.md).
+    pub story_writer: StoryWriterSettings,
     /// Ask the user before the agentic loop runs a tool marked dangerous
     /// (`Tool::danger()` — spec §9.8). Off by default: opt-in, so the loop
     /// behaves exactly as before until the user turns it on.
@@ -1441,6 +1563,7 @@ impl Default for ToolSettings {
             story_run_timeout_secs: DEFAULT_STORY_RUN_TIMEOUT_SECS,
             story_budget_tokens: DEFAULT_STORY_BUDGET_TOKENS,
             story_budget_usd: None,
+            story_writer: StoryWriterSettings::default(),
             confirm_dangerous: false,
             mcp_images: true,
             python_images: true,
@@ -3738,6 +3861,44 @@ mod tests {
 
     /// A profile's voice replaces the active mode's assistant voice and nothing
     /// else; none, or a blank one, leaves the settings as they are (spec §11.9).
+    /// A cloud's mode and its provider name each other, and the section a slot
+    /// reads by provider is the one its mode reads.
+    #[test]
+    fn a_clouds_mode_provider_and_section_agree() {
+        let mut engine = EngineSettings::default();
+        for provider in CloudProvider::ALL {
+            engine.mode = ServerMode::of_cloud(provider);
+            assert_eq!(engine.mode.cloud_provider(), Some(provider));
+            engine.cloud_mut().unwrap().model_name = Some(provider.key().to_owned());
+            let named = engine.section(provider).model_name.as_deref();
+            assert_eq!(named, Some(provider.key()));
+        }
+    }
+
+    /// The writer's settings: the chat's model for a file that has none, a model
+    /// per cloud under the cloud's name, and an emptied one removed.
+    #[test]
+    fn a_storys_writer_keeps_a_model_per_cloud() {
+        let read: ToolSettings = serde_json::from_str(r#"{"story": true}"#).unwrap();
+        assert_eq!(read.story_writer, StoryWriterSettings::default());
+        let mut writer = StoryWriterSettings {
+            mode: StoryWriterMode::OpenRouter,
+            ..Default::default()
+        };
+        writer.set_model(" vendor/model ");
+        let json = serde_json::to_value(&writer).unwrap();
+        let expected = serde_json::json!({
+            "mode": "openrouter", "models": {"openrouter": "vendor/model"}
+        });
+        assert_eq!(json, expected);
+        assert_eq!(
+            serde_json::from_value::<StoryWriterSettings>(json).unwrap(),
+            writer
+        );
+        writer.set_model("  ");
+        assert!(writer.model().is_none() && writer.models.is_empty());
+    }
+
     #[test]
     fn tts_with_voice_replaces_the_active_modes_assistant_voice() {
         let mut tts = TtsSettings::default();

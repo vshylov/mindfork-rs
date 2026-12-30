@@ -74,7 +74,10 @@ impl Orchestrator {
         let generation = Uuid::new_v4();
         let run_id = start.run_id();
         let placeholder = start.placeholder();
-        let sessions = self.session_budget();
+        let sessions = match start.story_writer() {
+            Some((provider, sessions)) => self.writer_budget(provider, sessions),
+            None => self.session_budget(),
+        };
         let cancel = generation::spawn_background_run(
             start,
             BackgroundSpawn {
@@ -505,6 +508,32 @@ impl Orchestrator {
             key.1, key.2,
         ));
         self.session_budget_memo = Some((key, budget.clone()));
+        budget
+    }
+
+    /// The budget a story's own writer on `provider` streams under, `sessions`
+    /// at once (docs/research/story-writer-model.md §4, W3): the chat's when the
+    /// chat is on that provider too — the count is what the account allows —
+    /// and else one of its own, shared by every story there, so that a chapter
+    /// and the chat do not wait for each other. A cloud has no pool of tokens.
+    pub(super) fn writer_budget(
+        &mut self,
+        provider: crate::shared::config::CloudProvider,
+        sessions: u32,
+    ) -> Arc<crate::shared::session_budget::SessionBudget> {
+        if self.config.engine.mode.cloud_provider() == Some(provider) {
+            return self.session_budget();
+        }
+        let key = (provider, sessions);
+        if let Some((k, budget)) = &self.writer_budget_memo
+            && *k == key
+        {
+            return budget.clone();
+        }
+        let budget = Arc::new(crate::shared::session_budget::SessionBudget::new(
+            sessions, None,
+        ));
+        self.writer_budget_memo = Some((key, budget.clone()));
         budget
     }
 }

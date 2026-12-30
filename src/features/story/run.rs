@@ -27,11 +27,13 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::board::StoryBoard;
+use super::conversation::Terms;
 use super::engine::{EngineAdapter, SharedLog};
 use super::port::{CallAddress, LlmPort, PortError, Prompt, Role, Turn};
 use super::schema::Schema;
 use super::single::SingleConfig;
 use super::single_story::{self, Budget, MOST_REVISIONS, Outcome, Stop, Story, StoryError};
+use super::writer::{OwnWriter, Writer};
 use crate::entities::sampling::{ReasoningEffort, SamplingConfig};
 use crate::entities::story::{Question, QuestionBody};
 use crate::shared::api::contract::EngineBackend;
@@ -64,6 +66,9 @@ pub struct StoryRun {
     /// Never ask the engine to constrain the decoding (docs/history/fabula.md §5):
     /// a managed server with a draft model, whose grammar crashes under it.
     pub fallback_only: bool,
+    /// The model that writes, when it is not the chat's
+    /// (docs/research/story-writer-model.md).
+    pub writer: Option<OwnWriter>,
 }
 
 /// How a run ended.
@@ -161,9 +166,9 @@ pub fn needs_fallback(mode: ServerMode, spec_type: SpecType) -> bool {
 }
 
 /// What a story's run takes from the settings, snapshotted with the turn
-/// that starts it: the time limit, the chapter's budget, the model's window
-/// where the settings name it, and whether the engine may be asked to
-/// constrain the decoding.
+/// that starts it: the time limit, the chapter's budget, the writer, and of the
+/// chat's engine its window where the settings name it and whether it may be
+/// asked to constrain the decoding.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StoryParams {
     /// `tools.story_run_timeout_secs`.
@@ -175,6 +180,8 @@ pub struct StoryParams {
     pub window: Option<u64>,
     /// [`needs_fallback`] for the chat's engine.
     pub fallback_only: bool,
+    /// Who writes the chapters.
+    pub writer: Writer,
 }
 
 impl Default for StoryParams {
@@ -184,51 +191,64 @@ impl Default for StoryParams {
             ServerMode::default(),
             SpecType::default(),
             None,
+            Writer::default(),
         )
     }
 }
 
 impl StoryParams {
     /// The parameters under `tools`, for an engine in `mode` with
-    /// `spec_type`, whose window the settings name as `window`.
+    /// `spec_type`, whose window the settings name as `window`, written by
+    /// `writer`.
     pub fn of(
         tools: &ToolSettings,
         mode: ServerMode,
         spec_type: SpecType,
         window: Option<u64>,
+        writer: Writer,
     ) -> Self {
         Self {
             timeout: Duration::from_secs(tools.story_run_timeout_secs.max(1)),
             tools: tools.clone(),
             window: window.filter(|w| *w > 0),
             fallback_only: needs_fallback(mode, spec_type),
+            writer,
         }
     }
 
-    /// The chapter's budget under these settings.
-    pub fn budget(&self) -> Budget {
-        budget_of(&self.tools)
+    /// What a run needs before it starts, under these settings.
+    pub fn terms(&self) -> Terms {
+        Terms {
+            budget: budget_of(&self.tools),
+            no_writer: self.writer.missing(),
+        }
     }
 
     /// The run of story `story` of chat `chat`, as `run`, over its `files`, on
-    /// `model`.
+    /// the writer's model: `model`, the chat's, unless it has one of its own —
+    /// and then the window and the decoding the settings name for the chat's
+    /// engine are not the writer's.
     pub fn run(
         &self,
         (chat, story, run): (Uuid, &str, Uuid),
         files: &super::conversation::StoryFiles,
         model: &str,
     ) -> StoryRun {
+        let writer = self.writer.own().cloned();
         StoryRun {
             chat,
             story: story.to_owned(),
             run,
             db: files.db.clone(),
             log: files.log.clone(),
-            model: model.to_owned(),
+            model: writer
+                .as_ref()
+                .map_or_else(|| model.to_owned(), |w| w.model.clone()),
             config: single_config(&self.tools),
-            window: self.window,
+            window: self.window.filter(|_| writer.is_none()),
             timeout: self.timeout,
-            fallback_only: self.fallback_only,
+            fallback_only: self.fallback_only && writer.is_none(),
+            writer,
         }
     }
 }
