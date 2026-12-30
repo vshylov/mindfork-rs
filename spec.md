@@ -2886,6 +2886,17 @@ they like, or asks for changes.
   raised, and an answer read on the way is kept. It takes the background slot
   before the reading's call and claims the story for the run before its files are
   opened.
+- **The idea in the person's own words** (docs/research/story-writer-idea.md §3). The
+  canon is the assistant's account of what the person described, and an account drops
+  lines, so when the person approves it the orchestrator takes the words themselves
+  from the chat: their messages up to the moment the canon was put to them, and the
+  files they attached — never a page or a transcript a tool brought, a chapter or a
+  notification, nor what was written before another story of the chat went out for its
+  first run. They are kept with the approval's evidence, at most 24,000 characters, the
+  newest message first and the files in what the messages leave, and every chapter's
+  writer reads them in its system prompt, within an eighth of the model's window. The
+  canon holds where the two differ; what it leaves out is still the person's. What was
+  said at the approval follows, for every chapter. No model picks or rewords any of it.
 - **The reminder line.** While a question waits, every turn's request carries one
   line naming it, appended to the request's last user-side message — the one the
   turn answers, or a woken turn's notification — in the request's copy only, so a
@@ -2916,19 +2927,25 @@ they like, or asks for changes.
   time; a second is refused with the first one's address.
 - **A chapter** (docs/history/fabula.md §6, T25–T27) is a session of the writer's, its
   turns sent as the conversation they are, at a medium effort with room for 32,000
-  tokens a reply. It is given the canon, the chapter's goal in the arc, the text of
+  tokens a reply. It is given the canon, **the idea in the person's own words** and what
+  was said when they approved the canon, the chapter's goal in the arc, the text of
   every accepted chapter before it, whole, and what the person asked of it at the
   checkpoint before. It writes a draft, then reads it as its editor — a conflict
   that goes slack, a secret spent too soon, a line that announces a plan, a name
-  used two ways, facts that disagree with each other or with the chapters before —
-  and writes it again, at most 24 times (`ch<n>/b0/t<k>`, odd turns writing, even
-  ones critiquing). The checkpoint asks about the last version that does not break
+  used two ways, facts that disagree with each other or with the chapters before, a
+  title that gives away what the chapter keeps back, something the person wrote that
+  belongs in it and is missing — and writes it again, at most 24 times
+  (`ch<n>/b0/t<k>`, odd turns writing, even ones critiquing). **A revision that comes
+  back unchanged**, letter for letter, starts the session over from the chapter's ask
+  and that version: the next critique is a fresh reader's, with none of the session's
+  critiques before it, and when the revision after it is the same text once more, the
+  session ends there (docs/research/story-writer-idea.md §4). The checkpoint asks about the last version that does not break
   off mid-sentence. A change the person asks for is one turn more
   (`ch<n>/b0/h<version>`): the chapter's ask, the version they read as the
   writer's reply, and their notes, not the session's critiques, which would wear
   the notes away (T26 (a)); its version is the person's, and the checkpoint asks
-  about it in turn. A story of one chapter is asked what M3's B0 was, word for
-  word. The session is rebuilt from the call log, so a run killed anywhere resumes
+  about it in turn. Without the idea, a story of one chapter is asked what M3's B0
+  was, but for the title's rule. The session is rebuilt from the call log, so a run killed anywhere resumes
   at the first turn no run finished.
 - **Its bounds.** `tools.story_run_timeout_secs` (6 h, T2 (a)) cancels the run's
   calls, not the run: the engine stops at the step in flight and records it. The

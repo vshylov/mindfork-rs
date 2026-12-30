@@ -13,7 +13,7 @@ what was rejected — the reasoning behind the code, not its current shape. For 
 shape read the reference documents named above; for the traps that recur across areas read
 [lessons.md](../lessons.md).
 
-## Entries (28)
+## Entries (29)
 
 - Post-M9: Fabula — PR 1, the story database (done)
 - Post-M9: Fabula — PR 2, the model port and replay; Gate G0 GO (done)
@@ -43,6 +43,7 @@ shape read the reference documents named above; for the traps that recur across 
 - Post-M9: Fabula — PR 16, F removed (done)
 - Post-M9: Fabula — the story settings in the user's words (done)
 - Post-M9: a story as one text — `/story view`, `/story save` (done)
+- Post-M9: the writer reads the idea itself, and a fresh editor a version that repeats (done)
 
 ### Post-M9: Fabula — PR 1, the story database (done)
 
@@ -2474,3 +2475,52 @@ the description.
 title and the headings in place; with chapter 2 taken out of the chat the text is the same.
 The three attachments equal the accepted versions byte for byte. 5306 tests green, 336
 ignored.
+
+### Post-M9: the writer reads the idea itself, and a fresh editor a version that repeats (done)
+
+2026-12-30. The owner asked how the story tools could write better, with two stories of one
+idea: Claude Opus 5.5's in one pass, and the tools' on `gemini-4-hydrogen`. Then they
+imported the chat the second was written in, whose database answered most of it. Design and
+every measurement: [docs/research/story-writer-idea.md](../research/story-writer-idea.md).
+
+**What was found in the owner's story.**
+
+- Five of the idea's fifteen details were lost in the canon, which was all the writer saw.
+- What the owner added when they approved the canon was recorded, called "taken into
+  account" by the assistant, and read by no one: `advance` took notes from the chapters'
+  checkpoints alone.
+- 50 of 72 revisions were the version before, letter for letter, at 2.7–2.8 million tokens a
+  chapter.
+- The last chapter's title gave its ending away.
+
+**What was done.**
+
+- **The idea beside the canon** (`features/story/idea.rs`). The orchestrator lifts the
+  person's messages before the canon and the files they attached, no model between; they are
+  kept in the approval's evidence, so no schema step, and every chapter's system prompt has
+  them with what was said at the approval.
+- **A version that comes back unchanged opens the session again** (`single::opens_at`): the
+  next critique has the chapter's ask and the text before it, and none of the session's
+  critiques. The same text a third time ends the session (`Ended::Settled`). Read from the
+  replies, so a resume needs no mark.
+- **A title gives nothing away**: a clause in the prose's rules and in the critique.
+
+**Two of the agent's own first advices were measured and were wrong.**
+
+- *Cut the rounds to six or eight.* M3's 36 sessions had every version, so versions of one
+  session were judged against each other: the last beat the draft 25 to 3, version 4 26 to 3
+  and version 8 22 to 10. What is wasted is a round that changes nothing, not a late one.
+- *Rewrite the prompts.* A writer with three treatments, a shorter form and a two-sided
+  critique beat one pass 36 to 0 and lost to the engine as it stood 0 to 12. So this change
+  mends what lost information or paid for nothing, and the craft goes one change at a time
+  (roadmap).
+
+**Live: GO** (`story_run_live_writes_a_story_from_an_idea`, `gemini-4-hydrogen`, native
+client): three stories of the owner's idea to their end, 441 calls, none of them failed. 14
+of 15 details in each; 31 of 216 revisions repeated the one before; 3.9–4.3 million tokens a
+story against 8.26. The version a chapter ended on beat the one it first came back at 14
+votes to 0, with 4 split. Against the owner's story 7 readings of 12, not settled; against
+Opus's none of 12. No session settled, so that end is covered by the unit tests alone. The
+investigation cost $36.4 of the owner's $50.
+
+5458 tests green, 339 ignored.

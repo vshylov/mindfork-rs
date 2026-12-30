@@ -18,6 +18,7 @@ use crate::entities::story::{
 };
 use crate::features::story::answer::UserRow;
 use crate::features::story::board::StoryBoard;
+use crate::features::story::idea::IdeaPart;
 use crate::shared::api::contract::{ChatChunk, FinishReason};
 use crate::shared::api::mock::MockBackend;
 use crate::shared::storage::story::{StoryDb, story_status_of};
@@ -118,6 +119,7 @@ fn pending(question: &Question, texts: &[&str]) -> PendingAnswer {
         story: "harbour".to_owned(),
         question: question.clone(),
         rows: rows(texts),
+        idea: Vec::new(),
     }
 }
 
@@ -296,7 +298,11 @@ async fn no_answer_without_the_persons_rows_or_on_a_woken_turn() {
 async fn an_approval_is_recorded_and_the_story_kept_for_its_run() {
     let f = fixture();
     let question = f.create(&fixture_canon(), false).await.unwrap();
-    let p = pending(&question, &["Looks good — approved, go ahead."]);
+    let mut p = pending(&question, &["Looks good — approved, go ahead."]);
+    p.idea = vec![IdeaPart {
+        file: Some("notes.md".to_owned()),
+        text: "A harbour that lies.".to_owned(),
+    }];
     let (run, prepared) = f
         .prepare(
             Answering {
@@ -333,6 +339,10 @@ async fn an_approval_is_recorded_and_the_story_kept_for_its_run() {
     assert_eq!(
         answer.evidence["assistant_notes"],
         "The user likes the storm."
+    );
+    assert_eq!(
+        answer.evidence["idea"],
+        json!([{"file": "notes.md", "text": "A harbour that lies."}])
     );
     assert!(answer.notes.contains("The user likes the storm."));
     assert_eq!(

@@ -718,7 +718,10 @@ calls and can take an hour or more.
    no way leads to, or none leads back from, is one, since a scene brings everyone
    in it to its place from wherever they are. It shows you the premise, the cast and
    the chapters and asks whether you approve. Ask for changes and it revises the
-   draft and asks again.
+   draft and asks again. The canon need not repeat every line of yours: the writer is
+   given your messages from before it and the files you attached, word for word, and
+   what you add when you approve it. A detail or a line someone says that you want in
+   the story is best written down there.
 3. **Your answer is your own words.** When you approve, the assistant calls
    `story_continue`, and the app reads **the messages you wrote since the
    question**, not the assistant's summary of them: "yes, go ahead" approves, while
@@ -727,8 +730,10 @@ calls and can take an hour or more.
 4. **A chapter in the background.** It is written as a background run (`F7` lists
    it). The writer drafts it, then, a round at a time, reads it as its editor
    would — a conflict that goes slack, a secret spent too soon, a name used two
-   ways, facts that disagree with an earlier chapter — and writes it again. When
-   it is done it lands in the chat as an attachment, `<story> — chapter 1.md`, and
+   ways, facts that disagree with an earlier chapter, something you wrote that is
+   missing — and writes it again. When a round changes nothing, the chapter is read
+   afresh, without the critiques before it, and if that changes nothing either, it is
+   finished before its 24 rounds. When it is done it lands in the chat as an attachment, `<story> — chapter 1.md`, and
    the assistant asks whether you accept it.
 5. **Accept it, or send it back.** Accept it, with wishes for the next chapter if
    you like, or ask for changes: the chapter is written again once with your notes

@@ -1579,6 +1579,18 @@ than adjust by a gap, and keep a shared counter's arithmetic to amounts its writ
 put in.** — *engine — the token counter on a wire that reports usage on every
 chunk*.
 
+**A late round that looks wasteful is measured against its own session, not cut by eye.**
+A story's writer revises a chapter 24 times; what came after the ninth version took 84% of
+the tokens, and the last versions were nine tenths the same as the ones before them, so the
+first advice was "stop at six or eight". The sessions kept every version, so the last was judged blind against the draft,
+the fourth and the eighth of the same session, for $9.49, and won each time. What was wasted
+was a round that changed *nothing* — something to detect, where a lower number would have
+cut the good rounds with the empty ones. **Where a loop keeps its intermediate results, judge
+them against each other before changing how long it runs** — and judge a rewrite against what
+it replaces, not only against the baseline: one that beat a single pass 36 to 0 lost to the
+engine it was to replace 0 to 12.
+— *stories — the writer reads the idea itself*.
+
 ## 4. The recurring defect class: a message must close the door
 
 **Never let a message describe a situation without saying what is and is not possible
@@ -1849,6 +1861,14 @@ find every place that asks "is it there" and give each the question it meant: he
 flag for the reader beside the snapshot, and a test for a turn that has the snapshot
 without it.
 — *a search of the parked branches*.
+
+**An input that is recorded and acknowledged can still have no reader.** The person approved a
+story's canon with a correction; it was stored, the assistant said it was taken into account,
+and no chapter's prompt ever held it, because the code that reads such notes looked at the
+chapters' checkpoints only. Every test of the approval passed: they asserted the row. **Test
+what a person says at the far end — in the prompt, the file, the screen it was said for — not
+where it is stored.**
+— *stories — the writer reads the idea itself*.
 
 ## 5. Terminal and ratatui rendering
 

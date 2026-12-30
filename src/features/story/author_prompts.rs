@@ -124,7 +124,8 @@ pub fn writing_rules(canon: &Canon, words: (u32, u32)) -> String {
          agreement the moment does not call for, and show a want in a deed rather than in a line \
          that names it. The canon's \
          keys are not the story's words: never write a key in backticks. Begin with the \
-         chapter's title as a level-two markdown heading (`## `). Reply with the chapter's text \
+         chapter's title as a level-two markdown heading (`## `); the title never gives away \
+         what the chapter keeps back for its reader to find. Reply with the chapter's text \
          and nothing else.",
         story_language(canon),
         or_unset(&canon.style.pov),

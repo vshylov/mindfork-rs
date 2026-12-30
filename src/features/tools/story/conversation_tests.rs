@@ -260,6 +260,7 @@ fn every_text_reads_filled_in_both_languages() {
             text: "x".to_owned(),
             voice: false,
         }],
+        idea: Vec::new(),
     };
     for loc in both() {
         for refusal in [

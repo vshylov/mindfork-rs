@@ -13,7 +13,8 @@
 //! - [`single`] — B0, one writer in one session; [`single_story`] — the
 //!   story tools' engine (docs/history/fabula.md §6, T25–T27): a session a chapter,
 //!   with the pauses between; [`author_prompts`] — the canon and the rules of
-//!   the prose as the writer reads them.
+//!   the prose as the writer reads them; [`idea`] — the person's own words
+//!   beside the canon (docs/research/story-writer-idea.md).
 //! - [`run`] — a story's run as the app starts it; [`board`] — the runs out;
 //!   [`conversation`] — what the chat tools do to a story's files;
 //!   [`answer`] — the person's reply read.
@@ -29,6 +30,7 @@ pub mod dialect;
 pub mod engine;
 pub mod eval;
 pub mod export;
+pub mod idea;
 pub mod judge;
 pub mod port;
 pub mod run;

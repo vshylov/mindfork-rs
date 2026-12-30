@@ -14,23 +14,35 @@
 //! and `MINDFORK_FABULA_RUN_BUDGET`, the
 //! first run's budget in tokens (40000).
 //!
+//! `story_run_live_writes_a_story_from_an_idea` writes a whole story as the app
+//! does, every chapter accepted as it lands, from the person's own words
+//! beside the canon (docs/research/story-writer-idea.md §5). It takes a file,
+//! `MINDFORK_FABULA_IDEA` — `{"canon", "idea": [{"file"?, "text"}], "notes",
+//! "wishes": [..]}`, the last what is left for each next chapter — and writes
+//! the story, every version and what each chapter cost to `MINDFORK_FABULA_OUT`.
+//!
 //! `cargo test story_run_live -- --ignored --nocapture --test-threads=1`
 
 use std::sync::Arc;
 use std::time::Duration;
 
+use serde::Deserialize;
+use serde_json::json;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::board::StoryBoard;
+use super::idea::{EVIDENCE_KEY, IdeaPart};
 use super::live_route::{fallback_asked, route};
 use super::run::tests::{approved, write_story};
 use super::run::{Ending, Landed, StoryRun, run};
 use super::single::SingleConfig;
 use super::single_story::{Budget, MOST_REVISIONS, Stop};
+use crate::entities::story::{Canon, Decision, QuestionBody, Resolution};
 use crate::features::tools::story::landing_text;
 use crate::shared::i18n::{Lang, locale};
 use crate::shared::session_budget::SessionBudget;
+use crate::shared::storage::story::StoryDb;
 
 fn show(what: &str, landed: &Landed) {
     eprintln!(
@@ -164,4 +176,110 @@ async fn in_a_call(board: &StoryBoard, run: Uuid) -> String {
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
+}
+
+/// The story `MINDFORK_FABULA_IDEA` describes.
+#[derive(Deserialize)]
+struct Described {
+    canon: Canon,
+    idea: Vec<IdeaPart>,
+    #[serde(default)]
+    notes: String,
+    #[serde(default)]
+    wishes: Vec<String>,
+}
+
+/// Answers the question that waits as a person would: an approval, with
+/// `notes`, resting on `evidence`.
+async fn approve(spec: &StoryRun, notes: &str, evidence: serde_json::Value) {
+    let db = StoryDb::open(&spec.db, &spec.log).await.unwrap();
+    let mut author = db.author_writer().await.unwrap();
+    let question = db.pending_question().await.unwrap().unwrap();
+    let approval = Resolution {
+        decision: Decision::Approve,
+        notes: notes.to_owned(),
+        evidence,
+    };
+    author.resolve(&question.id, &approval).await.unwrap();
+    drop(author);
+    db.close().await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "a live route and dollars: MINDFORK_FABULA_IDEA and MINDFORK_FABULA_OUT"]
+async fn story_run_live_writes_a_story_from_an_idea() {
+    let (Some((backend, model)), Ok(from), Ok(out)) = (
+        route(),
+        std::env::var("MINDFORK_FABULA_IDEA"),
+        std::env::var("MINDFORK_FABULA_OUT"),
+    ) else {
+        eprintln!("story_run_live: no route, idea or output; skipped");
+        return;
+    };
+    let described: Described =
+        serde_json::from_str(&std::fs::read_to_string(from).unwrap()).unwrap();
+    let out = std::path::PathBuf::from(out);
+    std::fs::create_dir_all(&out).unwrap();
+    let mut spec = StoryRun {
+        chat: Uuid::new_v4(),
+        story: "s1".to_owned(),
+        run: Uuid::new_v4(),
+        db: out.join("story.db"),
+        log: out.join("calls.db"),
+        model: model.clone(),
+        config: SingleConfig {
+            most_revisions: MOST_REVISIONS,
+            ..SingleConfig::default()
+        },
+        window: Some(131_072),
+        timeout: Duration::from_secs(60 * 60),
+        fallback_only: fallback_asked(),
+    };
+    let canon = described.canon;
+    write_story(&spec.db, &spec.log, async |_, author| {
+        author.import_canon(&canon).await.unwrap();
+    })
+    .await;
+    let board = Arc::new(StoryBoard::new());
+    let mut whole = String::new();
+    loop {
+        spec.run = Uuid::new_v4();
+        let landed = run(
+            &spec,
+            backend.clone(),
+            None,
+            &board,
+            CancellationToken::new(),
+        )
+        .await;
+        match &landed.ending {
+            Ending::Paused(q) if q.body == QuestionBody::Canon => {
+                let evidence = json!({ EVIDENCE_KEY: described.idea });
+                approve(&spec, &described.notes, evidence).await;
+            }
+            Ending::Paused(_) => {
+                let chapter = landed.chapter.as_ref().unwrap();
+                eprintln!(
+                    "chapter {}: version {}, {} calls, {} tokens in, {} out",
+                    chapter.number,
+                    chapter.version,
+                    landed.spent.calls,
+                    landed.spent.input_tokens,
+                    landed.spent.output_tokens
+                );
+                whole.push_str(chapter.text.trim());
+                whole.push_str("\n\n");
+                std::fs::write(out.join("story.md"), &whole).unwrap();
+                let wish = described.wishes.get(chapter.number as usize - 1);
+                approve(&spec, wish.map_or("", String::as_str), json!(null)).await;
+            }
+            Ending::Finished => break,
+            other => panic!("{other:?}"),
+        }
+    }
+    assert_eq!(
+        whole.matches("\n## ").count() + 1,
+        canon.arc.chapters.len(),
+        "a chapter each under its title"
+    );
 }

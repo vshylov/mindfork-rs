@@ -222,7 +222,18 @@ effort tiers and Fabula — have all closed
   `cloud_chat_setup` and moved into `shared/api`, so the engine in `features` can reach it
   under the layer rule, a pool of per-role clients over it, and a session budget per
   provider. What would bring it back: M3 showing that one role's quality, not the
-  simulation, is what holds a story back.
+  simulation, is what holds a story back. Since B0 the roles are one writer, and it is asked
+  for again: on the owner's idea a story by Claude Opus 5.5 in one pass was preferred to the
+  engine's on `gemini-4-hydrogen` in every reading, so a **model for the writer apart from
+  the chat's** may give more than any prompt. Not measured: the engine on such a model
+  ([research/story-writer-idea.md](research/story-writer-idea.md) §7).
+- **A story writer's craft, one change at a time** — **idea**
+  ([research/story-writer-idea.md](research/story-writer-idea.md) §7). To be judged each
+  against the engine as it stands, since a writer rewritten whole lost to it 0 to 12: the
+  critique naming first what must survive a revision; a talk told in summary where that is
+  sharper than its lines, which the prose's rules forbid; fewer gestures on lines of
+  dialogue; a chapter's length and an arc's chapters set by the material, not 1,200 to 2,500
+  words and two or three chapters; the canon given a narrator, a tone and an ending.
 - **What the withheld-image notes leave on Qwen 3.6** — **on demand**. The notes for
   `tools.mcp_images` off were reworded on 2026-10-11 — "You cannot see…", "this is not an
   error, and another call will not change it" — and now hold on Qwen 3.8, Gemma 4 and

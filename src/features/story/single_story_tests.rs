@@ -180,7 +180,7 @@ async fn a_chapter_is_written_to_its_most_revisions_and_asked_about_as_m3_asked(
             VersionOrigin::Revision
         ]
     );
-    // A story of one chapter is asked what M3's B0 was, word for word.
+    // A story of one chapter, its idea not kept, is asked what M3's B0 was.
     let canon = fixture_canon();
     let words = SingleConfig::default().words;
     let (said_system, said) = story.told("ch1/b0/t5").await;
@@ -262,6 +262,44 @@ async fn an_accepted_chapter_opens_the_next_with_its_text_and_the_notes_left_on_
     // The last chapter accepted, the story is finished.
     story.answer(Decision::Approve, "").await;
     assert_eq!(story.advance(&port, &config(1)).await, Outcome::Finished);
+}
+
+/// What was said at the canon's approval used to reach no one: the first
+/// chapter was written without it (docs/research/story-writer-idea.md §2).
+#[tokio::test]
+async fn every_chapter_is_given_the_idea_and_what_was_said_at_the_approval() {
+    let mut story = story_of(&two_chapters(), false).await;
+    let mut scripts = turns(1);
+    scripts.push(reply("## The harbour\n\nMara is older."));
+    scripts.extend(turns(1));
+    let port = port(scripts, &story.log);
+    story.advance(&port, &config(0)).await;
+    let question = story.db.pending_question().await.unwrap().unwrap();
+    let approval = Resolution {
+        decision: Decision::Approve,
+        notes: "The human said:\n- Nobody can tell her age.".to_owned(),
+        evidence: json!({"idea": [{"text": "She counts the gulls aloud."}]}),
+    };
+    story.author.resolve(&question.id, &approval).await.unwrap();
+    let outcome = story.advance(&port, &config(0)).await;
+    assert_eq!(asks_about(&outcome), Some((1, 1)), "{outcome:?}");
+    story.answer(Decision::Change, "Older.").await;
+    story.advance(&port, &config(0)).await;
+    story.answer(Decision::Approve, "").await;
+    let outcome = story.advance(&port, &config(0)).await;
+    assert_eq!(asks_about(&outcome), Some((2, 1)), "{outcome:?}");
+    // The draft, the person's own revision, and the next chapter alike.
+    for address in ["ch1/b0/t1", "ch1/b0/h2", "ch2/b0/t1"] {
+        let (system, _) = story.told(address).await;
+        assert!(
+            system.contains("<message>\nShe counts the gulls aloud.\n</message>"),
+            "{address}: {system}"
+        );
+        assert!(
+            system.ends_with("The human said:\n- Nobody can tell her age."),
+            "{address}: {system}"
+        );
+    }
 }
 
 #[tokio::test]

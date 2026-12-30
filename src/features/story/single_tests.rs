@@ -9,7 +9,8 @@ use tempfile::TempDir;
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    CRITIQUE_ASK, Ended, SingleConfig, Target, draft_ask, revise_ask, system, would_overflow, write,
+    Ask, CHAPTER_CRITIQUE_ASK, CRITIQUE_ASK, Ended, SingleConfig, Target, draft_ask, revise_ask,
+    system, would_overflow, write,
 };
 use crate::entities::sampling::SamplingConfig;
 use crate::entities::story::{RunId, VersionOrigin, fixture_canon};
@@ -309,6 +310,176 @@ async fn the_window_stops_a_session_before_a_turn_that_would_not_fit() {
     assert!(!would_overflow(131_072, 150, "short"));
     // A long version counts twice: its reading and its rewriting.
     assert!(would_overflow(30_000, 1_000, &"word ".repeat(12_000)));
+}
+
+/// A version of the story that ends where it should.
+fn version(text: &str) -> Vec<ChatChunk> {
+    reply(&format!("## The gate\n\n{text}"))
+}
+
+/// What the call at `address` of the latest run was told.
+async fn told(story: &Story, address: &str) -> Vec<String> {
+    let run = story.db.runs().await.unwrap().pop().unwrap();
+    let call = story.db.call(&run, address, 1).await.unwrap().unwrap();
+    call.call.request["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["content"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[tokio::test]
+async fn a_version_that_comes_back_unchanged_is_read_afresh_and_the_session_goes_on_from_it() {
+    let (mut story, log) = fresh_story().await;
+    let log: SharedLog = Arc::new(tokio::sync::Mutex::new(log));
+    let port = port(
+        vec![
+            version("One."),
+            reply("Critique 1."),
+            version("Two."),
+            reply("Critique 2."),
+            // The same but for the space around it.
+            reply("## The gate\n\nTwo.\n"),
+            reply("A fresh critique."),
+            version("Three."),
+            reply("Critique 4."),
+            version("Four."),
+        ],
+        &log,
+    );
+    let limited = SingleConfig {
+        most_revisions: 4,
+        ..SingleConfig::default()
+    };
+    let written = write(&story.db, &mut story.author, &log, &port, &limited)
+        .await
+        .unwrap();
+    assert_eq!(written.ended, Ended::Revisions);
+    assert_eq!(written.versions, 5);
+    let words = limited.words;
+    let draft = draft_ask(&fixture_canon(), words);
+    let same = "## The gate\n\nTwo.\n".to_owned();
+    // The fresh reader has the ask and the version, and no critique before.
+    let reread = Ask::story().reread();
+    assert!(reread.contains("opens it for the first time"));
+    assert!(reread.ends_with(CRITIQUE_ASK));
+    assert_eq!(
+        told(&story, "b0/t6").await,
+        [draft.clone(), same.clone(), reread.clone()]
+    );
+    // The session goes on from there: its reviser knows the version's words,
+    // and the next critique is the session's own.
+    assert_eq!(
+        told(&story, "b0/t8").await,
+        [
+            draft,
+            same,
+            reread,
+            "A fresh critique.".to_owned(),
+            revise_ask(words, 3),
+            "## The gate\n\nThree.".to_owned(),
+            CRITIQUE_ASK.to_owned(),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_fresh_reading_that_changes_nothing_ends_the_session() {
+    let (mut story, log) = fresh_story().await;
+    let log: SharedLog = Arc::new(tokio::sync::Mutex::new(log));
+    let scripts = vec![
+        version("One."),
+        reply("Critique 1."),
+        version("One."),
+        reply("A fresh critique."),
+        version("One."),
+        reply("Never asked."),
+    ];
+    let port = port(scripts, &log);
+    let written = write(
+        &story.db,
+        &mut story.author,
+        &log,
+        &port,
+        &SingleConfig::default(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(written.ended, Ended::Settled);
+    assert_eq!(written.spent.calls, 5);
+    // The stores are the state: run again, it finds the same end and asks
+    // nothing.
+    let again = write(
+        &story.db,
+        &mut story.author,
+        &log,
+        &port,
+        &SingleConfig::default(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(again.ended, Ended::Settled);
+    assert_eq!(again.spent.calls, 5);
+}
+
+#[tokio::test]
+async fn a_session_that_starts_over_has_its_window_back() {
+    let (mut story, log) = fresh_story().await;
+    let log: SharedLog = Arc::new(tokio::sync::Mutex::new(log));
+    // The turn that comes back unchanged fills the window; the ones after it
+    // leave the session behind.
+    let mut full = version("One.");
+    full[1] = ChatChunk::Usage(TokenUsage {
+        prompt_tokens: 60_000,
+        completion_tokens: 30,
+        ..TokenUsage::default()
+    });
+    let port = port(
+        vec![
+            version("One."),
+            reply("Critique 1."),
+            full,
+            reply("A fresh critique."),
+            version("Two."),
+        ],
+        &log,
+    );
+    let config = SingleConfig {
+        window: 60_000,
+        most_revisions: 2,
+        ..SingleConfig::default()
+    };
+    let written = write(&story.db, &mut story.author, &log, &port, &config)
+        .await
+        .unwrap();
+    assert_eq!(written.ended, Ended::Revisions);
+    assert_eq!(written.versions, 3);
+}
+
+#[test]
+fn a_title_keeps_what_the_story_keeps_back() {
+    assert!(draft_ask(&fixture_canon(), (1200, 2500)).contains("the title never gives away"));
+    assert!(CRITIQUE_ASK.contains("a title that gives away what the story keeps back"));
+    assert!(CHAPTER_CRITIQUE_ASK.contains("a title that gives away what the chapter keeps back"));
+}
+
+#[test]
+fn an_ask_with_the_persons_words_gives_them_and_has_the_critique_look_for_them() {
+    let canon = fixture_canon();
+    let bare = Ask::chapter(1, 2, Vec::new(), None);
+    let ask = bare.clone().with_idea(Some("Their words.".to_owned()));
+    assert_eq!(
+        ask.system(&canon),
+        format!("{}\n\nTheir words.", bare.system(&canon))
+    );
+    assert_eq!(bare.critique(), CHAPTER_CRITIQUE_ASK);
+    let critique = ask.critique();
+    assert!(critique.starts_with(CHAPTER_CRITIQUE_ASK));
+    assert!(critique.ends_with(
+        "anything the person wrote in their own words that belongs in this chapter and is \
+         missing from it or contradicted by it."
+    ));
 }
 
 #[test]

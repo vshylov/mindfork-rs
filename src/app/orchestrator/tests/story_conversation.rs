@@ -53,6 +53,16 @@ fn backend(parent: Vec<Script>) -> Arc<KeyedRecorder> {
     )
 }
 
+/// The system prompt of the writer's first call.
+fn requests_to_writer(backend: &KeyedRecorder) -> String {
+    backend
+        .requests()
+        .into_iter()
+        .filter_map(|r| r.system)
+        .find(|s| s.starts_with("You are a writer."))
+        .expect("the writer was asked")
+}
+
 /// The whole road from a canon to a run: P1 opened with no call, a premature
 /// continue refused, the reminder at the next request's tail and in no stored
 /// row, the answer read from the person's words after the question only, the
@@ -161,6 +171,7 @@ async fn a_story_goes_from_its_canon_to_a_run_on_the_persons_own_words() {
             story: "the-harbour".to_owned(),
             question: p1,
             rows: Vec::new(),
+            idea: Vec::new(),
         }],
     )
     .unwrap();
@@ -241,6 +252,16 @@ async fn a_story_goes_from_its_canon_to_a_run_on_the_persons_own_words() {
         approval.id.to_string()
     );
     assert_eq!(answer.evidence["assistant_notes"], "They want it tense.");
+    // The idea is what they wrote before the canon, in their words, and the
+    // writer is given it with what was said at the approval.
+    assert_eq!(
+        answer.evidence["idea"],
+        serde_json::json!([{"text": FIRST}])
+    );
+    let writer = requests_to_writer(&backend);
+    assert!(writer.contains(&format!("<message>\n{FIRST}\n</message>")));
+    assert!(writer.contains("They want it tense."), "{writer}");
+    assert!(!writer.contains(APPROVAL), "{writer}");
     assert!(store.canon_approved().await.unwrap());
     store.close().await.unwrap();
 
@@ -378,6 +399,97 @@ async fn only_rows_after_the_question_count() {
     );
 }
 
+/// The idea a canon was made from is the person's messages before it was put
+/// to them and the files they attached — not a page or a transcript a tool
+/// brought, not a chapter, and not what they wrote of a story before it.
+#[tokio::test]
+async fn the_idea_is_what_the_person_wrote_and_attached_before_the_canon() {
+    use crate::entities::attachment::{AttachMode, Attachment};
+    let pause = || tokio::time::sleep(std::time::Duration::from_millis(5));
+    let attach = |name: &str, source: &str| {
+        Attachment::new(
+            name,
+            source,
+            format!("text of {name}"),
+            9,
+            AttachMode::Inline,
+        )
+    };
+    let (_dir, mut orch, _rx, chat) = bare_with_chat(vec![Message::user("About the ferry.")]);
+    orch.chats[0].attachments = vec![attach("ferry.md", "/home/p/ferry.md")];
+    pause().await;
+    // The ferry's story went out for its first run, and once more later.
+    let run_of = |story: &str| {
+        let mut record = crate::entities::subagent::SubagentRun {
+            id: Uuid::new_v4(),
+            kind: RunKind::Story,
+            title: story.into(),
+            renamed_manually: false,
+            name: Some(story.into()),
+            created_at: chrono::Utc::now(),
+            finished_at: None,
+            system_message: String::new(),
+            sampling_override: None,
+            messages: Vec::new(),
+            outcome: None,
+            tokens: 0,
+            participants: Vec::new(),
+            background: true,
+        }
+        .on_record();
+        record.name = "story_continue".into();
+        record.arguments = serde_json::json!({ "story": story });
+        let mut carrier = Message::assistant("");
+        carrier.tool_calls = vec![record];
+        carrier
+    };
+    orch.chats[0].push_message(run_of("the-ferry"));
+    pause().await;
+    orch.chats[0].push_message(Message::user("Now one about a harbour."));
+    orch.chats[0].push_message(run_of("the-ferry"));
+    orch.chats[0].push_message(Message::notification(Uuid::new_v4(), "[Task notification]"));
+    orch.chats[0].push_message(Message::user("Mara counts the gulls."));
+    orch.chats[0].attachments.extend([
+        attach("harbour.md", r"C:\books\harbour.md"),
+        attach("page.md", "https://example.org/harbours"),
+        attach("talk.md", "youtube:abc#transcript"),
+        attach("the-ferry — chapter 1.md", "story://c/the-ferry/chapter/1"),
+    ]);
+    pause().await;
+    let json = orch.storage.json();
+    let files = crate::features::story::conversation::StoryFiles {
+        db: json.story_db(&chat.to_string(), "the-harbour"),
+        log: json.story_log(&chat.to_string(), "the-harbour"),
+    };
+    crate::features::story::conversation::create(
+        &files,
+        &orch.story_board,
+        (chat, "the-harbour"),
+        &fixture_canon(),
+        false,
+    )
+    .await
+    .unwrap();
+    pause().await;
+    orch.chats[0].push_message(Message::user(APPROVAL));
+    let pending =
+        super::super::story_runs::pending_answers(&orch.storage, &orch.story_board, &orch.chats[0]);
+    let told: Vec<(Option<&str>, &str)> = pending[0]
+        .idea
+        .iter()
+        .map(|p| (p.file.as_deref(), p.text.as_str()))
+        .collect();
+    assert_eq!(
+        told,
+        [
+            (None, "Now one about a harbour."),
+            (None, "Mara counts the gulls."),
+            (Some("harbour.md"), "text of harbour.md"),
+        ]
+    );
+    assert_eq!(pending[0].rows.len(), 1);
+}
+
 /// The turn the app wakes on a notification answers no message of the
 /// person's, so its `story_continue` is refused even though their reply waits
 /// in the chat — and no reading is made; its request carries the reminder on
@@ -461,6 +573,7 @@ async fn a_woken_turn_cannot_call_story_continue_for_the_person() {
         story: "the-harbour".to_owned(),
         question: p1,
         rows: Vec::new(),
+        idea: Vec::new(),
     };
     assert_eq!(
         refused,
