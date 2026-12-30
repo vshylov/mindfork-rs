@@ -11,7 +11,8 @@ stable observation selection §6 leaves out was then built, as F1 (e1) of
 The script read 0% → 98–99% → 0% (turn 1, turn 2, the control) on four arms:
 llama.cpp with Qwen 3.8 27B, llama.cpp with Gemma 4 31B, OpenAI and OpenRouter.
 Gemini and Anthropic reported their figure on every request: a miss each time,
-because Gemini's cache is best effort and nothing asks Anthropic to cache. *User's
+because Gemini's cache is best effort and nothing asked Anthropic to cache (since
+2026-12-30 the app does: [prompt-caching.md](prompt-caching.md) §9). *User's
 decision, 2026-10-17: F1 (b), F2 (c), F3 (a), F4 (a), F5 (a) — each the
 recommendation (§5).* Stage 0, the probe (§7), ran on 2026-10-17 on OpenAI,
 Gemini and OpenRouter. Its results are in §3.1, and they settle the parser's

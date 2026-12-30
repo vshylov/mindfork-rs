@@ -26,6 +26,7 @@ async fn turn(
             ..sampling
         },
         tools: vec![],
+        ..Default::default()
     };
     let mut stream = client
         .chat_stream(req, Default::default())

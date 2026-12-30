@@ -322,12 +322,14 @@ impl Route {
             "claude-fable-5-1" => Some(ListPrice {
                 input: 10.0,
                 output: 50.0,
+                read: 0.025,
                 long: None,
             }),
             // $2 and $10 a million, the whole window alike.
             "claude-sonnet-5-5" => Some(ListPrice {
                 input: 2.0,
                 output: 10.0,
+                read: 0.05,
                 long: None,
             }),
             // $0.10 and $0.50 to a prompt of 100,000 tokens, $0.50 and $2.50
@@ -335,6 +337,7 @@ impl Route {
             "claude-haiku-5-5" => Some(ListPrice {
                 input: 0.10,
                 output: 0.50,
+                read: 0.1,
                 long: Some(LongPrompt {
                     above: 100_000,
                     input: 0.50,

@@ -642,6 +642,7 @@ fn spawn_loop_with(
                 ..Default::default()
             },
             tools: Vec::new(),
+            ..Default::default()
         },
         allowed,
         cancel: cancel.clone(),

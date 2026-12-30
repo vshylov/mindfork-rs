@@ -276,6 +276,26 @@ pub struct ChatRequest {
     /// (docs/research/fabula-engine.md §8). `None` — a request byte-identical to
     /// before the field existed.
     pub output_schema: Option<OutputSchema>,
+    /// When a request that begins with this one is expected, for a provider that
+    /// is asked for its prompt cache and bills it by the time it is kept.
+    /// Anthropic alone reads it; every other wire caches by itself, and its
+    /// request is byte-identical whatever this says.
+    pub reuse: Reuse,
+}
+
+/// When the next request with the same beginning is expected
+/// (docs/research/prompt-caching.md §9).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Reuse {
+    /// By itself, within minutes: the rounds of a run, a story's session, a
+    /// dialogue.
+    #[default]
+    Soon,
+    /// After a person has read the reply and written the next message.
+    AfterPerson,
+    /// Never: a title, a summary, a verdict. A cache write is billed above the
+    /// plain prompt, so it is not asked for.
+    Never,
 }
 
 /// A schema for the reply, as the JSON text it was printed as.

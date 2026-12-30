@@ -26,7 +26,7 @@ use crate::entities::sampling::{ReasoningEffort, SamplingConfig};
 use crate::features::compaction::{
     build_compaction_digest, plan_cut, roll_user_message, summary_system_message,
 };
-use crate::shared::api::{ApiMessage, ChatChunk, ChatRequest, EngineBackend, ServerKind};
+use crate::shared::api::{ApiMessage, ChatChunk, ChatRequest, EngineBackend, Reuse, ServerKind};
 use crate::shared::config::ServerMode;
 use crate::shared::session_budget::SILENT_YIELDS_MAX;
 
@@ -642,6 +642,7 @@ impl Orchestrator {
                 messages: vec![ApiMessage::user(user)],
                 sampling,
                 tools: Vec::new(),
+                reuse: Reuse::Never,
             },
         })
     }

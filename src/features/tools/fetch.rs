@@ -25,7 +25,7 @@ use crate::entities::attachment::{Attachment, decide_mode, inline_tokens_excludi
 use crate::entities::profile::ToolId;
 use crate::entities::sampling::SamplingConfig;
 use crate::shared::api::contract::Prefill;
-use crate::shared::api::{ApiMessage, ChatChunk, ChatRequest};
+use crate::shared::api::{ApiMessage, ChatChunk, ChatRequest, Reuse};
 use crate::shared::http_text::MAX_INFLATED_MB;
 use crate::shared::net::{self, AddressPolicy, GuardedClient};
 
@@ -753,6 +753,7 @@ async fn summarize_text(
         messages: vec![ApiMessage::user(task)],
         sampling,
         tools: Vec::new(), // no tools (a nesting ban)
+        reuse: Reuse::Never,
     };
 
     // A permit of the turn's session budget, held for the stream and for
@@ -1551,6 +1552,7 @@ mod tests {
         assert!(req.system.is_some());
         assert_eq!(req.messages.len(), 1);
         assert!(req.tools.is_empty(), "no tools (a nesting ban)");
+        assert_eq!(req.reuse, Reuse::Never, "one retelling of one page");
         assert!(req.sampling.max_tokens.unwrap() <= SUMMARY_MAX_TOKENS);
         assert_eq!(
             req.sampling.reasoning_budget,

@@ -117,6 +117,7 @@ fn ask(text: &str, sampling: SamplingConfig) -> ChatRequest {
         messages: vec![ApiMessage::user(text)],
         sampling,
         tools: Vec::new(),
+        ..Default::default()
     }
 }
 
@@ -222,6 +223,7 @@ async fn a_tool_call_round_trips_live() {
             ],
             sampling: Default::default(),
             tools,
+            ..Default::default()
         },
     )
     .await;
@@ -359,6 +361,7 @@ fn screenshot_round(with_image: bool) -> ChatRequest {
             description: "Take a screenshot of the screen.".into(),
             parameters: serde_json::json!({ "type": "object", "properties": {} }),
         }],
+        ..Default::default()
     }
 }
 

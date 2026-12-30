@@ -193,8 +193,8 @@ rented instead of hosted — `python tools/e2e_hf.py run`, see
 
 ## Status (2026-12-30, version 0.32.3)
 
-The **M0–M9** plan is done, plus extensive post-M9 work — **5458 unit tests
-green, 339 `#[ignore]`** (live smokes + real-clipboard round trips + the
+The **M0–M9** plan is done, plus extensive post-M9 work — **5461 unit tests
+green, 341 `#[ignore]`** (live smokes + real-clipboard round trips + the
 screenshot-dump and demo-reel regenerators).
 
 **This list is pointers, not summaries.** One line per track, newest first: what
@@ -206,6 +206,12 @@ loaded in full at the start of every session and is capped at 30 000 bytes by
 being recent is dropped, not shortened.
 
 <!-- cyrillic-ok:start -->
+- **Claude keeps the conversation in its prompt cache** (2026-12-30): a request says when
+  its next use is expected (`ChatRequest::reuse`), and Anthropic's client marks it — an
+  hour for a chat, five minutes for a run, nothing for a one-off; four marks, so a long
+  tool turn does not lose the conversation. 97–99% read back. Live **GO**
+  ([docs/research/prompt-caching.md](docs/research/prompt-caching.md) §9,
+  [docs/journal/engine.md](docs/journal/engine.md)).
 - **The story's writer reads the idea itself** (2026-12-30): the person's messages and
   files beside the canon, what they add at its approval no longer lost; a revision that
   comes back unchanged is read afresh, then the chapter ends; versions of one session
@@ -384,13 +390,6 @@ being recent is dropped, not shortened.
   its list in silence. `settings.json` and the chat files are stamped 4 → 5, and
   a new effort does not compile until its schema is named. Live **GO**, control
   red (spec §12.2, [docs/journal/storage.md](docs/journal/storage.md)).
-- **Grok's efforts are read from xAI's list** — `OpenAiClient::for_xai` asks
-  `GET /models/{name}` (an alias resolved): a muted turn is `none` on `grok-4.3`
-  and `low` on 4.5–4.7, where it was the default `high`; `max` is `xhigh`; a
-  model with no list refuses the parameter and is asked again without it. Live
-  **GO**, seven models
-  ([docs/research/effort-tiers.md](docs/research/effort-tiers.md) §9, spec §8.1,
-  [docs/journal/engine.md](docs/journal/engine.md)).
 - **A headless launch (no TTY) exits with code 2** and a one-line reason — the
   TUI cannot be run from an agent's shell; how it *looks* needs a real terminal
   and a person. What a console *holds* can be measured on Windows:

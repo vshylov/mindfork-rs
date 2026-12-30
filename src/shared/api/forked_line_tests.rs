@@ -46,6 +46,7 @@ pub(crate) fn forked_line() -> ChatRequest {
             ..Default::default()
         },
         tools: vec![],
+        ..Default::default()
     }
 }
 

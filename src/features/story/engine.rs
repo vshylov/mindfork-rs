@@ -34,7 +34,7 @@ use super::schema::Schema;
 use crate::entities::sampling::SamplingConfig;
 use crate::shared::api::contract::{
     ApiMessage, ChatChunk, ChatRequest, ChatStream, EngineBackend, FinishReason, OutputSchema,
-    Served, TokenUsage,
+    Reuse, Served, TokenUsage,
 };
 use crate::shared::session_budget::{SessionBudget, Shape};
 use crate::shared::storage::story::{CallStatus, CallUsage, Mechanism, NewCall, RunLogWriter};
@@ -72,15 +72,35 @@ pub struct EngineAdapter {
 
 /// A model's list price, in dollars a million tokens. Above `long.above`
 /// tokens of prompt the whole call is priced at the long pair, as Haiku 5.5
-/// is. The cache is not discounted: the story's calls set no cache marks.
+/// is. A session's turns are read from the provider's cache and written to it
+/// ([`Reuse::Soon`]), and both are priced against the plain prompt.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ListPrice {
     /// A million prompt tokens.
     pub input: f64,
     /// A million reply tokens.
     pub output: f64,
+    /// What a token read from the cache costs, as a share of a plain one.
+    pub read: f64,
     /// The price of a long prompt, where the model has one.
     pub long: Option<LongPrompt>,
+}
+
+/// What a token written to the cache for five minutes costs, as a share of a
+/// plain one: every Claude model alike.
+const CACHE_WRITE: f64 = 1.25;
+
+/// The tokens a call is billed for.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Billed {
+    /// The whole prompt, what was read and written included.
+    pub input: u64,
+    /// Its part read from the cache.
+    pub read: u64,
+    /// Its part written there.
+    pub written: u64,
+    /// The reply, its thinking included.
+    pub output: u64,
 }
 
 /// The price of a call whose prompt runs past `above` tokens.
@@ -95,23 +115,32 @@ pub struct LongPrompt {
 }
 
 impl ListPrice {
-    /// The dollars of a call of `input` prompt and `output` reply tokens.
-    pub fn cost(&self, input: u64, output: u64) -> f64 {
+    /// The dollars of a call that billed `tokens`.
+    pub fn cost(&self, tokens: Billed) -> f64 {
         let (i, o) = match self.long {
-            Some(long) if input > long.above => (long.input, long.output),
+            Some(long) if tokens.input > long.above => (long.input, long.output),
             _ => (self.input, self.output),
         };
-        (input as f64 * i + output as f64 * o) / 1e6
+        let plain = tokens.input.saturating_sub(tokens.read + tokens.written);
+        let prompt =
+            plain as f64 + tokens.read as f64 * self.read + tokens.written as f64 * CACHE_WRITE;
+        (prompt * i + tokens.output as f64 * o) / 1e6
     }
 }
 
-/// `usage` with the list price's dollars where the provider gave none.
-fn priced(mut usage: CallUsage, price: Option<ListPrice>) -> CallUsage {
+/// `usage`, `written` of whose prompt went to the cache, with the list price's
+/// dollars where the provider gave none.
+fn priced(mut usage: CallUsage, written: u64, price: Option<ListPrice>) -> CallUsage {
     if usage.cost_usd.is_none()
         && let (Some(price), Some(input), Some(output)) =
             (price, usage.input_tokens, usage.output_tokens)
     {
-        usage.cost_usd = Some(price.cost(input, output));
+        usage.cost_usd = Some(price.cost(Billed {
+            input,
+            read: usage.cached_tokens.unwrap_or(0),
+            written,
+            output,
+        }));
     }
     usage
 }
@@ -230,6 +259,7 @@ impl LlmPort for EngineAdapter {
             },
             output_schema,
             prompt_sha256: prompt_sha256(prompt, Some(schema)),
+            reuse: Reuse::Never,
         };
         run_json(&mut live, &call.address, schema, prompt).await
     }
@@ -247,6 +277,7 @@ impl LlmPort for EngineAdapter {
             mechanism: Mechanism::Text,
             output_schema: None,
             prompt_sha256: prompt_sha256(prompt, None),
+            reuse: Reuse::Never,
         };
         run_text(&mut live, &call.address, prompt).await
     }
@@ -265,6 +296,7 @@ impl LlmPort for EngineAdapter {
             mechanism: Mechanism::Text,
             output_schema: None,
             prompt_sha256: prompt_sha256(&flattened(system, turns), None),
+            reuse: Reuse::Soon,
         };
         run_session(&mut live, &call.address, system, turns).await
     }
@@ -279,6 +311,9 @@ struct Live<'a> {
     /// Sent with every attempt when the provider constrains the decoding.
     output_schema: Option<OutputSchema>,
     prompt_sha256: String,
+    /// A session's turns follow one another; a verdict or a text of its own has
+    /// no next request.
+    reuse: Reuse,
 }
 
 #[async_trait::async_trait]
@@ -297,6 +332,7 @@ impl Attempts for Live<'_> {
                 .collect(),
             sampling: adapter.sampling_for(self.role).clone(),
             output_schema: self.output_schema.clone(),
+            reuse: self.reuse,
             ..ChatRequest::default()
         };
         // A permit of the app's budget for the stream's length, priced as a
@@ -356,7 +392,7 @@ impl Attempts for Live<'_> {
             prompt_sha256: self.prompt_sha256.clone(),
             response: Some(response),
             status: answer.status,
-            usage: priced(reply.usage(), adapter.price),
+            usage: priced(reply.usage(), reply.written(), adapter.price),
             latency_ms,
         };
         adapter.log.lock().await.record_call(record).await?;
@@ -436,6 +472,14 @@ impl Collected {
             transient,
             cancelled: self.finish == Some(FinishReason::Cancelled),
         }
+    }
+
+    /// The prompt tokens written to the provider's cache; the call log has no
+    /// column for them, so they are read for the price alone.
+    fn written(&self) -> u64 {
+        self.usage
+            .and_then(|u| u.cache_write_tokens)
+            .map_or(0, u64::from)
     }
 
     fn usage(&self) -> CallUsage {

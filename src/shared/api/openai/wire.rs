@@ -1312,6 +1312,7 @@ mod tests {
             messages: vec![ApiMessage::user("hi")],
             sampling: SamplingConfig::default(),
             tools: vec![],
+            ..Default::default()
         };
         let body = build_chat_request(&req, true, None, false);
         let json = serde_json::to_value(&body).unwrap();
@@ -1348,6 +1349,7 @@ mod tests {
                 messages,
                 sampling: SamplingConfig::default(),
                 tools: vec![],
+                ..Default::default()
             };
             let json = serde_json::to_value(build_chat_request(&req, false, None, false)).unwrap();
             json["messages"]
@@ -1414,6 +1416,7 @@ mod tests {
             ],
             sampling: SamplingConfig::default(),
             tools: vec![],
+            ..Default::default()
         };
         let json = serde_json::to_value(build_chat_request(&req, false, None, false)).unwrap();
         let roles: Vec<&str> = json["messages"]
@@ -1455,6 +1458,7 @@ mod tests {
             ],
             sampling: SamplingConfig::default(),
             tools: vec![],
+            ..Default::default()
         };
         let json = serde_json::to_value(build_chat_request(&req, false, None, false)).unwrap();
         // Every content is a bare JSON string, exactly as before content parts existed.
@@ -1483,6 +1487,7 @@ mod tests {
             )])],
             sampling: SamplingConfig::default(),
             tools: vec![],
+            ..Default::default()
         };
         let json = serde_json::to_value(build_chat_request(&req, false, None, false)).unwrap();
         let parts = json["messages"][0]["content"].as_array().unwrap();
@@ -1512,6 +1517,7 @@ mod tests {
             ])],
             sampling: SamplingConfig::default(),
             tools: vec![],
+            ..Default::default()
         };
         let json = serde_json::to_value(build_chat_request(&req, false, None, false)).unwrap();
         let parts = json["messages"][0]["content"].as_array().unwrap();
@@ -1536,6 +1542,7 @@ mod tests {
             messages: vec![ApiMessage::tool("call-1", "42")],
             sampling: SamplingConfig::default(),
             tools: vec![],
+            ..Default::default()
         };
         let json = serde_json::to_value(build_chat_request(&req, false, None, false)).unwrap();
         assert_eq!(json["messages"][0]["role"], "tool");
@@ -1565,6 +1572,7 @@ mod tests {
             ],
             sampling: SamplingConfig::default(),
             tools: vec![],
+            ..Default::default()
         };
         let json = serde_json::to_value(build_chat_request(&req, false, None, false)).unwrap();
         assert_eq!(json["messages"][0]["role"], "tool");
@@ -1598,6 +1606,7 @@ mod tests {
             )])],
             sampling: SamplingConfig::default(),
             tools: vec![],
+            ..Default::default()
         };
         let json = serde_json::to_value(build_chat_request(&req, false, None, false)).unwrap();
         let parts = json["messages"][0]["content"].as_array().unwrap();
@@ -1666,6 +1675,7 @@ mod tests {
             messages: out,
             sampling: SamplingConfig::default(),
             tools: vec![],
+            ..Default::default()
         };
         let json = serde_json::to_value(build_chat_request(&req, true, None, false)).unwrap();
         assert!(json["messages"][2]["content"].is_string());
@@ -1721,6 +1731,7 @@ mod tests {
                 ..Default::default()
             },
             tools: vec![],
+            ..Default::default()
         };
         let json = serde_json::to_value(build_chat_request(&req, false, None, false)).unwrap();
         // f32→f64 widening makes exact comparison unreliable — compare approximately.
@@ -1771,6 +1782,7 @@ mod tests {
                 ..Default::default()
             },
             tools: vec![],
+            ..Default::default()
         };
         let json = serde_json::to_value(build_chat_request(&req, false, None, false)).unwrap();
         assert_eq!(json["dry_sequence_breakers"][0], "\n");
@@ -1790,6 +1802,7 @@ mod tests {
                 ..Default::default()
             },
             tools: vec![],
+            ..Default::default()
         };
         let json_empty =
             serde_json::to_value(build_chat_request(&req_empty, false, None, false)).unwrap();
@@ -1807,6 +1820,7 @@ mod tests {
             messages: vec![ApiMessage::user("hi")],
             sampling: SamplingConfig::default(),
             tools: vec![],
+            ..Default::default()
         };
         let with_model =
             serde_json::to_value(build_chat_request(&req, true, Some("some-model"), false))
@@ -1832,6 +1846,7 @@ mod tests {
                 ..Default::default()
             },
             tools: vec![],
+            ..Default::default()
         };
         let json = |e: ReasoningEffort, omit: bool| {
             serde_json::to_value(build_chat_request(&req(e), true, None, omit)).unwrap()
@@ -1919,6 +1934,7 @@ mod tests {
                 description: "Сохранить заметку".into(),
                 parameters: serde_json::json!({"type":"object"}),
             }],
+            ..Default::default()
         };
         let json = serde_json::to_value(build_chat_request(&req, true, None, false)).unwrap();
         assert_eq!(json["tool_choice"], "auto");
@@ -1947,6 +1963,7 @@ mod tests {
             ],
             sampling: SamplingConfig::default(),
             tools: vec![],
+            ..Default::default()
         };
         let json = serde_json::to_value(build_chat_request(&req, true, None, false)).unwrap();
         assert_eq!(json["messages"][0]["tool_calls"][0]["id"], "c1");
@@ -2002,6 +2019,7 @@ mod tests {
                 description: "Save a note".into(),
                 parameters: serde_json::json!({"type":"object"}),
             }],
+            ..Default::default()
         };
         let mut body = build_chat_request(&req, true, Some("anthropic/claude-haiku-4.5"), false);
         body.reasoning = Some(WireReasoning { enabled: true });
@@ -2224,6 +2242,7 @@ mod continuation_tests {
             tools: vec![],
             continue_final: false,
             output_schema: None,
+            ..Default::default()
         };
         let off = serde_json::to_value(build_chat_request(&req, true, None, false)).unwrap();
         assert!(off.get("continue_final_message").is_none());
@@ -2753,6 +2772,7 @@ mod xai_effort_tests {
                     ..Default::default()
                 },
                 tools: vec![],
+                ..Default::default()
             };
             build_chat_request(&req, true, Some("deepseek-flash"), false)
         };
@@ -2822,6 +2842,7 @@ mod xai_effort_tests {
                 ..Default::default()
             },
             tools: vec![],
+            ..Default::default()
         };
         let mut body = build_chat_request(&req, true, Some("m"), false);
         assert_eq!(body.effort(), Some("high"));
@@ -2855,6 +2876,7 @@ mod prefix_completion_tests {
                 description: "d".into(),
                 parameters: serde_json::json!({"type": "object"}),
             }],
+            ..Default::default()
         }
     }
 

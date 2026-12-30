@@ -1,6 +1,7 @@
 # Prompt caching — research and decision points
 
-> Status: **F1 re-opened and decided** (2026-10-18). The 2026-08-08 deferral
+> Status: **Anthropic's marks are built** (2026-12-30, F2 (b), at the owner's
+> request; live GO, §9). **F1 re-opened and decided** (2026-10-18). The 2026-08-08 deferral
 > rested on §2.1 — that the price of the layout was mostly not being paid. It is
 > paid on most turns, and has been since that evening: §2.2 names the block,
 > measures how often and what it costs, and
@@ -519,6 +520,8 @@ stopped working. (c) has no consumer yet.
 
 **Recommendation: (a).** A read refreshes the entry, so an active conversation
 stays warm; 1h doubles the write cost for the case where the user walks away.
+*Overturned by a measurement on 2026-12-30 (§9.2): an hour for a chat, five
+minutes for a run.*
 
 ### F5. Is the layout switchable?
 
@@ -545,7 +548,8 @@ Deferring F1 does not block everything: two of the three stages never touch the
 prompt's **content**, so the objection above does not reach them. Recorded here
 rather than proposed — nothing is being built now.
 
-1. **Anthropic breakpoints** (F2b) — the largest remaining gain, and it is
+1. **Anthropic breakpoints** (F2b) — **built 2026-12-30** (§9) — the largest
+   remaining gain, and it is
    layout-independent. Anthropic caches **nothing** today; with a breakpoint
    after the stable head, §3.3 measured the head being read back (5067 tokens)
    *even on the turn the volatile block changed*. The conversation is still
@@ -571,7 +575,88 @@ repeatable.
 - OpenAI now ships a native conversation-compaction endpoint. Out of scope, but
   worth knowing before investing further in our own summariser.
 
-## 8. Sources
+## 9. Anthropic's marks, 2026-12-30
+
+The owner asked for them after a probe of the story engine on Claude Opus 5.6: the
+129 calls of one story cost $11.5 with a mark patched in by hand, and would have
+been $40 at the list price without ([story-writer-idea.md](story-writer-idea.md)
+§8). F1 (e1) had since made the prompt's start hold from turn to turn, so what a
+mark is worth is no longer the head alone but the whole conversation. The forks
+below are the agent's, open to the owner's review.
+
+### 9.1 Where the marks go
+
+A request may carry four, and carries four (`anthropic/wire.rs`):
+
+1. the end of `system`, which the tool schemas come before;
+2. the person's message before the latest;
+3. the person's latest message;
+4. the automatic breakpoint, the request's top-level `cache_control`, which the
+   server keeps on the last block.
+
+The automatic one alone would do for a chat without tools. It finds an earlier entry
+at most twenty positions behind itself, and a turn of many tool rounds is longer. The
+requests after such a turn also cannot match its rounds: the thinking blocks they
+were sent with are not sent again. What they can match is the turn's first request,
+which ended in the person's message, and mark 2 looks exactly there.
+
+### 9.2 How long: an hour for a chat, five minutes for a run
+
+A write costs 1.25 of a plain token for five minutes and 2 for an hour; a read 0.05
+on Opus and Sonnet 5.5 and 5.6, 0.025 on Fable 5.1 and 5.2, 0.1 on the rest. F4's
+answer was five minutes, by reasoning. The owner's 36 chats on the droplet, their
+timestamps and lengths replayed offline, answer otherwise. Of 208 pauses between one
+turn's request and the next's, 38% were under five minutes, **55% between five
+minutes and an hour**, 7% longer.
+
+| what is asked for | input cost, reads at 0.05 | at 0.1 |
+| --- | ---: | ---: |
+| nothing | 1 | 1 |
+| five minutes | 0.43 | 0.46 |
+| **an hour** | **0.26** | **0.30** |
+| an hour to the person's message, five minutes for the rounds after it | 0.27 | 0.32 |
+
+The replay takes a `system` of 10,000 tokens; at 6,000 and at 20,000 the rows stay
+within 0.01. It is one person's habit, and a chat of one turn pays double for its
+prompt: there is none among these. A run's next request follows by itself, so it is
+asked for at five minutes: a sub-agent, a dialogue, a story's session, a reflection.
+
+- **Who says which.** (a) The request says when its next use is expected,
+  `ChatRequest::reuse`: `Soon`, `AfterPerson`, `Never` *(taken)*. Each place that builds
+  a request knows, and the other wires, which cache by themselves, never read it. (b)
+  The client guesses from the body: a chat's turn and a sub-agent's look the same.
+- **A request asked once is not marked**: a title, a compaction's roll, a page's
+  retelling, a picture's name, the reading of a person's reply, a judge's verdict. A
+  write that no one reads is a surcharge of a quarter.
+- **A setting?** No, as F5: the counter shows what the cache did.
+- **Minimums** as F6 (a): always marked, a silent no-op below the model's minimum (512
+  tokens on the 5.5 and 5.6 generations, 4096 on Haiku 4.5).
+
+### 9.3 Live: GO
+
+- **Past a long turn** (`a_conversation_is_read_back_past_a_long_turn_live`): a
+  person's message, 24 tool rounds, the person's next message. On Haiku 5.5, Haiku
+  4.5, Sonnet 5.6 and Opus 5.6 the next request read the whole of the turn's first:
+  11,586 tokens of 11,586 on Opus. The control, without the marks on the messages, read
+  the system message alone, 7,900, and wrote 4,671 again. All of it was kept for an
+  hour, by the API's own count.
+- **The app's chat** (`cached_tokens_anthropic_e2e_live`): `cache 0%`, then 99%, then 0%
+  for a prompt with another first byte.
+- **With tools** (`a_claude_chat_with_tools_is_read_back_e2e_live`): four turns, three
+  of them calling a tool, thinking on. Every request after the first read 97–99% of
+  its prompt, on Haiku 5.5 and on Opus 5.6.
+- **A story's session** (Haiku 5.5, a frozen premise, stopped after 15 turns): each turn
+  read the whole prompt of the turn before it but its last four tokens, 87% of all the
+  prompt tokens so far, whose cost was a quarter of the plain one.
+
+### 9.4 Left out
+
+- **Claude through OpenRouter.** Its route caches nothing for Claude either (§3.1 of
+  [cached-tokens.md](cached-tokens.md)); the gateway's wire is another client, and
+  what it does with a mark is to be measured first.
+- **`prompt_cache_key` on OpenAI** (F2 (c)), as before.
+
+## 10. Sources
 
 Anthropic: [prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching),
 [messages](https://platform.claude.com/docs/en/api/messages),

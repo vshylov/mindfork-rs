@@ -751,6 +751,7 @@ async fn a_separate_server_or_a_cut_stream_lands_no_sample() {
         messages: vec![crate::shared::api::ApiMessage::user("hello")],
         sampling: crate::entities::sampling::SamplingConfig::default(),
         tools: Vec::new(),
+        ..Default::default()
     };
     let timed = || {
         Arc::new(MockBackend::scripted(vec![

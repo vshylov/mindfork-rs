@@ -52,8 +52,8 @@ pub(crate) mod sse_stub;
 pub use anthropic::AnthropicClient;
 pub use contract::{
     ApiImage, ApiMessage, ApiToolCall, ChatChunk, ChatRequest, EmbedRole, Embedder, EngineBackend,
-    FinishReason, ServerKind, ThinkingAccumulator, ThinkingBlock, ThinkingRef, ToolCallAccumulator,
-    ToolSchema, UnavailableEmbedder, VisionSupport,
+    FinishReason, Reuse, ServerKind, ThinkingAccumulator, ThinkingBlock, ThinkingRef,
+    ToolCallAccumulator, ToolSchema, UnavailableEmbedder, VisionSupport,
 };
 pub use gemini::GeminiClient;
 pub use managed::{ManagedConfig, ServerHandle, wait_until_ready};

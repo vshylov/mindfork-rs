@@ -4,7 +4,7 @@ use anyhow::Result;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
-use super::{EngineAdapter, ListPrice, LongPrompt};
+use super::{Billed, EngineAdapter, ListPrice, LongPrompt};
 use crate::entities::sampling::SamplingConfig;
 use crate::features::story::port::tests::{prompt, schema};
 use crate::features::story::port::{CallAddress, LlmPort, PortError, Role, prompt_sha256};
@@ -522,6 +522,7 @@ fn haiku() -> ListPrice {
     ListPrice {
         input: 0.10,
         output: 0.50,
+        read: 0.1,
         long: Some(LongPrompt {
             above: 100_000,
             input: 0.50,
@@ -536,14 +537,30 @@ fn near(a: f64, b: f64) -> bool {
 
 #[test]
 fn a_long_prompt_prices_the_whole_call_at_the_long_pair() {
-    assert!(near(haiku().cost(100_000, 1_000), 0.0105));
-    assert!(near(haiku().cost(100_001, 1_000), 0.0525005));
+    let call = |input| Billed {
+        input,
+        output: 1_000,
+        ..Billed::default()
+    };
+    assert!(near(haiku().cost(call(100_000)), 0.0105));
+    assert!(near(haiku().cost(call(100_001)), 0.0525005));
     let flat = ListPrice {
         input: 2.0,
         output: 10.0,
+        read: 0.05,
         long: None,
     };
-    assert!(near(flat.cost(500_000, 1_000), 1.01));
+    assert!(near(flat.cost(call(500_000)), 1.01));
+    // Of 100,000: 90,000 read at a twentieth, 9,000 written at a quarter more.
+    let cached = Billed {
+        read: 90_000,
+        written: 9_000,
+        ..call(100_000)
+    };
+    assert!(near(
+        flat.cost(cached),
+        (1_000.0 + 4_500.0 + 11_250.0) * 2.0 / 1e6 + 0.01
+    ));
 }
 
 #[tokio::test]
@@ -554,6 +571,8 @@ async fn a_call_the_provider_names_no_price_for_is_counted_at_the_list_price() {
         ChatChunk::Usage(TokenUsage {
             prompt_tokens: 120_000,
             completion_tokens: 2_000,
+            cached_tokens: Some(100_000),
+            cache_write_tokens: Some(20_000),
             ..TokenUsage::default()
         }),
         ChatChunk::Finished(FinishReason::Stop),
@@ -568,8 +587,9 @@ async fn a_call_the_provider_names_no_price_for_is_counted_at_the_list_price() {
         port.text(&call, Role::Author, &prompt()).await.unwrap();
     }
     let calls = story.db.calls(&story.run).await.unwrap();
-    // Past 100,000 tokens of prompt: $0.50 and $2.50 a million.
-    assert!(near(calls[0].call.usage.cost_usd.unwrap(), 0.065));
+    // Past 100,000 tokens of prompt: $0.50 and $2.50 a million; 100,000 of them
+    // read from the cache and 20,000 written there.
+    assert!(near(calls[0].call.usage.cost_usd.unwrap(), 0.0225));
     // A price the provider names is kept as it came.
     assert_eq!(calls[1].call.usage.cost_usd, Some(0.0015));
 }

@@ -1553,6 +1553,7 @@ mod tests {
                 ..Default::default()
             },
             tools: Vec::new(),
+            ..Default::default()
         }
     }
 
@@ -1577,6 +1578,7 @@ mod tests {
             messages: vec![crate::shared::api::ApiMessage::user("hi".to_string())],
             sampling: Default::default(),
             tools: Vec::new(),
+            ..Default::default()
         };
         let mut s = client
             .chat_stream(req, CancellationToken::new())
@@ -2293,6 +2295,7 @@ mod tests {
             ],
             sampling: Default::default(),
             tools: Vec::new(),
+            ..Default::default()
         }
     }
 
@@ -3075,6 +3078,7 @@ mod ignored_smoke {
                 description: "Take a screenshot of the screen.".into(),
                 parameters: serde_json::json!({ "type": "object", "properties": {} }),
             }],
+            ..Default::default()
         }
     }
 
@@ -3517,6 +3521,7 @@ mod ignored_smoke {
                 parameters: serde_json::json!({ "type": "object", "required": ["code"], "properties": { "code": { "type": "string" },
                     "files": { "type": "array", "items": { "type": "string" }, "description": "Chat files to copy into /chat/files before the run" } } }),
             }],
+            ..Default::default()
         }
     }
 
@@ -3582,6 +3587,7 @@ mod ignored_smoke {
                 ..Default::default()
             },
             tools: vec![],
+            ..Default::default()
         };
         let (text, _thoughts, finish) =
             collect(client.chat_stream(req, Default::default()).await.unwrap()).await;
@@ -3698,6 +3704,7 @@ mod ignored_smoke {
                 ..Default::default()
             },
             tools: vec![],
+            ..Default::default()
         };
         // `expect_err` would need `ChatStream: Debug`, which a boxed stream isn't.
         let err = match client.chat_stream(req, Default::default()).await {
@@ -3743,6 +3750,7 @@ mod ignored_smoke {
                 ..Default::default()
             },
             tools: vec![],
+            ..Default::default()
         };
         let (text, thoughts, finish) =
             collect(client.chat_stream(req, Default::default()).await.unwrap()).await;
@@ -3814,6 +3822,7 @@ mod ignored_smoke {
                 ..Default::default()
             },
             tools: vec![tool],
+            ..Default::default()
         };
         let mut stream = client.chat_stream(req, Default::default()).await.unwrap();
         let mut acc = ToolCallAccumulator::default();
@@ -3863,6 +3872,7 @@ mod ignored_smoke {
                 ..Default::default()
             },
             tools: vec![],
+            ..Default::default()
         };
         let (text, thoughts, finish) =
             collect(client.chat_stream(req, Default::default()).await.unwrap()).await;
@@ -3918,6 +3928,7 @@ mod ignored_smoke {
                 ..Default::default()
             },
             tools: vec![],
+            ..Default::default()
         };
         let (text, thoughts, finish) =
             collect(client.chat_stream(req, Default::default()).await.unwrap()).await;
@@ -4017,6 +4028,7 @@ mod ignored_smoke {
                 ..Default::default()
             },
             tools: vec![],
+            ..Default::default()
         };
         let (text, thoughts, finish) =
             collect(client.chat_stream(req, Default::default()).await.unwrap()).await;
@@ -4062,6 +4074,7 @@ mod ignored_smoke {
                 ..Default::default()
             },
             tools: vec![],
+            ..Default::default()
         };
         let client = client.with_model(Some(model.clone()));
         let mut stream = client.chat_stream(req, Default::default()).await.unwrap();
@@ -4187,6 +4200,7 @@ mod ignored_smoke {
                 ..Default::default()
             },
             tools: vec![],
+            ..Default::default()
         };
         let (text, thoughts, finish) =
             collect(client.chat_stream(req, Default::default()).await.unwrap()).await;
@@ -4271,6 +4285,7 @@ mod ignored_smoke {
                     ..Default::default()
                 },
                 tools: tools.clone(),
+                ..Default::default()
             };
             let mut stream = client.chat_stream(req, Default::default()).await.unwrap();
             let mut acc = ToolCallAccumulator::default();
@@ -4358,6 +4373,7 @@ mod grok_smoke {
                 ..Default::default()
             },
             tools: vec![],
+            ..Default::default()
         };
         let (text, thoughts, finish) = super::ignored_smoke::collect(
             client.chat_stream(req, Default::default()).await.unwrap(),
@@ -4400,6 +4416,7 @@ mod grok_smoke {
                 ..Default::default()
             },
             tools: vec![],
+            ..Default::default()
         };
         let (text, _thoughts, finish) = super::ignored_smoke::collect(
             client.chat_stream(req, Default::default()).await.unwrap(),
@@ -4435,6 +4452,7 @@ mod grok_smoke {
             )],
             sampling: sampling.clone(),
             tools: vec![weather_tool()],
+            ..Default::default()
         };
         let mut stream = client.chat_stream(first, Default::default()).await.unwrap();
         let mut acc = ToolCallAccumulator::default();
@@ -4473,6 +4491,7 @@ mod grok_smoke {
             ],
             sampling,
             tools: vec![weather_tool()],
+            ..Default::default()
         };
         let (text, _, finish) = super::ignored_smoke::collect(
             client
@@ -4510,6 +4529,7 @@ mod grok_smoke {
                 ..Default::default()
             },
             tools: vec![],
+            ..Default::default()
         };
         let (text, _, finish) = super::ignored_smoke::collect(
             client.chat_stream(req, Default::default()).await.unwrap(),

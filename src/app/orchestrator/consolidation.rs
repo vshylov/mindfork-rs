@@ -15,7 +15,7 @@ use crate::app::events::BackgroundKind;
 use crate::entities::profile::ToolId;
 use crate::entities::sampling::SamplingConfig;
 use crate::features::tools::notes;
-use crate::shared::api::{ApiMessage, ChatRequest};
+use crate::shared::api::{ApiMessage, ChatRequest, Reuse};
 
 use super::Orchestrator;
 use super::request::last_user_message_at;
@@ -155,6 +155,7 @@ impl Orchestrator {
             tools: self
                 .registry
                 .schemas_for(&allowed, crate::shared::i18n::locale(lang)),
+            reuse: Reuse::Soon,
         };
 
         // Spawn the task and set the slot (the "running" flag + a quiet status-bar indicator).

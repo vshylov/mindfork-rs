@@ -186,6 +186,7 @@ async fn llama_continues_a_word_boundary_tail() {
         messages: fixture(PARTIAL),
         sampling: deterministic(),
         tools: vec![],
+        ..Default::default()
     };
     let (text, thoughts, finish) = collect(
         client
@@ -215,6 +216,7 @@ async fn llama_continues_a_word_boundary_tail() {
         messages: fixture(PARTIAL_MIDWORD),
         sampling: deterministic(),
         tools: vec![],
+        ..Default::default()
     };
     let (text, _thoughts, finish) = collect(
         client
@@ -284,6 +286,7 @@ async fn thinking_model_rejects_prefill_and_the_kwarg_lifts_it() {
         messages: fixture(PARTIAL),
         sampling: deterministic(),
         tools: vec![],
+        ..Default::default()
     };
     match client.chat_stream(req, Default::default()).await {
         Err(err) => {
@@ -385,6 +388,7 @@ async fn prefill_coexists_with_the_tool_grammar() {
         ],
         sampling: deterministic(),
         tools: vec![tool],
+        ..Default::default()
     };
     let mut stream = client
         .chat_stream(req, Default::default())
@@ -551,6 +555,7 @@ async fn anthropic_continue(
         messages: fixture(partial),
         sampling,
         tools: vec![],
+        ..Default::default()
     };
     let (text, _thoughts, finish) = collect(
         client
@@ -620,6 +625,7 @@ async fn anthropic_current_model_rejects_prefill() {
         messages: fixture(PARTIAL),
         sampling: deterministic(),
         tools: vec![],
+        ..Default::default()
     };
     match client.chat_stream(req, Default::default()).await {
         Err(err) => {
@@ -674,6 +680,7 @@ async fn gemini_refuses_a_trailing_model_turn() {
             messages: fixture(PARTIAL),
             sampling: deterministic(),
             tools: vec![],
+            ..Default::default()
         };
         match client.chat_stream(req, Default::default()).await {
             Err(err) => {
@@ -722,6 +729,7 @@ async fn grok_trailing_assistant_behaviour_is_recorded() {
             ..Default::default()
         },
         tools: vec![],
+        ..Default::default()
     };
     let (text, thoughts, finish) = collect(
         client

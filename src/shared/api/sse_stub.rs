@@ -150,5 +150,6 @@ pub(crate) fn hello() -> ChatRequest {
         messages: vec![ApiMessage::user("hi")],
         sampling: Default::default(),
         tools: vec![],
+        ..Default::default()
     }
 }

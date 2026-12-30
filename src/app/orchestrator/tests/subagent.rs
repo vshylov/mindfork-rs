@@ -8,8 +8,8 @@ use std::sync::Mutex;
 
 use super::*;
 use crate::entities::subagent::RunOutcome;
-use crate::shared::api::ChatRequest;
 use crate::shared::api::contract::{ChatStream, ToolCallDelta};
+use crate::shared::api::{ChatRequest, Reuse};
 
 /// One scripted engine round; `hang` keeps the stream open after the chunks
 /// until the request's token is cancelled (a slow sub-agent).
@@ -206,6 +206,18 @@ async fn subagent_runs_with_tools_and_lands_on_the_record() {
     assert!(tool_names(&reqs[0]).contains(&"call_subagent".to_string()));
     // The child's second round carries its tool result back to it.
     assert_eq!(reqs[2].messages.len(), 3);
+    // Every round of the chat's own turn is kept for the person's next message;
+    // the child's rounds follow one another (spec §6.6).
+    let kept: Vec<Reuse> = reqs.iter().map(|r| r.reuse).collect();
+    assert_eq!(
+        kept,
+        [
+            Reuse::AfterPerson,
+            Reuse::Soon,
+            Reuse::Soon,
+            Reuse::AfterPerson
+        ]
+    );
 
     // The feed saw one card — the parent's — and none of the child's stream.
     let cards: Vec<&AppEvent> = events
@@ -392,6 +404,7 @@ async fn a_landed_transcript_is_auto_titled_under_both_modes() {
             "{:?}",
             title_req.messages[0].content
         );
+        assert_eq!(title_req.reuse, Reuse::Never, "a title is asked for once");
     }
 }
 

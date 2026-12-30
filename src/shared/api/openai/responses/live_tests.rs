@@ -53,6 +53,7 @@ fn title_turn() -> ChatRequest {
             ..Default::default()
         },
         tools: vec![],
+        ..Default::default()
     }
 }
 
@@ -69,6 +70,7 @@ fn turn_at(effort: ReasoningEffort) -> ChatRequest {
             ..Default::default()
         },
         tools: vec![],
+        ..Default::default()
     }
 }
 

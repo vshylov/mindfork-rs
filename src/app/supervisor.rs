@@ -2249,6 +2249,7 @@ mod tests {
                         ..Default::default()
                     },
                     tools: Vec::new(),
+                    ..Default::default()
                 };
                 let mut stream = backend.chat_stream(req, CancellationToken::new()).await?;
                 let mut text = String::new();

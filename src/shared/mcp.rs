@@ -1870,6 +1870,7 @@ mod ignored_smoke {
                     ..Default::default()
                 },
                 tools: schemas.clone(),
+                ..Default::default()
             };
             let mut stream = engine.chat_stream(req, Default::default()).await.unwrap();
             let mut text = String::new();

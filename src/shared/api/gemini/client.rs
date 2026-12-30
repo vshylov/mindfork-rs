@@ -797,6 +797,7 @@ mod ignored_smoke {
                 ..Default::default()
             },
             tools: vec![],
+            ..Default::default()
         };
         let mut stream = client.chat_stream(req, Default::default()).await.unwrap();
         let mut text = String::new();
@@ -893,6 +894,7 @@ mod ignored_smoke {
                     description: "Take a screenshot of the screen.".into(),
                     parameters: serde_json::json!({ "type": "object", "properties": {} }),
                 }],
+                ..Default::default()
             }
         };
         let read = async |req| {
@@ -948,6 +950,7 @@ mod ignored_smoke {
                 ..Default::default()
             },
             tools: vec![],
+            ..Default::default()
         };
         let mut stream = client.chat_stream(req, Default::default()).await.unwrap();
         let mut text = String::new();
@@ -986,6 +989,7 @@ mod ignored_smoke {
                 ..Default::default()
             },
             tools: vec![],
+            ..Default::default()
         };
         let mut stream = client.chat_stream(req, Default::default()).await.unwrap();
         let mut thoughts = String::new();
@@ -1034,6 +1038,7 @@ mod ignored_smoke {
                 ..Default::default()
             },
             tools: vec![tool],
+            ..Default::default()
         };
         let mut stream = client.chat_stream(req, Default::default()).await.unwrap();
         let mut acc = ToolCallAccumulator::default();
@@ -1097,6 +1102,7 @@ mod ignored_smoke {
             messages: vec![ApiMessage::user(prompt)],
             sampling: sampling.clone(),
             tools: vec![tool.clone()],
+            ..Default::default()
         };
         let mut stream = client
             .chat_stream(round1, Default::default())
@@ -1142,6 +1148,7 @@ mod ignored_smoke {
             ],
             sampling,
             tools: vec![tool],
+            ..Default::default()
         };
         let mut stream = client
             .chat_stream(round2, Default::default())

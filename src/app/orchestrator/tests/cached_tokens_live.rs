@@ -19,7 +19,8 @@
 //! control is what proves the figure can say "missed" (lessons §2). On a cloud
 //! a hit is the provider's routing and best effort, so the arm asserts only that
 //! the figure was parsed, and logs it (lessons §2: a provider's optional output
-//! cannot be an assertion).
+//! cannot be an assertion). Anthropic is the exception: it keeps what the app
+//! marks, so its hits are the app's to assert.
 //!
 //! The same harness runs the counter itself on a thinking turn of a wire that
 //! reports `usage` on every chunk ([`token_counter_gemini_thinking_e2e_live`]):
@@ -146,6 +147,15 @@ impl Live {
     /// Gives the profile `persona` and no tools, opens a new chat on it, and
     /// waits until the engine is ready.
     async fn fresh_chat(&mut self, persona: String) {
+        self.fresh_chat_with(persona, Vec::new()).await;
+    }
+
+    /// The same with `tools` offered.
+    async fn fresh_chat_with(
+        &mut self,
+        persona: String,
+        tools: Vec<crate::entities::profile::ToolId>,
+    ) {
         self.phase = "the profile list";
         self.until(|s| s.profile.is_some()).await;
         self.cmd
@@ -153,7 +163,7 @@ impl Live {
                 id: self.profile.unwrap(),
                 edit: Box::new(ProfileEdit {
                     system_message: Some(persona),
-                    enabled_tools: Some(Vec::new()),
+                    enabled_tools: Some(tools),
                     ..Default::default()
                 }),
             })
@@ -254,8 +264,7 @@ async fn script(label: &str, mut config: AppConfig) -> Run {
             "{label} {which}: prompt {} cached {:?} ({}%)",
             f.context,
             f.cached,
-            f.cached
-                .map_or(0, |c| u64::from(c) * 100 / f.context.max(1))
+            share(f)
         );
     }
     // What every wire owes, whatever its cache did: the figure is part of the
@@ -514,21 +523,82 @@ async fn cached_tokens_deepseek_e2e_live() {
     cloud_arm("deepseek", config).await;
 }
 
-/// Anthropic — nothing asks it to cache, so its figure is a reported zero and
-/// its prompt the sum of three fields.
+/// The share of `f`'s prompt read from the cache, in whole percent.
+fn share(f: Figure) -> u64 {
+    f.cached
+        .map_or(0, |c| u64::from(c) * 100 / f.context.max(1))
+}
+
+/// The Claude arms' config; the model is `claude-haiku-5-5` unless named.
+fn claude_config() -> Option<AppConfig> {
+    cloud_config(
+        ServerMode::Claude,
+        "MINDFORK_ANTHROPIC_KEY",
+        "MINDFORK_CACHED_E2E_ANTHROPIC_MODEL",
+        "claude-haiku-5-5",
+    )
+}
+
+/// Anthropic — which keeps what it is asked to keep and no more, so a hit is
+/// the app's marks at work and is asserted (docs/research/prompt-caching.md §9).
 ///
 /// `MINDFORK_ANTHROPIC_KEY=… [MINDFORK_CACHED_E2E_ANTHROPIC_MODEL=…] cargo
 /// test cached_tokens_anthropic_e2e_live -- --ignored --nocapture`
 #[tokio::test]
 #[ignore = "requires MINDFORK_ANTHROPIC_KEY"]
 async fn cached_tokens_anthropic_e2e_live() {
-    let Some(config) = cloud_config(
-        ServerMode::Claude,
-        "MINDFORK_ANTHROPIC_KEY",
-        "MINDFORK_CACHED_E2E_ANTHROPIC_MODEL",
-        "claude-haiku-4-5",
-    ) else {
+    let Some(config) = claude_config() else {
         return;
     };
-    cloud_arm("anthropic", config).await;
+    let run = script("anthropic", config).await;
+    assert_eq!(run.first.cached, Some(0), "a fresh persona");
+    assert!(share(run.second) >= 95, "{:?}", run.second);
+    assert_eq!(run.control.cached, Some(0), "another first byte");
+}
+
+/// A chat as a person has it on Claude — the default prompt blocks, tools
+/// offered and called: every request after the first reads the one before it.
+/// What this holds is the app's side, a prompt whose start stays the same byte
+/// for byte across turns and rounds.
+///
+/// `MINDFORK_ANTHROPIC_KEY=… cargo test
+/// a_claude_chat_with_tools_is_read_back_e2e_live -- --ignored --nocapture`
+#[tokio::test]
+#[ignore = "requires MINDFORK_ANTHROPIC_KEY"]
+async fn a_claude_chat_with_tools_is_read_back_e2e_live() {
+    let Some(mut config) = claude_config() else {
+        return;
+    };
+    config.default_sampling.thinking = Some(true);
+    let mut live = Live::start(config);
+    let tools = ["calculate", "current_time", "note_save", "get_self_model"];
+    live.fresh_chat_with(persona('Y', Uuid::new_v4()), tools.map(Into::into).to_vec())
+        .await;
+    let mut figures = Vec::new();
+    for said in [
+        "Use the calculate tool: 1234 * 5678. Reply with the number.",
+        "Now 8765 * 4321, with the tool again.",
+        "Save a note that the first product was right, then say done.",
+        "Which of the two products is larger? One word.",
+    ] {
+        let rounds = live.turn(said).await;
+        eprintln!(
+            "claude turn: {:?}",
+            rounds
+                .iter()
+                .map(|f| (f.context, share(*f)))
+                .collect::<Vec<_>>()
+        );
+        figures.push(rounds);
+    }
+    live.stop().await;
+    assert!(
+        figures.iter().any(|rounds| rounds.len() > 1),
+        "no turn called a tool, so no round was checked"
+    );
+    let all: Vec<Figure> = figures.concat();
+    assert_eq!(all[0].cached, Some(0), "a fresh persona");
+    for f in &all[1..] {
+        assert!(share(*f) >= 90, "{f:?} of {all:?}");
+    }
 }

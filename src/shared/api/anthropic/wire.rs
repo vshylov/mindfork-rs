@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::entities::sampling::ReasoningEffort;
-use crate::shared::api::contract::{ApiImage, ApiMessage, ApiRole, ChatRequest};
+use crate::shared::api::contract::{ApiImage, ApiMessage, ApiRole, ChatRequest, Reuse};
 use crate::shared::api::effort::CarriesEffort;
 use crate::shared::api::error::EngineError;
 
@@ -28,9 +28,13 @@ pub struct AntRequest {
     pub model: String,
     pub max_tokens: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub system: Option<String>,
+    pub system: Option<AntSystem>,
     pub messages: Vec<AntMessage>,
     pub stream: bool,
+    /// The automatic breakpoint, which the server keeps on the request's last
+    /// block: the rounds of a turn read what the round before them wrote.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cache_control: Option<AntCache>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tools: Option<Vec<AntTool>>,
     /// Extended thinking. Modern Claude models (Opus 4.6+/Sonnet 4.6/Fable 5) accept
@@ -47,6 +51,56 @@ pub struct AntRequest {
     /// The shape a muted turn is in; none for a turn that is not muted.
     #[serde(skip)]
     pub mute: Option<Mute>,
+}
+
+/// A mark on Anthropic's prompt cache, which keeps nothing it was not asked to
+/// (docs/research/prompt-caching.md §9): what the prompt holds up to the marked
+/// block is written once and read by the next request that begins with it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct AntCache {
+    #[serde(rename = "type")]
+    kind: &'static str,
+    /// How long an unread entry is kept: an hour, or, unset, five minutes. A
+    /// read starts the time again.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ttl: Option<&'static str>,
+}
+
+impl AntCache {
+    /// The mark for a prompt whose next use is `reuse`; none for one with no
+    /// next use, since a write is billed above the plain prompt.
+    fn of(reuse: Reuse) -> Option<Self> {
+        let ttl = match reuse {
+            Reuse::Never => return None,
+            Reuse::Soon => None,
+            Reuse::AfterPerson => Some("1h"),
+        };
+        Some(Self {
+            kind: "ephemeral",
+            ttl,
+        })
+    }
+}
+
+/// The `system` field: a plain string, or, to carry a cache mark, one text block.
+#[derive(Debug, Serialize)]
+#[serde(untagged)]
+pub enum AntSystem {
+    Text(String),
+    Blocks(Vec<AntBlock>),
+}
+
+impl AntSystem {
+    fn new(text: String, cache: Option<AntCache>) -> Self {
+        // A mark on a blank block is refused.
+        match cache.filter(|_| !text.trim().is_empty()) {
+            Some(cache) => Self::Blocks(vec![AntBlock::Text {
+                text,
+                cache_control: Some(cache),
+            }]),
+            None => Self::Text(text),
+        }
+    }
 }
 
 /// Anthropic's extended-thinking config. `type` is `adaptive` — the only "on"
@@ -99,14 +153,13 @@ pub struct AntMessage {
 pub enum AntBlock {
     Text {
         text: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        cache_control: Option<AntCache>,
     },
     /// A reasoning block (extended thinking) for resending. Must come **first**
     /// in an assistant turn with `tool_use`; the signature is mandatory (otherwise `400`). See
     /// [`ThinkingBlock`](crate::shared::api::contract::ThinkingBlock).
-    Thinking {
-        thinking: String,
-        signature: String,
-    },
+    Thinking { thinking: String, signature: String },
     ToolUse {
         id: String,
         name: String,
@@ -122,7 +175,25 @@ pub enum AntBlock {
     /// round trip or a hosting requirement for no gain at our sizes.
     Image {
         source: AntImageSource,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        cache_control: Option<AntCache>,
     },
+}
+
+impl AntBlock {
+    fn text(text: impl Into<String>) -> Self {
+        Self::Text {
+            text: text.into(),
+            cache_control: None,
+        }
+    }
+
+    /// Marks a block of a person's message; the other kinds are never marked.
+    fn mark(&mut self, cache: AntCache) {
+        if let Self::Text { cache_control, .. } | Self::Image { cache_control, .. } = self {
+            *cache_control = Some(cache);
+        }
+    }
 }
 
 /// The `content` of an [`AntBlock::ToolResult`]: a plain string, or an array of blocks.
@@ -157,6 +228,15 @@ pub struct AntTool {
     pub description: String,
     pub input_schema: Value,
 }
+
+/// How many of the person's latest messages carry a mark of their own: this
+/// turn's, and the one before it, which is where the turn before wrote its first
+/// request. The automatic breakpoint finds an entry at most twenty positions
+/// behind itself, and a turn of many tool rounds is longer than that; without a
+/// mark there, the conversation before such a turn would be written again. With
+/// the system message's and the automatic one, these are the four a request may
+/// carry.
+const MARKED_MESSAGES: usize = 2;
 
 /// Builds the Anthropic request body from the domain [`ChatRequest`]. `model` is required.
 /// From sampling, **only `max_tokens`** is sent (the required field): the newest
@@ -216,14 +296,20 @@ pub fn build_request(req: &ChatRequest, model: &str, stream: bool) -> AntRequest
     });
     let output_config =
         (effort.is_some() || format.is_some()).then_some(AntOutputConfig { effort, format });
-    let mut messages = build_messages(req);
+    let (mut messages, persons) = build_messages(req);
+    let cache = AntCache::of(req.reuse);
+    if let Some(cache) = cache {
+        for &(message, block) in persons.iter().rev().take(MARKED_MESSAGES) {
+            messages[message].content[block].mark(cache);
+        }
+    }
     // The trailing assistant message is the prefill being continued, and
     // Anthropic rejects a prefill that ends in whitespace — the **wire copy**
     // is right-trimmed; the stored message keeps its bytes (the seam caveat is
     // recorded in docs/research/continue-generation.md §4h).
     if req.continue_final
         && let Some(last) = messages.last_mut().filter(|m| m.role == "assistant")
-        && let Some(AntBlock::Text { text }) = last.content.last_mut()
+        && let Some(AntBlock::Text { text, .. }) = last.content.last_mut()
     {
         text.truncate(text.trim_end().len());
     }
@@ -234,9 +320,10 @@ pub fn build_request(req: &ChatRequest, model: &str, stream: bool) -> AntRequest
             .max_tokens
             .map(|m| m as u64)
             .unwrap_or(DEFAULT_MAX_TOKENS),
-        system: req.system.clone(),
+        system: req.system.clone().map(|text| AntSystem::new(text, cache)),
         messages,
         stream,
+        cache_control: cache,
         mute: thinking
             .as_ref()
             .is_some_and(|t| t.kind != ADAPTIVE)
@@ -464,8 +551,13 @@ pub fn refuses_effort(err: &EngineError) -> bool {
 }
 
 /// Translates history into Anthropic messages, merging adjacent ones of the same role.
-fn build_messages(req: &ChatRequest) -> Vec<AntMessage> {
+///
+/// Beside them, where each of the person's messages ends: its message and block
+/// among the ones built, since a tool's result shares a message with what the
+/// person wrote after it.
+fn build_messages(req: &ChatRequest) -> (Vec<AntMessage>, Vec<(usize, usize)>) {
     let mut out: Vec<AntMessage> = Vec::new();
+    let mut persons = Vec::new();
     for m in &req.messages {
         let (role, blocks): (&'static str, Vec<AntBlock>) = match m.role {
             ApiRole::User => ("user", user_blocks(m)),
@@ -516,17 +608,20 @@ fn build_messages(req: &ChatRequest) -> Vec<AntMessage> {
                 content: blocks,
             }),
         }
+        if m.role == ApiRole::User
+            && let Some(last) = out.last()
+        {
+            persons.push((out.len() - 1, last.content.len() - 1));
+        }
     }
-    out
+    (out, persons)
 }
 
 fn text_blocks(content: &str) -> Vec<AntBlock> {
     if content.is_empty() {
         Vec::new()
     } else {
-        vec![AntBlock::Text {
-            text: content.to_string(),
-        }]
+        vec![AntBlock::text(content)]
     }
 }
 
@@ -550,9 +645,7 @@ fn image_blocks(images: &[ApiImage]) -> Vec<AntBlock> {
     let mut blocks = Vec::with_capacity(images.len() * 2);
     for image in images {
         if let Some(label) = &image.label {
-            blocks.push(AntBlock::Text {
-                text: label.clone(),
-            });
+            blocks.push(AntBlock::text(label.clone()));
         }
         blocks.push(AntBlock::Image {
             source: AntImageSource {
@@ -560,6 +653,7 @@ fn image_blocks(images: &[ApiImage]) -> Vec<AntBlock> {
                 media_type: image.mime.clone(),
                 data: image.data.to_string(),
             },
+            cache_control: None,
         });
     }
     blocks
@@ -750,8 +844,11 @@ mod tests {
     use crate::entities::sampling::{ReasoningEffort, SamplingConfig};
     use crate::shared::api::contract::{ApiMessage, ApiToolCall, ThinkingBlock, ToolSchema};
 
+    /// A request with no next one: no cache mark is in its body, which the tests
+    /// of everything else in it rest on.
     fn req(messages: Vec<ApiMessage>) -> ChatRequest {
         ChatRequest {
+            reuse: Reuse::Never,
             continue_final: false,
             output_schema: None,
             system: Some("Ты — ассистент.".into()),
@@ -919,6 +1016,92 @@ mod tests {
         assert_eq!(inner.len(), 1);
         assert_eq!(inner[0]["type"], "image");
         assert_eq!(inner[0]["source"]["media_type"], "image/jpeg");
+    }
+
+    /// The conversation of a turn deep in its tool rounds: two of the person's
+    /// messages before this turn's, and the rounds so far.
+    fn deep_in_a_turn(reuse: Reuse) -> serde_json::Value {
+        let call = |id: &str| ApiToolCall {
+            thought_signature: None,
+            id: id.into(),
+            name: "look".into(),
+            arguments: "{}".into(),
+        };
+        let r = ChatRequest {
+            reuse,
+            ..req(vec![
+                ApiMessage::user("first"),
+                ApiMessage::assistant("one"),
+                ApiMessage::user("second"),
+                ApiMessage::assistant_tool_calls("", vec![call("t1")]),
+                ApiMessage::tool("t1", "seen"),
+                // No reply came between: it shares the result's message.
+                ApiMessage::user("third"),
+                ApiMessage::assistant_tool_calls("", vec![call("t2")]),
+                ApiMessage::tool("t2", "seen again"),
+            ])
+        };
+        serde_json::to_value(build_request(&r, "claude-x", true)).unwrap()
+    }
+
+    /// The text of every marked block of the messages, in order.
+    fn marked(json: &serde_json::Value) -> Vec<&str> {
+        json["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|m| m["content"].as_array().unwrap())
+            .filter(|b| b.get("cache_control").is_some())
+            .map(|b| b["text"].as_str().unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn a_conversation_is_marked_at_its_head_its_two_latest_messages_and_its_end() {
+        let json = deep_in_a_turn(Reuse::AfterPerson);
+        let mark = serde_json::json!({"type": "ephemeral", "ttl": "1h"});
+        assert_eq!(
+            json["system"],
+            serde_json::json!([
+                {"type": "text", "text": "Ты — ассистент.", "cache_control": mark}
+            ])
+        );
+        assert_eq!(marked(&json), ["second", "third"]);
+        assert_eq!(json["cache_control"], mark, "the automatic one, at the end");
+        // Four in all, which is as many as a request may carry.
+        assert_eq!(json.to_string().matches("cache_control").count(), 4);
+        // A result and the message after it are one message: the mark is on the
+        // person's block, not on the result's.
+        let shared = json["messages"][4]["content"].as_array().unwrap();
+        assert_eq!(shared.len(), 2);
+        assert!(shared[0].get("cache_control").is_none(), "{shared:?}");
+        assert_eq!(shared[1]["cache_control"], mark);
+    }
+
+    #[test]
+    fn a_run_asks_for_five_minutes_and_a_one_off_for_nothing() {
+        let run = deep_in_a_turn(Reuse::Soon);
+        let mark = serde_json::json!({"type": "ephemeral"});
+        assert_eq!(run["cache_control"], mark);
+        assert_eq!(run["system"][0]["cache_control"], mark);
+        assert_eq!(marked(&run), ["second", "third"]);
+        let one_off = deep_in_a_turn(Reuse::Never);
+        assert!(!one_off.to_string().contains("cache_control"), "{one_off}");
+        assert_eq!(one_off["system"], "Ты — ассистент.");
+    }
+
+    #[test]
+    fn a_message_that_ends_in_an_image_is_marked_on_it_and_a_blank_system_is_not() {
+        let mut r = req(vec![ApiMessage::user("").with_images(vec![
+            crate::shared::api::ApiImage::new("image/png", "QUJD", None),
+        ])]);
+        r.reuse = Reuse::Soon;
+        r.system = Some(" \n".into());
+        let json = serde_json::to_value(build_request(&r, "claude-x", true)).unwrap();
+        let block = &json["messages"][0]["content"][0];
+        assert_eq!(block["type"], "image");
+        assert_eq!(block["cache_control"]["type"], "ephemeral");
+        assert_eq!(json["system"], " \n", "a mark on a blank block is refused");
     }
 
     #[test]

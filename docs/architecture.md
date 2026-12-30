@@ -1012,7 +1012,8 @@ src/
    │  │                     a schema as `responseJsonSchema`, carried beside the knobs as its printed text)
    │  ├─ anthropic/         Anthropic Messages API: client.rs + wire.rs (Claude, /v1/messages; a schema as
    │  │                     `output_config.format` beside the effort; thinking off as `disabled`, or in the
-   │  │                     shape a model's refusal names — `between_tools`, the lowest effort — kept per client)
+   │  │                     shape a model's refusal names — `between_tools`, the lowest effort — kept per client;
+   │  │                     the prompt cache marked by `ChatRequest::reuse`, the one wire that reads it)
    │  ├─ catalogue.rs       the provider's model catalogue behind the settings picker: eight
    │  │                     endpoint shapes (OpenAI-compatible / Gemini native / Anthropic /
    │  │                     xAI language-models / OpenRouter's text models / OpenRouter's

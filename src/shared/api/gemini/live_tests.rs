@@ -54,6 +54,7 @@ fn title_turn() -> ChatRequest {
             ..Default::default()
         },
         tools: vec![],
+        ..Default::default()
     }
 }
 

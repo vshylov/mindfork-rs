@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use crate::entities::message_image::MessageImage;
 use crate::entities::sampling::{ReasoningEffort, SamplingConfig};
-use crate::shared::api::{ApiImage, ApiMessage, ChatRequest};
+use crate::shared::api::{ApiImage, ApiMessage, ChatRequest, Reuse};
 
 pub use crate::entities::message_image::PASTED_PREFIX;
 
@@ -76,6 +76,7 @@ pub fn request(image: &MessageImage) -> ChatRequest {
             ..Default::default()
         },
         tools: Vec::new(),
+        reuse: Reuse::Never,
     }
 }
 
@@ -395,6 +396,7 @@ mod tests {
             "AAAA".into(),
         );
         let req = request(&image);
+        assert_eq!(req.reuse, Reuse::Never);
         assert_eq!(req.system.as_deref(), Some(SYSTEM));
         assert_eq!(req.messages.len(), 1);
         assert_eq!(req.messages[0].content, ASK);

@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use crate::app::events::AppEvent;
 use crate::entities::sampling::{ReasoningEffort, SamplingConfig};
-use crate::shared::api::{ApiMessage, ChatChunk, ChatRequest, EngineBackend};
+use crate::shared::api::{ApiMessage, ChatChunk, ChatRequest, EngineBackend, Reuse};
 use crate::shared::config::AutoTitleMode;
 use crate::shared::session_budget::SILENT_YIELDS_MAX;
 
@@ -164,6 +164,7 @@ impl Orchestrator {
             messages: vec![ApiMessage::user(digest)],
             sampling,
             tools: Vec::new(),
+            reuse: Reuse::Never,
         };
         let sessions = self.session_budget();
         spawn_title(
