@@ -685,7 +685,7 @@ Under D this work came after M3, as about six pull requests. Under A it comes fi
 4. M2. The chat tools and their pauses (*The chat tools and the human in the loop*, below): a third background payload beside the sub-agent's and the dialogue's, the run kind `story` (`CHAT_SCHEMA` 7 → 8), the chapter's own timeout, the resume after a quit, and live smokes with the gate models as the chat's model.
 5. M3. A hidden headless runner for the evaluation's batch runs, skipping the single-instance lock as `stats`, `keys` and `demo` do.
 
-Deferred with models per role: a pure client factory taken out of `cloud_chat_setup` and moved down into `shared/api`, so that the engine in `features` reaches it without breaking the layer gate (`tools/layer_check.py`), and a pool of per-role clients over it.
+Deferred with models per role: a pure client factory taken out of `cloud_chat_setup` and moved down into `shared/api`, so that the engine in `features` reaches it without breaking the layer gate (`tools/layer_check.py`), and a pool of per-role clients over it. *The factory is `shared/api/cloud.rs` since 2026-12-30, and the one role there is, the writer, may have a model of its own ([story-writer-model.md](story-writer-model.md)).*
 
 Under D a sixth item made `fabula-core` a workspace member: `crates-io.yml` on `cargo publish --workspace`, `tools/release_guard.py` and `sonar.sources` widened, rehearsed with a `-rc1` tag (AGENTS.md §6). Under A there is no second crate. The M3 systems (B0 and A1–A4) are run options of the hidden runner, and the judging tool is a script under `tools/` (section 15).
 

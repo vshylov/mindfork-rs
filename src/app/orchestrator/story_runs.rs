@@ -39,6 +39,7 @@ use crate::features::story::conversation::PendingAnswer;
 use crate::features::story::idea::IdeaPart;
 use crate::features::story::run::{Ending, Landed, StoryRun};
 use crate::features::story::single_story::Stop;
+use crate::features::story::writer::OwnWriter;
 use crate::features::tools::ChatEffect;
 use crate::features::tools::story as words;
 use crate::shared::api::contract::EngineBackend;
@@ -83,6 +84,11 @@ impl StorySpec {
         self.run.run
     }
 
+    /// The story's own writer; `None` — the chat's model writes.
+    pub(super) fn writer(&self) -> Option<&OwnWriter> {
+        self.run.writer.as_ref()
+    }
+
     /// The run as it will land, before it runs: its brief, `kind: Story`.
     pub(super) fn placeholder(&self) -> SubagentRun {
         SubagentRun {
@@ -105,14 +111,20 @@ impl StorySpec {
 
     /// Runs the story and builds its landing: the record filled in, the
     /// notification's body, and the chapter's attachment when one landed.
+    /// `backend` is the chat's, and writes unless the story has a writer of its
+    /// own (docs/research/story-writer-model.md §3).
     pub(super) async fn run(
         self,
         backend: Arc<dyn EngineBackend>,
         sessions: Arc<SessionBudget>,
     ) -> (SubagentRun, String, Vec<ChatEffect>) {
+        let writer = match self.writer() {
+            Some(own) => own.backend(),
+            None => backend,
+        };
         let landed = crate::features::story::run::run(
             &self.run,
-            backend,
+            writer,
             Some(sessions),
             &self.board,
             self.cancel.clone(),
@@ -143,6 +155,7 @@ impl StorySpec {
             self.loc,
             landed,
             attachment.as_ref().map(|a| a.name.as_str()),
+            self.writer().map(OwnWriter::name).as_deref(),
         );
         let mut run = self.placeholder();
         run.outcome = Some(outcome_of(&landed.ending));

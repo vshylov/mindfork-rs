@@ -314,6 +314,7 @@ pub async fn run(deps: OrchestratorDeps) {
         story_board: Arc::default(),
         pending_landings: Vec::new(),
         session_budget_memo: None,
+        writer_budget_memo: None,
         active_id: None,
         gen_state: GenState::Idle,
         done_tx,
@@ -832,6 +833,13 @@ struct Orchestrator {
     /// the key it was built for (research §4.7; [`background_runs::BudgetKey`]).
     session_budget_memo: Option<(
         background_runs::BudgetKey,
+        Arc<crate::shared::session_budget::SessionBudget>,
+    )>,
+    /// The budget of a story's own writer on a provider the chat is not on,
+    /// with the provider and the sessions it was built for
+    /// (docs/research/story-writer-model.md §4, W3).
+    writer_budget_memo: Option<(
+        (crate::shared::config::CloudProvider, u32),
         Arc<crate::shared::session_budget::SessionBudget>,
     )>,
     /// Visible chats, entirely in memory (the orchestrator is the sole writer).

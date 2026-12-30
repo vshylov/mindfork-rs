@@ -193,7 +193,7 @@ rented instead of hosted — `python tools/e2e_hf.py run`, see
 
 ## Status (2026-12-30, version 0.32.3)
 
-The **M0–M9** plan is done, plus extensive post-M9 work — **5461 unit tests
+The **M0–M9** plan is done, plus extensive post-M9 work — **5477 unit tests
 green, 341 `#[ignore]`** (live smokes + real-clipboard round trips + the
 screenshot-dump and demo-reel regenerators).
 
@@ -206,6 +206,11 @@ loaded in full at the start of every session and is capped at 30 000 bytes by
 being recent is dropped, not shortened.
 
 <!-- cyrillic-ok:start -->
+- **A model of its own for a story's writer** (2026-12-30): the chat's by default, or a
+  cloud's, chosen in *Tools → Story writing* with its model; the key and address are the
+  provider's, no sampling; without a model or a key nothing starts. Live **GO**
+  ([docs/research/story-writer-model.md](docs/research/story-writer-model.md),
+  [docs/journal/stories.md](docs/journal/stories.md)).
 - **Claude keeps the conversation in its prompt cache** (2026-12-30): a request says when
   its next use is expected (`ChatRequest::reuse`), and Anthropic's client marks it — an
   hour for a chat, five minutes for a run, nothing for a one-off; four marks, so a long
@@ -376,11 +381,6 @@ being recent is dropped, not shortened.
   told from its `usage` ([docs/research/ollama-window.md](docs/research/ollama-window.md),
   [prompt-cut-detection.md](docs/research/prompt-cut-detection.md),
   [docs/journal/engine.md](docs/journal/engine.md)).
-- **An animated demo generated from code** (2026-10-03): a ~25 s scripted turn
-  played through the runtime's own path, drawn to GIF/WebP by
-  `tools/demo_reel.py` in every release (English and Russian), played by mindfork.io
-  ([docs/research/demo-reel.md](docs/research/demo-reel.md),
-  [docs/journal/release.md](docs/journal/release.md)).
 - **macOS** (a preview since 0.15.0): researched, probe GO on Apple Silicon runners,
   forks decided; stages 1–2 built — secrets, the lock, the keys, CI on macOS, the
   `aarch64-macos` archive, `install.sh`, a Homebrew tap; stage 3, a rented Mac day,

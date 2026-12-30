@@ -707,8 +707,8 @@ is open and idle; otherwise the chat list marks it unread.
 ### Stories (experimental)
 
 Turn on **Story tools** in `Ctrl+P → Tools → Story writing (experimental)`. The story engine is an
-experiment: one writer, the chat's own model, drafts each chapter, reads it as its
-editor would and writes it again, up to 24 times, so a chapter takes some fifty
+experiment: one writer — the chat's own model, or [one you choose for it](#a-model-of-its-own-for-the-writer) —
+drafts each chapter, reads it as its editor would and writes it again, up to 24 times, so a chapter takes some fifty
 calls and can take an hour or more.
 
 1. **Attach your sketches** — `/file attach notes.md` — and ask for a story of
@@ -763,7 +763,34 @@ raise the budget. On Claude Haiku 5.5 a chapter took about 3.3 million tokens.
 "What is my story doing?"
 gets an answer from `story_status`, never a guess. While a chapter runs, the
 chat's own replies wait their turn for the engine, unless it serves more than one
-session.
+session or the story's writer is on another provider.
+
+#### A model of its own for the writer
+
+You can talk a story over with one model and have another write it. In
+`Ctrl+P → Tools → Story writing (experimental)`:
+
+- **Story: writer** — *the chat's model* (the default; with the chat on a local model, that
+  model writes), or `openai`, `gemini`, `claude`, `grok`, `deepseek`, `openrouter`.
+- **Story: writer's model** — appears once a provider is chosen. `Enter` lists what the
+  provider has. There is no default, and each provider keeps the model you chose on it.
+- **API key** — the provider's one key, the same the chat uses; enter it here if it is not
+  stored yet.
+
+There is nothing else to set: a story's writer has a sampling of its own, and the address
+is the provider's from *Model/server*. The writer writes the chapters; the canon, the
+questions and your answers stay with the chat's model. A change counts from the next
+chapter, so a story can change writers halfway.
+
+If the provider has no key or no model chosen, no chapter starts, and the assistant says
+what is missing; your answer is kept, so mend the settings and say "go on". The call that
+starts a chapter and the notification it lands with name the model that writes it.
+
+**Mind the price.** A chapter is some fifty calls and a few million tokens, most of them
+read back from the provider's cache. A three-chapter story on Claude Opus 5.6 cost about
+$11 (December 2026). The app cannot tell you beforehand, since it knows no model's price:
+the chapter's token budget is what bounds it, and the dollar budget works where the
+provider reports cost, which is OpenRouter.
 
 ## 7. Reading aloud
 

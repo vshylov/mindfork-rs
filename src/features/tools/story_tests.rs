@@ -203,7 +203,7 @@ fn a_checkpoint_lands_with_everything_the_user_decides_on() {
             version: 2,
         })))
     };
-    let text = landing_text(en, &at_checkpoint, Some("s1 — chapter 1.md"));
+    let text = landing_text(en, &at_checkpoint, Some("s1 — chapter 1.md"), None);
     filled(&text);
     for want in [
         "Chapter 1 is written (version 2) and attached to this chat as «s1 — chapter 1.md».",
@@ -213,11 +213,17 @@ fn a_checkpoint_lands_with_everything_the_user_decides_on() {
     ] {
         assert!(text.contains(want), "{want:?} not in:\n{text}");
     }
+    // A writer that is not the chat's model is named beside what it spent.
+    for loc in both() {
+        let own = landing_text(loc, &at_checkpoint, Some("x.md"), Some("opus (Claude)"));
+        filled(&own);
+        assert!(own.contains("opus (Claude)"), "{own}");
+    }
     // Without the attachment nothing claims the chapter is in the chat.
-    let unattached = landing_text(en, &at_checkpoint, None);
+    let unattached = landing_text(en, &at_checkpoint, None, None);
     assert!(!unattached.contains("attached"), "{unattached}");
     for loc in both() {
-        filled(&landing_text(loc, &at_checkpoint, Some("x.md")));
+        filled(&landing_text(loc, &at_checkpoint, Some("x.md"), None));
     }
 }
 
@@ -235,7 +241,7 @@ fn a_cost_reads_as_spent_however_small() {
         },
         ..landed(Ending::Finished)
     };
-    let text = |cost| landing_text(en, &spent(cost), None);
+    let text = |cost| landing_text(en, &spent(cost), None, None);
     assert!(text(Some(0.0013329)).contains("2952 tokens, $0.0013."));
     assert!(text(Some(0.0232)).contains("2952 tokens, $0.02."));
     assert!(
@@ -281,10 +287,10 @@ fn every_ending_says_where_the_run_stopped() {
     ];
     for (ending, want) in cases {
         let landed = landed(ending);
-        let text = landing_text(en, &landed, None);
+        let text = landing_text(en, &landed, None, None);
         assert!(text.contains(want), "{want:?} not in:\n{text}");
         for loc in both() {
-            filled(&landing_text(loc, &landed, None));
+            filled(&landing_text(loc, &landed, None, None));
         }
     }
 }

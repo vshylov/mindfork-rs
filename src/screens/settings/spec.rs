@@ -174,6 +174,14 @@ pub(super) fn field_spec(id: FieldId) -> Option<FieldSpec> {
                 )
             },
         ),
+        TStoryWriter => choice(
+            |c, dir| c.tools.story_writer.mode = c.tools.story_writer.mode.cycle(dir),
+            |c, loc| {
+                index_menu(&StoryWriterMode::ALL, c.tools.story_writer.mode, |m| {
+                    story_writer_label(m, loc)
+                })
+            },
+        ),
         // The values are the chosen provider's: OpenAI's qualities, or the sizes
         // Gemini and the gateway take.
         IgQuality => choice(
@@ -712,6 +720,7 @@ pub(super) fn field_spec(id: FieldId) -> Option<FieldSpec> {
         TQuitSettle => {
             int(|c, t| c.tools.quit_settle_secs = parse_opt_num(t, c.tools.quit_settle_secs))
         }
+        TStoryWriterModel => text(|c, t| c.tools.story_writer.set_model(t)),
         TStoryTimeout => int(|c, t| {
             if let Ok(v) = t.parse() {
                 c.tools.story_run_timeout_secs = v;

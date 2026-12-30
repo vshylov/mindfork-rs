@@ -398,6 +398,8 @@ impl SettingsScreen {
             FieldId::VideoApiKey => Some(self.config.video.secret_key()),
             // The picture provider's key — the slot's own answer, as above.
             FieldId::IgApiKey => Some(self.config.image_gen.secret_key()),
+            // The key of the cloud a story's writer is on.
+            FieldId::TStoryWriterKey => self.config.tools.story_writer.secret_key(),
             // A search slot, like an external one, is its own address: these are
             // not inference providers and must never resolve through the
             // engine's key lookup (see `SecretKey::Search`).
@@ -1314,41 +1316,75 @@ impl SettingsScreen {
                 .describe(loc.t("ui.settings.desc.workspace_max_rounds")),
             ],
         ));
-        // The story engine (docs/history/fabula.md): a group of its own, last, since it
-        // is experimental and runs for hours rather than minutes.
         rows.extend(grouped(
             loc.t("ui.settings.group.story"),
-            vec![
-                row(
-                    FieldId::TStory,
-                    loc.t("ui.settings.field.story"),
-                    FieldKind::Toggle(t.story),
-                )
-                .describe(loc.t("ui.settings.desc.story")),
-                row(
-                    FieldId::TStoryTimeout,
-                    loc.t("ui.settings.field.story_timeout"),
-                    FieldKind::Text(t.story_run_timeout_secs.to_string()),
-                )
-                .describe(loc.t("ui.settings.desc.story_timeout")),
-                row(
-                    FieldId::TStoryBudgetTokens,
-                    loc.t("ui.settings.field.story_budget_tokens"),
-                    FieldKind::Text(t.story_budget_tokens.to_string()),
-                )
-                .describe(loc.t("ui.settings.desc.story_budget_tokens")),
-                // Empty — no dollar cap (docs/history/fabula.md §6, T6).
-                row(
-                    FieldId::TStoryBudgetUsd,
-                    loc.t("ui.settings.field.story_budget_usd"),
-                    FieldKind::Text(
-                        t.story_budget_usd
-                            .map_or_else(String::new, |usd| usd.to_string()),
-                    ),
-                )
-                .describe(loc.t("ui.settings.desc.story_budget_usd")),
-            ],
+            self.story_rows(loc),
         ));
+        rows
+    }
+
+    /// The story engine's group (docs/history/fabula.md): a group of its own, last,
+    /// since it is experimental and runs for hours rather than minutes. The writer
+    /// comes next to the switch; its model and its provider's key are there once it
+    /// is not the chat's (docs/research/story-writer-model.md §4, W1).
+    fn story_rows(&self, loc: &'static Locale) -> Vec<FieldRow> {
+        let t = &self.config.tools;
+        let mut rows = vec![
+            row(
+                FieldId::TStory,
+                loc.t("ui.settings.field.story"),
+                FieldKind::Toggle(t.story),
+            )
+            .describe(loc.t("ui.settings.desc.story")),
+            row(
+                FieldId::TStoryWriter,
+                loc.t("ui.settings.field.story_writer"),
+                FieldKind::Choice(story_writer_label(t.story_writer.mode, loc)),
+            )
+            .describe(loc.t("ui.settings.desc.story_writer")),
+        ];
+        if let Some(provider) = t.story_writer.mode.cloud_provider() {
+            rows.push(
+                text_row(
+                    FieldId::TStoryWriterModel,
+                    loc.t("ui.settings.field.story_writer_model"),
+                    &t.story_writer.model().map(str::to_owned),
+                )
+                .describe(loc.t("ui.settings.desc.story_writer_model")),
+            );
+            rows.push(secret_row(
+                FieldId::TStoryWriterKey,
+                self.secret_field_present(FieldId::TStoryWriterKey),
+                &api_key_label(Some(provider.display_name()), loc),
+                "ui.settings.desc.story_writer_api_key",
+                loc,
+            ));
+            rows.extend(provider_wide_rows(Some(provider), &self.config, loc));
+        }
+        rows.extend([
+            row(
+                FieldId::TStoryTimeout,
+                loc.t("ui.settings.field.story_timeout"),
+                FieldKind::Text(t.story_run_timeout_secs.to_string()),
+            )
+            .describe(loc.t("ui.settings.desc.story_timeout")),
+            row(
+                FieldId::TStoryBudgetTokens,
+                loc.t("ui.settings.field.story_budget_tokens"),
+                FieldKind::Text(t.story_budget_tokens.to_string()),
+            )
+            .describe(loc.t("ui.settings.desc.story_budget_tokens")),
+            // Empty — no dollar cap (docs/history/fabula.md §6, T6).
+            row(
+                FieldId::TStoryBudgetUsd,
+                loc.t("ui.settings.field.story_budget_usd"),
+                FieldKind::Text(
+                    t.story_budget_usd
+                        .map_or_else(String::new, |usd| usd.to_string()),
+                ),
+            )
+            .describe(loc.t("ui.settings.desc.story_budget_usd")),
+        ]);
         rows
     }
 

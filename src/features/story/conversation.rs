@@ -32,6 +32,7 @@ use super::port::{CallAddress, LlmPort, PortError, Prompt, Role};
 use super::schema::Schema;
 use super::single::SingleConfig;
 use super::single_story::{self, Budget, Outcome, Story};
+use super::writer::NoWriter;
 use crate::entities::sampling::{ReasoningEffort, SamplingConfig};
 use crate::entities::story::{Canon, Decision, Question, QuestionBody};
 use crate::shared::api::contract::EngineBackend;
@@ -249,6 +250,16 @@ pub struct Answering<'a> {
     pub notes: Option<&'a str>,
 }
 
+/// What a run needs before it is started (docs/research/story-writer-model.md
+/// §4, W2).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Terms {
+    /// The chapter's budget, which must have room.
+    pub budget: Budget,
+    /// What is missing of the writer the settings name; none — there is one.
+    pub no_writer: Option<NoWriter>,
+}
+
 /// The model the person's reply is read with: the chat's own, under the
 /// app's session budget.
 pub struct Listener {
@@ -311,6 +322,9 @@ pub enum ContinueRefusal {
         /// What it spent, against what limit, in words.
         spent: String,
     },
+    /// The writer the settings name cannot be asked. An answer just read is
+    /// kept: the run that follows the mended settings acts on it.
+    NoWriter(NoWriter),
     /// The chat has no such story.
     Unknown,
     /// A run is writing the story.
@@ -347,7 +361,7 @@ pub async fn prepare(
     (chat, story, run): (Uuid, &str, Uuid),
     answering: Answering<'_>,
     listener: Listener,
-    budget: Budget,
+    terms: Terms,
 ) -> Result<Continued, ContinueRefusal> {
     if !files.db.is_file() {
         return Err(ContinueRefusal::Unknown);
@@ -355,7 +369,7 @@ pub async fn prepare(
     board
         .claim(chat, story, run)
         .map_err(ContinueRefusal::Busy)?;
-    let prepared = prepare_claimed(files, answering, listener, budget).await;
+    let prepared = prepare_claimed(files, answering, listener, terms).await;
     if !matches!(prepared, Ok(Continued::Start(_))) {
         board.release(run);
     }
@@ -366,13 +380,16 @@ async fn prepare_claimed(
     files: &StoryFiles,
     answering: Answering<'_>,
     listener: Listener,
-    budget: Budget,
+    terms: Terms,
 ) -> Result<Continued, ContinueRefusal> {
     let db = StoryDb::open(&files.db, &files.log).await?;
     let prepared = match settle(&db, answering, listener).await {
-        Ok(Continued::Start(resolved)) => room_for(&db, budget)
-            .await
-            .map(|()| Continued::Start(resolved)),
+        Ok(Continued::Start(resolved)) => match terms.no_writer {
+            Some(what) => Err(ContinueRefusal::NoWriter(what)),
+            None => room_for(&db, terms.budget)
+                .await
+                .map(|()| Continued::Start(resolved)),
+        },
         other => other,
     };
     db.close().await?;

@@ -50,7 +50,7 @@ fn show(what: &str, landed: &Landed) {
         landed.spent.calls,
         landed.spent.tokens(),
         landed.spent.cost_usd,
-        landing_text(locale(Lang::En), landed, None)
+        landing_text(locale(Lang::En), landed, None, None)
     );
 }
 
@@ -84,6 +84,7 @@ async fn story_run_live_stops_at_its_budget_a_stop_and_its_time_limit() {
         window: None,
         timeout: Duration::from_secs(30 * 60),
         fallback_only: fallback_asked(),
+        writer: None,
     };
     write_story(&spec.db, &spec.log, async |db, author| {
         approved(db, author).await
@@ -234,6 +235,7 @@ async fn story_run_live_writes_a_story_from_an_idea() {
         window: Some(131_072),
         timeout: Duration::from_secs(60 * 60),
         fallback_only: fallback_asked(),
+        writer: None,
     };
     let canon = described.canon;
     write_story(&spec.db, &spec.log, async |_, author| {

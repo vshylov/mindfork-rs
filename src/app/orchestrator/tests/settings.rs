@@ -1348,3 +1348,25 @@ fn the_video_slots_list_is_the_gateways_and_follows_the_slots_own_section() {
     assert!(asked.key.is_some(), "the variable the video section names");
     assert!(!asked.attribution);
 }
+
+/// The writer's row lists its provider's chat models from that provider's own
+/// section and key, whatever the chat is on; with the chat's model writing
+/// there is nothing to list.
+#[test]
+fn a_storys_writer_asks_its_own_provider() {
+    use crate::shared::api::catalogue::{CatalogueError, CatalogueShape, ModelSlot};
+    use crate::shared::config::StoryWriterMode;
+    let (_dir, mut orch) = bare_orch();
+    let ask = |orch: &Orchestrator| orch.catalogue_request(ModelSlot::StoryWriter);
+    assert_eq!(ask(&orch), Err(CatalogueError::NotConfigured));
+    orch.config.tools.story_writer.mode = StoryWriterMode::Claude;
+    assert_eq!(ask(&orch), Err(CatalogueError::NoKey));
+    orch.config.engine.claude.api_key_env = Some("PATH".to_owned());
+    orch.config.engine.claude.url = Some("https://proxy.test".to_owned());
+    let request = ask(&orch).expect("a request");
+    assert_eq!(request.shape, CatalogueShape::Anthropic);
+    assert_eq!(request.base, "https://proxy.test");
+    orch.config.tools.story_writer.mode = StoryWriterMode::OpenRouter;
+    let request = ask(&orch).expect("the gateway's list is public");
+    assert_eq!(request.shape, CatalogueShape::OpenRouter);
+}

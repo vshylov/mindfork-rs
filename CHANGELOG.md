@@ -14,6 +14,14 @@ split by subsystem.
 
 ## [Unreleased]
 
+### Added
+
+- **A model of its own for a story's writer.** Talk a story over with the model you chat
+  with, a local one included, and have another write its chapters: choose the provider and
+  the model in *Settings → Tools → Story writing*. The key is the provider's one key, and
+  there is nothing else to set. Until a model and a key are there no chapter starts, and
+  the assistant says what is missing. The default is the chat's model, as before.
+
 ### Changed
 
 - **Long chats with Claude cost several times less.** mindfork now asks Anthropic to keep
@@ -35,6 +43,9 @@ split by subsystem.
 
 ### Fixed
 
+- **An API key variable that is set but empty counts as no key.** The settings name the
+  variable, and the app took nothing for a key: it said the engine was ready, and the first
+  request came back with the provider's `401`.
 - **What you add when you approve a story's canon reaches the writer.** It was recorded,
   and the assistant said it was taken into account, but no chapter was written with it.
 

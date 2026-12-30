@@ -13,7 +13,7 @@ what was rejected — the reasoning behind the code, not its current shape. For 
 shape read the reference documents named above; for the traps that recur across areas read
 [lessons.md](../lessons.md).
 
-## Entries (29)
+## Entries (30)
 
 - Post-M9: Fabula — PR 1, the story database (done)
 - Post-M9: Fabula — PR 2, the model port and replay; Gate G0 GO (done)
@@ -44,6 +44,7 @@ shape read the reference documents named above; for the traps that recur across 
 - Post-M9: Fabula — the story settings in the user's words (done)
 - Post-M9: a story as one text — `/story view`, `/story save` (done)
 - Post-M9: the writer reads the idea itself, and a fresh editor a version that repeats (done)
+- Post-M9: a model of its own for a story's writer (done)
 
 ### Post-M9: Fabula — PR 1, the story database (done)
 
@@ -2524,3 +2525,54 @@ Opus's none of 12. No session settled, so that end is covered by the unit tests 
 investigation cost $36.4 of the owner's $50.
 
 5458 tests green, 339 ignored.
+
+### Post-M9: a model of its own for a story's writer (done)
+
+2026-12-30. The owner read the story the engine wrote on Claude Opus 5.6, called it another
+level, and asked how a writer could have a model of its own, doubting the settings: many
+providers, local servers, sampling. Design, with what the owner decided and what the agent
+did: [docs/research/story-writer-model.md](../research/story-writer-model.md).
+
+**Why two rows were enough.** The impersonation engine, a full second engine, has 22 rows and
+a sampling page. A writer needs neither: its sampling was fixed in the code from the start,
+a provider has one key for the whole application, and its section keeps an address whichever
+mode the chat is in. What is left to choose is who and which model. A local writer is the
+chat's own, since a second managed server needs memory for a second model.
+
+**What was done.**
+
+- `tools.story_writer`: `shared` or one of the six clouds, a model kept for each. A field
+  with an enum of its own: no schema step, the values named in the ledger.
+- `features/story/writer.rs` reads it with the turn: the chat's model, a cloud's, or what is
+  missing. The client is built when the run starts, by `shared/api/cloud.rs` — the factory
+  taken out of the supervisor, which the roadmap had named as the groundwork.
+- The model picker's list for the writer's row, from its provider's section and key.
+- A run on a writer of its own takes neither the window nor the decoding the settings name
+  for the chat's engine, and has a session budget of its own on a provider the chat is not on.
+- The started line and the landing name the model; `/story` and the story's file do not.
+
+**A third row the owner had not been told of**, the provider's key, shown while a cloud is
+chosen: a key can be entered only where a slot is set to its provider, so with a local chat
+there was nowhere to put one. The video and the picture slots had met the same.
+
+**A missing writer is said where a spent budget is**, after the answer is read, so the
+approval is kept and "go on" starts the chapter once the settings are mended. Said first, it
+would also have refused the acceptance of the last chapter, which needs no writer.
+
+**A gate that caught an omission.** The privacy policy has a Russian edition and four pages of
+the installers made from the two; only `wizard_rtf.py --check` knew. The passage that says where a story's
+chapters go now says it of a writer too, in both.
+
+**Live: GO** (`story_chat_live_story`, `MINDFORK_FABULA_WRITER`): a chat on Gemini with a
+writer on Claude Haiku 5.5, one on Haiku with a writer on `gemini-4-hydrogen`, and one on
+Haiku with `google/gemma-4-31b-it` through OpenRouter. Each landed its first chapter; the call
+log has the chapter under the writer's model alone and the person's reply read by the chat's.
+OpenAI, Grok and DeepSeek have no key on the machine and were not run. With no
+key for the writer nothing starts, and both chat models tried, Haiku and `gemini-4-hydrogen`,
+say why.
+
+**Found by the run without a key**: a variable set and empty counted as a key, so a run
+started and ended with the provider's `401`, and a chat's engine said it was ready.
+`resolve_api_key` reads it as none now.
+
+5477 tests green, 341 ignored.

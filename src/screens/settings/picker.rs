@@ -78,6 +78,7 @@ pub(super) fn model_slot(config: &AppConfig, id: FieldId) -> Option<ModelSlot> {
         FieldId::XModelName => Some(ModelSlot::Assistant),
         FieldId::IxModelName => Some(ModelSlot::Impersonation),
         FieldId::EModelName => Some(ModelSlot::Embedder),
+        FieldId::TStoryWriterModel => Some(ModelSlot::StoryWriter),
         FieldId::TtsModelName | FieldId::TtsVoice | FieldId::TtsUserVoice | FieldId::PVoice
             if config.tts.mode == TtsMode::OpenRouter =>
         {
@@ -196,6 +197,15 @@ impl SettingsScreen {
                 ),
                 cfg.impersonation_engine.secret_key(),
             ),
+            ModelSlot::StoryWriter => {
+                let writer = &cfg.tools.story_writer;
+                let section = writer.mode.cloud_provider().map(|p| cfg.engine.section(p));
+                (
+                    format!("{:?}", writer.mode),
+                    of(section, &cfg.engine.external),
+                    writer.secret_key(),
+                )
+            }
             ModelSlot::Embedder => (
                 format!("{:?}", cfg.embed.mode),
                 of(cfg.embed.cloud(), &cfg.embed.external),

@@ -121,8 +121,8 @@ pub enum ModelRole {
 
 /// Which settings row is being filled — it decides what the list is narrowed to.
 ///
-/// The assistant and impersonation both send chat requests, so they share a
-/// filter; managed mode is absent on purpose (its row is a GGUF path on this
+/// The assistant, impersonation and a story's writer all send chat requests, so
+/// they share a filter; managed mode is absent on purpose (its row is a GGUF path on this
 /// machine, not a name any catalogue can offer — N1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModelSlot {
@@ -130,6 +130,9 @@ pub enum ModelSlot {
     Assistant,
     /// The model that writes in the user's voice (spec §11.6).
     Impersonation,
+    /// The model that writes a story's chapters, when it is not the chat's
+    /// (docs/research/story-writer-model.md).
+    StoryWriter,
     /// The model that embeds notes and attachments.
     Embedder,
     /// The model that reads messages aloud. One speech mode has a catalogue
@@ -615,7 +618,7 @@ fn name_hints(id: &str, needles: &[&str]) -> bool {
 /// word is what sorts.
 fn rank(m: &CatalogModel, slot: ModelSlot) -> u8 {
     match slot {
-        ModelSlot::Assistant | ModelSlot::Impersonation => {
+        ModelSlot::Assistant | ModelSlot::Impersonation | ModelSlot::StoryWriter => {
             u8::from(m.role == ModelRole::Unstated && name_hints(&m.id, &ANOTHER_JOB_IN_A_NAME))
         }
         ModelSlot::Embedder => u8::from(
@@ -648,7 +651,9 @@ pub fn for_slot(models: Vec<CatalogModel>, slot: ModelSlot) -> Vec<CatalogModel>
         .into_iter()
         .filter(|m| match (slot, m.role) {
             (_, ModelRole::Unstated) => true,
-            (ModelSlot::Assistant | ModelSlot::Impersonation, role) => role == ModelRole::Chat,
+            (ModelSlot::Assistant | ModelSlot::Impersonation | ModelSlot::StoryWriter, role) => {
+                role == ModelRole::Chat
+            }
             (ModelSlot::Embedder, role) => role == ModelRole::Embedding,
             (ModelSlot::Speech, role) => role == ModelRole::Speech,
             (ModelSlot::Transcription, role) => role == ModelRole::Transcription,

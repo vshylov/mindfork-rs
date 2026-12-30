@@ -240,8 +240,14 @@ pub fn attachment_source(chat: &str, story: &str, chapter: u32) -> String {
 
 /// The body of a run's notification (spec §14, *The question*): what the run
 /// brought, what it costs, and what waits for the user. `attached` names the
-/// chapter's attachment when the run landed one.
-pub fn landing_text(loc: &Locale, landed: &Landed, attached: Option<&str>) -> String {
+/// chapter's attachment when the run landed one, `writer` the model that wrote
+/// when it is not the chat's.
+pub fn landing_text(
+    loc: &Locale,
+    landed: &Landed,
+    attached: Option<&str>,
+    writer: Option<&str>,
+) -> String {
     let mut parts: Vec<String> = Vec::new();
     if let (Some(chapter), Some(file)) = (&landed.chapter, attached) {
         parts.push(loc.tf(
@@ -259,12 +265,21 @@ pub fn landing_text(loc: &Locale, landed: &Landed, attached: Option<&str>) -> St
             "tool.story.landing.spent",
             &[
                 ("calls", &landed.spent.calls.to_string()),
+                ("by", &by_writer(loc, writer)),
                 ("tokens", &landed.spent.tokens().to_string()),
                 ("cost", &cost(&landed.spent)),
             ],
         ));
     }
     parts.join("\n\n")
+}
+
+/// ` on <the model>`, for the lines that say who writes; empty for the chat's
+/// own model, which the user sees in the chat.
+fn by_writer(loc: &Locale, writer: Option<&str>) -> String {
+    writer.map_or_else(String::new, |name| {
+        loc.tf("tool.story.by_writer", &[("writer", name)])
+    })
 }
 
 /// How the run ended, and what the user is asked.

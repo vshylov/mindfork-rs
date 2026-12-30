@@ -454,6 +454,7 @@ pub(super) fn is_secret_field(id: FieldId) -> bool {
             | FieldId::SttApiKey
             | FieldId::VideoApiKey
             | FieldId::IgApiKey
+            | FieldId::TStoryWriterKey
             | FieldId::BackupPassword
             | FieldId::INtfyToken
             | FieldId::PBridgeToken
@@ -1323,6 +1324,15 @@ pub(super) fn web_provider_label(m: WebProvider, loc: &'static Locale) -> String
         WebProvider::FreeOnly => "ui.settings.choice.web_provider_free",
     })
     .to_string()
+}
+
+/// Who writes a story's chapters: the chat's model in the interface language, a
+/// cloud under the name its engine mode has.
+pub(super) fn story_writer_label(m: StoryWriterMode, loc: &'static Locale) -> String {
+    match m.cloud_provider() {
+        Some(provider) => mode_label(ServerMode::of_cloud(provider)),
+        None => loc.t("ui.settings.choice.story_writer_shared").to_string(),
+    }
 }
 
 /// The description key of the keyed-search API-key rows.

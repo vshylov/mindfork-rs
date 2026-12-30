@@ -6,7 +6,7 @@
 //! - [`port`] — the model port, [`LlmPort`](port::LlmPort), and the one
 //!   policy every answer goes through: a cut retried once, an invalid reply
 //!   repaired once, a refusal final (spec §8).
-//! - [`engine`] — the port over the chat's own `EngineBackend`, recording
+//! - [`engine`] — the port over an `EngineBackend`, recording
 //!   every attempt in the story's call log.
 //! - [`schema`] — the replies' schemas and the validator that is the
 //!   contract; [`dialect`] — the dialect's own check.
@@ -18,6 +18,8 @@
 //! - [`run`] — a story's run as the app starts it; [`board`] — the runs out;
 //!   [`conversation`] — what the chat tools do to a story's files;
 //!   [`answer`] — the person's reply read.
+//! - [`writer`] — who writes: the chat's model, or one chosen for it
+//!   (docs/research/story-writer-model.md).
 //! - [`whole`] — a chat's story as one text, for `/story view` and `/story save`.
 //! - [`eval`] — M3's hidden runner, B0 alone now: the frozen premises, the
 //!   batch; [`judge`] — its blind judging.
@@ -38,6 +40,7 @@ pub mod schema;
 pub mod single;
 pub mod single_story;
 pub mod whole;
+pub mod writer;
 
 #[cfg(test)]
 pub(crate) mod live_route;

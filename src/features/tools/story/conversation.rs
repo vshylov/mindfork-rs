@@ -22,6 +22,7 @@ use crate::entities::story::{Canon, Decision, QuestionBody};
 use crate::features::story::conversation::{
     ContinueRefusal, CreateRefusal, PendingAnswer, Resolved, StoryFiles, create, story_id,
 };
+use crate::features::story::writer::NoWriter;
 use crate::shared::i18n::Locale;
 
 /// `story_create`: a story's canon, stored as a draft.
@@ -401,14 +402,21 @@ fn resolved_text(loc: &Locale, resolved: Option<&Resolved>) -> String {
 }
 
 /// `story_continue`'s result when the run started: what the person decided,
-/// and the run's address.
-pub fn started_text(loc: &Locale, id: &str, resolved: Option<&Resolved>, address: &str) -> String {
+/// the run's address, and the `writer` when it is not the chat's model.
+pub fn started_text(
+    loc: &Locale,
+    id: &str,
+    resolved: Option<&Resolved>,
+    address: &str,
+    writer: Option<&str>,
+) -> String {
     loc.tf(
         "tool.story_continue.result.started",
         &[
             ("id", id),
             ("what", &resolved_text(loc, resolved)),
             ("address", address),
+            ("by", &super::by_writer(loc, writer)),
         ],
     )
 }
@@ -451,6 +459,13 @@ pub fn continue_refusal_text(
             "tool.story_continue.result.budget",
             &[("id", id), ("n", &chapter.to_string()), ("spent", spent)],
         ),
+        ContinueRefusal::NoWriter(what) => {
+            let (key, provider) = match what {
+                NoWriter::Model(p) => ("tool.story_continue.result.no_writer_model", p),
+                NoWriter::Key(p) => ("tool.story_continue.result.no_writer_key", p),
+            };
+            loc.tf(key, &[("id", id), ("provider", provider.display_name())])
+        }
         ContinueRefusal::NotAsked => loc.tf("tool.story_continue.result.not_asked", &[("id", id)]),
         ContinueRefusal::NotAnswered => loc.tf(
             "tool.story_continue.result.not_answered",

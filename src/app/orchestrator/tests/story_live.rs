@@ -20,7 +20,11 @@
 //!   `MINDFORK_FABULA_REVISE=1` the person answers the first chapter's
 //!   checkpoint by asking for changes, and the revision lands as a landing of
 //!   its own (docs/history/fabula.md §6, T26); every chapter's versions are reported
-//!   with the story.
+//!   with the story. `MINDFORK_FABULA_WRITER=<provider>/<model>` with
+//!   `MINDFORK_FABULA_WRITER_KEY` gives the story a writer of its own, by the
+//!   settings alone (docs/research/story-writer-model.md): `claude/claude-haiku-5-5`.
+//!   Every landing must then name it, and the call log must have the chapter's
+//!   calls under its model and no other.
 //! - `story_chat_live_map_mended` — the model's first `story_create` with a map
 //!   has its routes dropped, the slip a live story found, and the story stored
 //!   after the refusal must have a map every place of which is reachable from
@@ -40,7 +44,7 @@ use super::*;
 use crate::entities::attachment::{AttachMode, Attachment};
 use crate::entities::story::QuestionBody;
 use crate::features::story::live_route::route;
-use crate::shared::config::ServerMode;
+use crate::shared::config::{ServerMode, StoryWriterMode};
 use crate::shared::i18n::Lang;
 use crate::shared::storage::story::{StoryDb, StoryStatus, story_status_of};
 
@@ -169,7 +173,40 @@ fn config(mode: ServerMode, model: &str) -> AppConfig {
         crate::shared::config::DEFAULT_STORY_BUDGET_TOKENS,
     );
     config.interface.auto_title = crate::shared::config::AutoTitleMode::Off;
+    if let Some((provider, model)) = writer() {
+        config.tools.story_writer.mode = provider;
+        config.tools.story_writer.set_model(&model);
+        let key = Some("MINDFORK_FABULA_WRITER_KEY".to_owned());
+        config.engine.openai.api_key_env = key.clone();
+        config.engine.gemini.api_key_env = key.clone();
+        config.engine.claude.api_key_env = key.clone();
+        config.engine.grok.api_key_env = key.clone();
+        config.engine.deepseek.api_key_env = key.clone();
+        config.engine.openrouter.api_key_env = key;
+    }
     config
+}
+
+/// The writer the variables name: a provider as the settings write it, and a model.
+fn writer() -> Option<(StoryWriterMode, String)> {
+    let named = std::env::var("MINDFORK_FABULA_WRITER").ok()?;
+    let (provider, model) = named.trim().split_once('/')?;
+    let mode = serde_json::from_value(provider.into()).expect("a provider the settings know");
+    Some((mode, model.to_owned()))
+}
+
+/// Who made the story's calls: the models of the chapters' and of the readings
+/// of the person's replies, off the call log.
+fn models_of(log: &Path) -> (Vec<String>, Vec<String>) {
+    let db = rusqlite::Connection::open(log).unwrap();
+    let of = |like: &str| {
+        let mut rows = db
+            .prepare("SELECT DISTINCT model FROM llm_call WHERE address LIKE ?1")
+            .unwrap();
+        let models = rows.query_map([like], |r| r.get(0)).unwrap();
+        models.map(Result::unwrap).collect()
+    };
+    (of("ch%"), of("%/read"))
 }
 
 /// A fresh root: a profile in `lang` with every tool, and one chat carrying
@@ -665,6 +702,17 @@ async fn story_chat_live_story() {
         Some((id, status)) => {
             let text = story_markdown(&root, chat_id, &id).await;
             std::fs::write(base.join("story.md"), &text).unwrap();
+            let storage = Storage::open(Paths::with_root(&root)).unwrap();
+            let log = storage.json().story_log(&chat_id.to_string(), &id);
+            let (wrote, read) = models_of(&log);
+            eprintln!("\n=== written by {wrote:?}, the replies read by {read:?}");
+            if let Some((_, named)) = writer() {
+                assert_eq!(wrote, [named.as_str()], "the chapters' calls");
+                assert_eq!(read, [model.as_str()], "the chat's model reads the replies");
+                for landing in chat.messages.iter().filter(|m| m.is_notification()) {
+                    assert!(landing.text.contains(&named), "{}", landing.text);
+                }
+            }
             eprintln!(
                 "\n=== the versions:{}",
                 versions_report(&root, chat_id, &id).await
