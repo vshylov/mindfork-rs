@@ -227,7 +227,7 @@ pub const COMPONENTS: &[(&str, &str, &str)] = &[
     ("unicode-segmentation", "1.13.3", "MIT OR Apache-2.0"),
     ("unicode-width", "0.2.3", "MIT OR Apache-2.0"),
     ("uuid", "1.29.3", "Apache-2.0 OR MIT"),
-    ("windows-sys", "0.61.2", "MIT OR Apache-2.0"),
+    ("windows-sys", "0.101.0", "MIT OR Apache-2.0"),
     ("zeroize", "1.9.2", "Apache-2.0 OR MIT"),
     ("zip", "9.9.0", "MIT"),
 ];
