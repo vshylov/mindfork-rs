@@ -8,7 +8,6 @@
 
 use anyhow::{Context, Result, bail};
 use async_stream::stream;
-use eventsource_stream::Eventsource;
 use futures_util::StreamExt;
 use tokio_util::sync::CancellationToken;
 
@@ -20,9 +19,9 @@ use crate::shared::api::contract::{
 };
 use crate::shared::api::effort::{self, EffortMemo, EffortWire};
 use crate::shared::api::error::{self, SUBJECT_EMBEDDER, SUBJECT_ENGINE};
-use crate::shared::api::http;
 use crate::shared::api::local_servers::{LmStudioModels, OllamaVersion};
 use crate::shared::api::thoughts::{Piece, ThoughtsParser};
+use crate::shared::api::{http, sse};
 
 /// A client to an OpenAI-compatible inference server (local/external `llama-server`,
 /// vLLM, LM Studio…; optionally a proxy with a Bearer key). Clouds now use
@@ -895,7 +894,7 @@ impl EngineBackend for OpenAiClient {
             Err(err) => return Err(err.into()),
         };
 
-        let mut events = response.bytes_stream().eventsource();
+        let mut events = sse::events(response);
 
         let s = stream! {
             // A "thoughts" splitter in case of an inline <think> in content.

@@ -29,7 +29,7 @@ Two rules that follow from that:
   and from the code. Loading either whole spends context on twelve chapters to
   use one.
 - **The engineering journal is per area.** What was done, why, what was measured
-  and what was rejected lives in `docs/journal/<area>.md` — 684 entries, split by
+  and what was rejected lives in `docs/journal/<area>.md` — 853 entries, split by
   subsystem. Read the file for the area you are touching; grep across them when
   hunting a specific past decision.
 
@@ -193,7 +193,7 @@ rented instead of hosted — `python tools/e2e_hf.py run`, see
 
 ## Status (2027-01-01, version 0.32.3)
 
-The **M0–M9** plan is done, plus extensive post-M9 work — **5512 unit tests
+The **M0–M9** plan is done, plus extensive post-M9 work — **5517 unit tests
 green, 335 `#[ignore]`** (live smokes + real-clipboard round trips + the
 screenshot-dump and demo-reel regenerators).
 

@@ -79,6 +79,13 @@ split by subsystem.
   Nothing is indexed again. An older version still opens the database, but finds no index
   of attached files: its `/reindex` builds one from the chats.
 
+### Security
+
+- **A server could break a reply by opening it with a byte order mark.** The parser of
+  streamed replies crashes on one (RUSTSEC-2026-0733, with no fixed version yet), though the
+  format allows it. mindfork now takes the mark off first, for every provider, and the reply
+  is read whole.
+
 ## [0.32.3] — 2026-12-25
 
 **A released Python in the sandbox, and newer packages.** The sandbox ran a release
