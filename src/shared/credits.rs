@@ -226,7 +226,7 @@ pub const COMPONENTS: &[(&str, &str, &str)] = &[
     ("tui-scrollview", "0.6.8", "MIT OR Apache-2.0"),
     ("unicode-segmentation", "1.14.0", "MIT OR Apache-2.0"),
     ("unicode-width", "0.2.3", "MIT OR Apache-2.0"),
-    ("uuid", "1.29.3", "Apache-2.0 OR MIT"),
+    ("uuid", "1.30.0", "Apache-2.0 OR MIT"),
     ("windows-sys", "0.101.0", "MIT OR Apache-2.0"),
     ("zeroize", "1.9.2", "Apache-2.0 OR MIT"),
     ("zip", "9.10.1", "MIT"),
