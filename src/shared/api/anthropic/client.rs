@@ -10,7 +10,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::Result;
 use async_stream::stream;
-use eventsource_stream::Eventsource;
 use futures_util::StreamExt;
 use tokio_util::sync::CancellationToken;
 
@@ -21,7 +20,7 @@ use crate::shared::api::contract::{
 };
 use crate::shared::api::effort::{self, EffortMemo, EffortWire};
 use crate::shared::api::error::{self, EngineError, SUBJECT_ANTHROPIC};
-use crate::shared::api::http;
+use crate::shared::api::{http, sse};
 
 /// The Anthropic API version (the mandatory `anthropic-version` header). Shared
 /// with the model catalogue ([`super::super::catalogue`]), which sends the same
@@ -248,7 +247,7 @@ impl EngineBackend for AnthropicClient {
             return Ok(http::cancelled_stream());
         };
 
-        let mut events = response.bytes_stream().eventsource();
+        let mut events = sse::events(response);
 
         let s = stream! {
             // The input side (with the cache fields) arrives in message_start,

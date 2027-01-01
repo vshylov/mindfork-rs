@@ -1059,6 +1059,8 @@ src/
    │  ├─ local_servers.rs   Ollama and LM Studio as the app reads them: what tells each apart, LM Studio's per-instance window, the look on this machine's ports and the list's rows
    │  │                     (a field's flag, the connection, an agent, a fetch) and which LLAMA_*
    │  │                     variables the child loses — a table read from llama.cpp's --help
+   │  ├─ sse.rs             a response's body as server-sent events, for every client: the
+   │  │                     leading byte order marks off before eventsource-stream sees them
    │  ├─ thoughts.rs        streaming <think> parser (falls back to reasoning_content)
    │  └─ mock.rs            mock engine for tests (#[cfg(test)])
    ├─ storage/              storage

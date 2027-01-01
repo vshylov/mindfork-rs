@@ -10,7 +10,7 @@ why, what was measured and what was rejected — the reasoning behind the code, 
 its current shape. For the current shape read the reference documents named above;
 for the traps that recur across areas read [lessons.md](../lessons.md).
 
-## Entries (121)
+## Entries (122)
 
 - Post-M9: managed — preflight model-file check (done)
 - Post-M9: `--no-mmap` flag + field hints in settings (done)
@@ -133,6 +133,7 @@ for the traps that recur across areas read [lessons.md](../lessons.md).
 - Post-M9: `/continue` no longer offered on Gemini, found checking `gemini-helium` (done)
 - Post-M9: a conversation's edges — a greeting chat on Gemma 3, `Ctrl+U`'s unanswered tail and an empty chat (done)
 - Post-M9: Claude keeps the conversation in its prompt cache (done)
+- Post-M9: a reply that opens with a byte order mark — RUSTSEC-2026-0733 (done)
 
 ### Post-M9: managed — preflight model-file check (done)
 - **Symptom**: in managed mode, with a missing/inaccessible GGUF, the app would hang for
@@ -8123,3 +8124,39 @@ asserts its hit now, where it had logged a zero. A story's session on Haiku 5.5,
 after 15 turns, read in each turn the whole prompt of the one before.
 
 5461 tests green, 341 ignored.
+
+### Post-M9: a reply that opens with a byte order mark — RUSTSEC-2026-0733 (done)
+
+2027-01-01. `cargo-deny` was red on the three Dependabot pull requests of the month (1077,
+1078, 1079) for a reason none of them brought: `eventsource-stream` 0.2.3, on `main` too,
+panics on a stream whose first bytes are `EF BB BF`. It drops the mark by slicing the first
+text at byte 1, and the mark is three bytes long. The event stream format allows a leading
+mark, so such a stream is valid. Upstream's fix has waited in its pull request 10 since
+2026-01-25, and no release has it.
+
+**It reached mindfork.** All four clients (OpenAI-compatible, Responses, Anthropic, Gemini)
+gave the response's body to that parser as it came, so a server or a proxy could end the
+task that reads the reply, and the panic hook restores the terminal under a running screen.
+
+**What was done.** `shared/api/sse.rs` is the one place a body becomes events, and the four
+clients and the cache probe go through it. It takes the mark off before the parser:
+
+- **every leading mark, not one**: the parser looks at the first character it is given, so
+  a second mark left in place brings the same panic back;
+- **wherever the network cuts it**: the bytes of a mark that is not whole yet are held until
+  the next chunk decides. U+FF1A begins with the same byte, and is given back untouched.
+
+`deny.toml` ignores the advisory, naming what makes that safe and when to remove it.
+
+**Rejected.** *Waiting for a release*: nothing says one is coming. *A fork or a `[patch]`
+from git*: `deny.toml` denies git sources, and crates.io would not take the package. *Our
+own parser*: a dozen lines in front of this one close the hole.
+
+**Tests**: five, one through a socket and each wire's own client. Control: with the mark
+left in place four of them panic at `event_stream.rs:271` with the advisory's own message;
+the fifth holds what must not change.
+
+**Live: GO**, replies through the new path on three of the four wires: `gemini-2.5-flash`
+(the client's smokes), `claude-haiku-4-5` (a reply, and thinking with a tool call) and
+OpenRouter's `claude-haiku-4.5` (a tool round trip). There was no key for the Responses
+wire, which the socket test alone covers. 5517 tests green, 335 ignored.
