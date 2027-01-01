@@ -10,7 +10,7 @@ why, what was measured and what was rejected — the reasoning behind the code, 
 its current shape. For the current shape read the reference documents named above;
 for the traps that recur across areas read [lessons.md](../lessons.md).
 
-## Entries (80)
+## Entries (81)
 
 - Post-M9: full-screen chat list window + auto-title (done)
 - Post-M9: edit/regenerate the last reply (done)
@@ -92,6 +92,7 @@ for the traps that recur across areas read [lessons.md](../lessons.md).
 - Post-M9: the person's search finds what is in a parked branch (done)
 - Post-M9: the person's search leaves tool results out (done)
 - Post-M9: a path completed in the settings (done)
+- Post-M9: no editor opens on what a row shows in place of a value (done)
 
 ### Post-M9: full-screen chat list window + auto-title (done)
 - **The chat list window (`Ctrl+L`) is now full-screen** (`widgets/chat_list.rs`):
@@ -4308,3 +4309,36 @@ line and switches nothing**.
 - **Docs.** spec §11.6 (a paragraph), §11.7 (a row); architecture §10; the manual §8;
   the settings help row (`Tab`); CHANGELOG (Added, Changed). Unit tests 5433 green,
   336 `#[ignore]`.
+
+### Post-M9: no editor opens on what a row shows in place of a value (done)
+- **Reported by the owner** (2027-01-01, two screenshots): `Enter` on *Tavily API key*
+  opened the editor with "configured (this computer)" in it — the row's status, as if it
+  were the key.
+- **Why.** Which fields hold a secret was written down twice. `secret_field_key` maps a
+  field to its stored key and is asked by the commit, `Del` and the status;
+  `is_secret_field`, a `matches!` of field ids in `helpers.rs`, was asked by the editor
+  alone. `TWebTavilyKey` came with the keyed search (2026-08-25) into the first and never
+  into the second. So its editor was also **unmasked**, its text could be copied, and an
+  `Enter` on the untouched field sent the status to `SetSecret` — stored, encrypted, as
+  the key. No other row was missing: the walk below opened all thirteen.
+- **Fixed** by removing the list: `SettingsScreen::is_secret_field` is
+  `secret_field_key(id).is_some()`. A row that has no stored key behind it has no way to
+  commit one either, so the two cannot differ.
+- **The same defect the other way, found by looking for it**: `Del` on *Dictionaries*.
+  The default is an empty list, shown as `(all)`; `reset_field` turned only `—` back into
+  nothing and sent `(all)` on, so the one dictionary chosen was called "(all)" and the
+  spellcheck went silent. The editor knew better, by an arm of its own. Both now ask
+  `shown_value`, the value behind what a row shows.
+- **Not changed:** `Enter` on a secret's empty editor deletes the stored key, as the
+  commit of an empty field always has.
+- **Tests** (2 new, both red before): every text row of the screen opened by `Enter`, in
+  both languages, with the secrets stored and not, over nine rounds that put every slot
+  through all its modes — a status row's editor is empty, masked and commits a
+  `SetSecret`, any other's is unmasked and not a placeholder, and the thirteen secret
+  rows were all met; `Del` on the dictionaries. The two asserts on `is_secret_field`
+  alone went, the walk covers their rows.
+- **The pty run** of the built binary (`mindfork demo`, 120×44): the Tavily row's editor
+  empty, `tvly-abc` typed as eight `•`, the row *set (this computer)*, `Enter` empty
+  again, `Del` *not set*; `ru_RU` typed into the dictionaries and `Del` — *(all)*.
+- **No live model run**: the engine, the memory and the tools are not touched.
+- **Docs.** spec §11.6; lessons §4; CHANGELOG (Fixed, twice). Unit tests 5479 green.

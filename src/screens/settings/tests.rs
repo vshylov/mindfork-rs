@@ -6349,7 +6349,6 @@ fn a_storys_writer_brings_its_model_and_its_providers_key() {
             assert!(between.iter().all(|r| r.description.is_some()));
         }
     }
-    assert!(super::helpers::is_secret_field(FieldId::TStoryWriterKey));
 }
 
 /// The writer cycles from the chat's model through the clouds; `Enter` on its
@@ -8535,7 +8534,6 @@ fn the_image_key_row_is_the_drawing_providers_key() {
             Some(SecretKey::Provider(provider.cloud_provider()))
         );
     }
-    assert!(super::helpers::is_secret_field(FieldId::IgApiKey));
 }
 
 /// xAI's quality row cycles through xAI's own three, starting from its
@@ -8734,6 +8732,148 @@ fn a_secret_fields_editor_copies_nothing() {
     assert_eq!(s.handle_key(ctrl('c')), None);
     assert_eq!(s.handle_key(ctrl('x')), None);
     assert_eq!(s.editor.as_ref().unwrap().input.text(), "hunter2");
+}
+
+/// The screen with every slot that has modes put to its `round`-th one, and an
+/// MCP server declaring a variable by name. Over as many rounds as the longest
+/// list of modes has (`IMP_MODES`), every slot is seen in each of its own.
+fn screen_in_round(round: usize, lang: crate::shared::i18n::Lang) -> SettingsScreen {
+    use crate::shared::config::{StoryWriterMode, SttMode, TtsMode, VideoProvider};
+    fn nth<T: Copy>(all: &[T], round: usize) -> T {
+        all[round % all.len()]
+    }
+    let mut s = screen();
+    let c = &mut s.config;
+    c.interface.language = lang;
+    c.engine.mode = nth(&ServerMode::ALL, round);
+    c.impersonation_engine.mode = nth(&IMP_MODES, round);
+    c.embed.mode = nth(&ServerMode::ALL, round);
+    c.tts.mode = nth(&TtsMode::ALL, round);
+    c.stt.mode = nth(&SttMode::ALL, round);
+    c.video.provider = nth(&VideoProvider::ALL, round);
+    c.image_gen.provider = nth(&ImageGenProvider::ALL, round);
+    c.tools.story_writer.mode = nth(&StoryWriterMode::ALL, round);
+    c.tools.web_provider = nth(&WebProvider::ALL, round);
+    c.mcp.servers = vec![McpServerConfig {
+        id: "gh".into(),
+        env: [("GITHUB_TOKEN".to_string(), String::new())].into(),
+        ..Default::default()
+    }];
+    s
+}
+
+/// What a row shows in place of a value — a secret's status, `(all)`, `—` — is
+/// never what its editor opens on. The Tavily key's was: its row had a place to
+/// store the key and none in a second list the editor asked, so `Enter` put
+/// "configured (this computer)" into an unmasked box, and the next `Enter`
+/// stored those words as the key. Every text row is opened here the way a
+/// person opens it, in every mode, so a new secret row needs no test of its own.
+#[test]
+fn no_editor_opens_on_what_a_row_shows_in_place_of_a_value() {
+    use crate::shared::i18n::Lang;
+    let mut secrets: Vec<FieldId> = Vec::new();
+    for lang in Lang::ALL.iter().copied() {
+        for (round, stored) in (0..IMP_MODES.len()).flat_map(|r| [(r, false), (r, true)]) {
+            let mut s = screen_in_round(round, lang);
+            let loc = s.loc();
+            let statuses = [
+                loc.t("ui.settings.value.key_set"),
+                loc.t("ui.settings.value.key_unset"),
+                loc.t("ui.settings.value.key_unsupported"),
+            ];
+            let mut places: Vec<(usize, Option<usize>, usize, FieldId)> = Vec::new();
+            let all = |s: &SettingsScreen, out: &mut Vec<_>| {
+                s.visit_field_sets(&mut |sec, _, sub, _, rows| {
+                    out.extend(
+                        rows.iter()
+                            .enumerate()
+                            .filter(|(_, r)| matches!(r.kind, FieldKind::Text(_)))
+                            .map(|(at, r)| (sec, sub, at, r.id)),
+                    );
+                });
+            };
+            all(&s, &mut places);
+            if stored {
+                let keys = places.iter().filter_map(|p| s.secret_field_key(p.3));
+                s.set_secrets_present(keys.collect());
+            }
+            for (sec, sub, at, id) in places {
+                let what = format!("{id:?}, {lang:?}, round {round}, stored: {stored}");
+                s.jump_to(sec, sub, at);
+                let shown = match &s.fields()[at].kind {
+                    FieldKind::Text(v) => v.clone(),
+                    _ => unreachable!("{what}: a text row was asked for"),
+                };
+                s.handle_key(key(KeyCode::Enter));
+                s.picker = None;
+                let status = statuses.contains(&shown.as_str());
+                let Some(editor) = s.editor.take() else {
+                    assert!(!status, "{what}: a secret's editor did not open");
+                    continue;
+                };
+                let seed = editor.input.text();
+                assert_eq!(editor.input.is_masked(), status, "{what}");
+                if status {
+                    assert_eq!(seed, "", "{what}");
+                    assert!(
+                        matches!(
+                            s.apply_text(id, "sk-typed"),
+                            Some(SettingsIntent::SetSecret { value, .. }) if value == "sk-typed"
+                        ),
+                        "{what}: what is typed is not stored as a secret"
+                    );
+                    if !secrets.contains(&id) {
+                        secrets.push(id);
+                    }
+                } else {
+                    let all = loc.t("ui.settings.value.all");
+                    assert!(seed != "—" && seed != all, "{what}: opened on {seed:?}");
+                }
+            }
+        }
+    }
+    // The premise: the walk met every secret row there is.
+    for id in [
+        FieldId::XApiKey,
+        FieldId::IxApiKey,
+        FieldId::EApiKey,
+        FieldId::TtsApiKey,
+        FieldId::SttApiKey,
+        FieldId::VideoApiKey,
+        FieldId::IgApiKey,
+        FieldId::TStoryWriterKey,
+        FieldId::TWebTavilyKey,
+        FieldId::McpEnvSecret(0),
+        FieldId::BackupPassword,
+        FieldId::INtfyToken,
+        FieldId::PBridgeToken,
+    ] {
+        assert!(secrets.contains(&id), "no row for {id:?} was opened");
+    }
+}
+
+/// `Del` on the dictionaries goes back to all of them. The default is an empty
+/// list the row shows as `(all)`, and those words went in as the name of the one
+/// dictionary chosen — none is called so, and the spellcheck fell silent.
+#[test]
+fn del_on_the_dictionaries_goes_back_to_all_of_them() {
+    use crate::shared::i18n::Lang;
+    for lang in Lang::ALL.iter().copied() {
+        let mut s = screen();
+        s.config.interface.language = lang;
+        s.config.interface.selected_dictionaries = vec!["ru_RU".into()];
+        goto_section(&mut s, Section::Interface);
+        goto_field(&mut s, FieldId::IDicts);
+        match s.handle_key(key(KeyCode::Delete)) {
+            Some(SettingsIntent::SaveConfig(c)) => assert_eq!(
+                c.interface.selected_dictionaries,
+                Vec::<String>::new(),
+                "{lang:?}"
+            ),
+            other => panic!("{lang:?}: expected SaveConfig, got {other:?}"),
+        }
+        assert_eq!(s.handle_key(key(KeyCode::Delete)), None, "at its default");
+    }
 }
 
 // ---------- the mouse (docs/research/mouse-always-captured.md §5.8) ----------

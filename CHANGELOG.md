@@ -48,6 +48,12 @@ split by subsystem.
   request came back with the provider's `401`.
 - **What you add when you approve a story's canon reaches the writer.** It was recorded,
   and the assistant said it was taken into account, but no chapter was written with it.
+- **The Tavily key's editor opens empty and hides what you type**, as every other key's
+  does. It opened on the words "set (this computer)" or "not set", and showed the key as
+  it was typed. `Enter` with those words in the field stored them as the key: if web
+  search stopped using Tavily after that, enter the key again.
+- **`Del` on the spellcheck dictionaries goes back to all of them.** It saved the word
+  "(all)" as the name of a dictionary, and the spellcheck went silent.
 
 ## [0.32.3] — 2026-12-25
 

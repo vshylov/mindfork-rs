@@ -239,8 +239,8 @@ impl SettingsScreen {
                 self.apply_choice(id, idx)
             }
             FieldKind::Text(def) => {
-                // "—" is the empty placeholder (`Option::None`); clear the field.
-                let text = if def == "—" { "" } else { &def };
+                // A default of nothing set is shown as a word for it; clear the field.
+                let text = shown_value(id, &def, self.loc());
                 self.apply_text(id, text)
             }
         }

@@ -5393,7 +5393,9 @@ local process and shows none) — a special case of a text field: its **value is
 status** ("configured (this computer)" / "not set"), not a secret. `Enter` opens an
 **empty** editor in **masked mode** `InputBox` (`set_mask`: characters are drawn as
 `•`, selection isn't sent to the clipboard, the field is single-line) — a saved key
-can't be shown, and editing enters a new one; `Del` removes it. Committing sends a
+can't be shown, and editing enters a new one; `Del` removes it. Every field that holds a
+secret works so — the web-search key, a bot's token, the backup password — because one
+list says which they are (`SettingsScreen::secret_field_key`). Committing sends a
 `SetSecret` intent (not into the working config copy): the orchestrator encrypts the
 key with a machine-bound key and stores it in `AppConfig::api_keys` as a record for
 **this** machine, so the settings file stays portable — on another machine the key is

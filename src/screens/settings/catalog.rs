@@ -386,6 +386,10 @@ impl SettingsScreen {
         rows
     }
 
+    /// The stored secret a field holds — a cloud API key, the backup password, a
+    /// token (not an env-variable name) — or `None` for a field of the config. The
+    /// **only** list of such fields: the row's status, the commit, `Del` and the
+    /// editor ([`Self::is_secret_field`]) all ask it.
     pub(super) fn secret_field_key(&self, id: FieldId) -> Option<SecretKey> {
         match id {
             FieldId::XApiKey => self.config.engine.secret_key(),
@@ -421,6 +425,14 @@ impl SettingsScreen {
             }
             _ => None,
         }
+    }
+
+    /// Does the field hold a **secret**? Its editor then opens empty and masked,
+    /// the commit is an intent of its own, and `Del` deletes what is stored.
+    /// Derived, and not a list beside the one above: while it was one, the Tavily
+    /// key was missing from it, and its editor opened on the row's status.
+    pub(super) fn is_secret_field(&self, id: FieldId) -> bool {
+        self.secret_field_key(id).is_some()
     }
 
     // ---------- building the current section's fields ----------
