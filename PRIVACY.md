@@ -1,6 +1,6 @@
 # Privacy policy
 
-Effective **2026-12-30**. It covers three things that are easy to confuse: the
+Effective **2027-01-01**. It covers three things that are easy to confuse: the
 **mindfork application**, the website **mindfork.io**, and the project's
 presence on **GitHub**. They have very different answers, so they are kept
 apart below.
@@ -55,7 +55,7 @@ machine. On Windows the profile's own permissions do that.
 | Settings, and the encrypted secrets map — each stored key labelled with the name of the computer it was entered on | `settings.json` | no |
 | Profiles, system prompts, per-profile tool lists | `profiles.json` | your prompts |
 | Chats | `chats/<uuid>.json` — messages, model thoughts, tool calls and their results, sub-agent transcripts, attached images inline, attachment text; for a reply that came through the OpenRouter gateway, also the name of the provider that served it and what the request cost; a voice message from the messenger as the words the recogniser heard — never the recording | **yes** |
-| Notes, the RAG knowledge base and their embedding vectors, the self-model and every earlier version of it, the follow-ups a companion planned, the record of which model ran when | `data.db` (SQLite) | **yes** |
+| Notes, the RAG knowledge base and the passages of files attached to chats, with their embedding vectors — a passage is kept once however many chats hold it, and goes when the last of them is deleted or the file is removed — the self-model and every earlier version of it, the follow-ups a companion planned, the record of which model ran when | `data.db` (SQLite) | **yes** |
 | The full-text search index | `cache.db` (SQLite) | **yes** — derived; delete it and it rebuilds |
 | Pre-images of every project file the assistant edited, for the `F4` diff and revert | `workspace/<chat-id>/` | your source code |
 | Files kept with a chat — what the Python sandbox saved (charts, tables, workbooks), and files you attached with `/file attach` whose original is kept: binaries, and the PDF, DOCX or HTML beside its extracted text | `files/<chat-id>/` | **yes** — your files, and what the code made of them |
@@ -249,6 +249,9 @@ from PDF and DOCX), chunks of chat attachments, the queries of `rag_search`,
 queries together with up to 800 characters of each result page**, which the tool
 embeds to rank results. If your embedder is a cloud provider, that is search
 content reaching a second vendor.
+
+If the app is closed while an attached file is being indexed, the rest of its chunks
+are sent the next time the embedder is ready, without a command from you.
 
 A request carries at most 64 texts, so a longer list — a long document added to
 the knowledge base at once — is sent as several requests, one after another, to

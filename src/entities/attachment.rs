@@ -157,39 +157,24 @@ impl Attachment {
     }
 }
 
-/// One indexed fragment of a by-reference attachment — the chat-scoped semantic
-/// index (stage 3, docs/file-attachments.md §4.5). Mirrors
-/// [`RagDocument`](crate::entities::rag::RagDocument), but scoped by **chat**
-/// instead of profile: an attachment belongs to exactly one conversation.
-#[derive(Debug, Clone, PartialEq)]
-pub struct AttachmentChunk {
-    pub id: Uuid,
-    pub chat_id: Uuid,
+/// How much of an attachment's search index is there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IndexState {
     pub attachment_id: Uuid,
-    /// Display name of the source attachment. Denormalized on purpose: the DB
-    /// knows nothing about chats, and search output has to name the file.
-    pub name: String,
-    pub text: String,
-    pub embedding: Vec<f32>,
-    pub created_at: DateTime<Utc>,
+    /// Fragments in the index, of whatever embedding generation.
+    pub done: usize,
+    /// Fragments the file was cut into. `None` — not recorded: an index carried over
+    /// from 0.32, until it is compared with its file.
+    pub total: Option<usize>,
 }
 
-impl AttachmentChunk {
-    pub fn new(
-        chat_id: Uuid,
-        attachment_id: Uuid,
-        name: impl Into<String>,
-        text: impl Into<String>,
-        embedding: Vec<f32>,
-    ) -> Self {
-        Self {
-            id: Uuid::new_v4(),
-            chat_id,
-            attachment_id,
-            name: name.into(),
-            text: text.into(),
-            embedding,
-            created_at: Utc::now(),
+impl IndexState {
+    /// The whole file is in the index. One whose size is not recorded is taken for
+    /// whole as soon as it has anything, as every index was before the size was kept.
+    pub fn is_whole(&self) -> bool {
+        match self.total {
+            Some(total) => self.done >= total,
+            None => self.done > 0,
         }
     }
 }

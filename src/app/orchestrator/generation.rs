@@ -6077,27 +6077,19 @@ pub(super) fn start_attachment_indexes(
     loc: &'static crate::shared::i18n::Locale,
     evt_tx: &UnboundedSender<AppEvent>,
 ) {
+    let indexer = super::attachments::AttachIndexer {
+        embedder: ctx.embedder.clone(),
+        storage: ctx.storage.clone(),
+        params: ctx.chunk_params,
+        loc,
+        evt_tx: evt_tx.clone(),
+        board: ctx.index_board.clone(),
+    };
     for a in ctx.attachments.iter().filter(|a| ids.contains(&a.id)) {
-        if a.mode != crate::entities::attachment::AttachMode::ByReference
-            || !ctx.index_board.begin(a.id, false)
-        {
-            continue;
+        if super::attachments::is_by_reference(a) && ctx.index_board.begin(a.id, false) {
+            let index = super::attachments::AttachIndex::of(ctx.chat_id, a);
+            indexer.clone().spawn(index);
         }
-        super::attachments::spawn_attachment_index(super::attachments::AttachIndexTask {
-            embedder: ctx.embedder.clone(),
-            storage: ctx.storage.clone(),
-            params: ctx.chunk_params,
-            loc,
-            evt_tx: evt_tx.clone(),
-            board: ctx.index_board.clone(),
-            index: super::attachments::AttachIndex {
-                chat_id: ctx.chat_id,
-                attachment_id: a.id,
-                name: a.name.clone(),
-                source: a.source.clone(),
-                text: a.text.clone(),
-            },
-        });
     }
 }
 

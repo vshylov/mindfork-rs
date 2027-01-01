@@ -138,7 +138,6 @@ async fn probe(
 /// One request's stream: the last value under each usage path, keyed by the
 /// event type (where the wire names one) and the path.
 async fn read_usage(rb: reqwest::RequestBuilder) -> Result<BTreeMap<String, Value>, String> {
-    use eventsource_stream::Eventsource;
     let response = rb.send().await.map_err(|e| format!("send: {e}"))?;
     let status = response.status();
     if !status.is_success() {
@@ -149,7 +148,7 @@ async fn read_usage(rb: reqwest::RequestBuilder) -> Result<BTreeMap<String, Valu
         ));
     }
     let mut seen = BTreeMap::new();
-    let mut events = response.bytes_stream().eventsource();
+    let mut events = super::sse::events(response);
     while let Some(event) = events.next().await {
         let event = event.map_err(|e| format!("stream: {e}"))?;
         if event.data.trim() == "[DONE]" {

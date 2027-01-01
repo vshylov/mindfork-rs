@@ -1059,6 +1059,8 @@ src/
    │  ├─ local_servers.rs   Ollama and LM Studio as the app reads them: what tells each apart, LM Studio's per-instance window, the look on this machine's ports and the list's rows
    │  │                     (a field's flag, the connection, an agent, a fetch) and which LLAMA_*
    │  │                     variables the child loses — a table read from llama.cpp's --help
+   │  ├─ sse.rs             a response's body as server-sent events, for every client: the
+   │  │                     leading byte order marks off before eventsource-stream sees them
    │  ├─ thoughts.rs        streaming <think> parser (falls back to reasoning_content)
    │  └─ mock.rs            mock engine for tests (#[cfg(test)])
    ├─ storage/              storage
@@ -1096,9 +1098,12 @@ src/
    │  │  │                 pending ones, close once (delivered/cancelled), the day's count
    │  │  ├─ graph.rs       link graph + supersession + source citation
    │  │  ├─ self_model.rs  self-model: get/upsert/atomic update
-   │  │  ├─ attachments.rs chat-scoped semantic index over `/file attach` files
-   │  │  │                 (vec0 partitioned by chat_id; dimensionality shared with
-   │  │  │                 RAG, reset together — spec §9.7)
+   │  │  ├─ attachments.rs the semantic index over `/file attach` files: `fragments`
+   │  │  │                 (text and vector, once per text) and each chat's references
+   │  │  │                 to them (dimensionality shared with RAG, reset together —
+   │  │  │                 spec §9.7)
+   │  │  ├─ attachment_move.rs  the index of 0.32 and earlier carried over to the
+   │  │  │                 shared fragments at start, and the file compacted once
    │  │  ├─ embed_gen.rs   embedding generations: the counter, the re-embed work
    │  │  │                 queue (global — one embedder invalidates every profile
    │  │  │                 at once) and in-place vector replacement; plus the active
@@ -3119,15 +3124,15 @@ Storage invariants:
   stays available to re-embed from. A row is stamped by its writer under the
   lock it already holds, which makes an unstamped vector impossible to write;
   readers ignore foreign generations, and the re-embed job (`/reindex`) drains
-  them. **Rows a chat attachment does not have at all are a different failure
-  with a different fix**, and `/reindex` runs that one first: `attachment_known_ids`
-  (any row, any generation) against `attachment_indexed_ids` (searchable now) is
+  them. **Rows a chat attachment does not have are a different failure
+  with a different fix**: `attachment_index_states` (how many there are of how many,
+  any generation) against `attachment_indexed_ids` (searchable now) is
   what keeps the two queues disjoint, so nothing is rebuilt twice — see spec
   §9.3.4 and `orchestrator::reembed::scan_missing_attachments`. `reset_vectors` deliberately leaves the counter alone — it is monotonic,
   and reusing a number would make a surviving old row read as current.
-  The column is on the three **plain** tables only (`note_vectors`,
-  `rag_documents`, `attachment_documents`): a `vec0` virtual table cannot take
-  an `ALTER`, and each joins by `rowid` to a plain table that can. Added by a
+  The column is on the **plain** tables only (`note_vectors`, `rag_documents`,
+  `fragments`): a `vec0` virtual table cannot take an `ALTER`, and `rag_vectors`
+  joins by `rowid` to a plain table that can. On the first two it was added by a
   guarded `ALTER TABLE ... ADD COLUMN` in `baseline_ddl` (idempotent via
   `PRAGMA table_info`), **not** a `DB_SCHEMA` bump: a nullable column is
   additive and backward-compatible — every query names its columns explicitly,
@@ -3136,6 +3141,30 @@ Storage invariants:
   every upgrade. Pre-existing rows carry `NULL` and are folded to a sentinel so
   they read as **foreign**, which matters because in a real user's database
   every row is one.
+
+- **The attachment index shares its fragments**
+  ([docs/research/attachment-index-sharing.md](research/attachment-index-sharing.md)).
+  `fragments` holds a text's SHA-256, the text, its vector and generation;
+  `attachment_index` is a row per attachment of a chat; `attachment_fragments` refers
+  the second to the first. An ordinary table and `vec_distance_L2`, not `vec0`: that
+  sets aside 1024 vectors per partition, which for a partition per chat was 4 MB a
+  chat, and has no index either. Three invariants:
+  - **Linked before embedded, under one lock.** `attachment_index_begin` refers the
+    index to every stored fragment of the current generation and returns the rest, so
+    nothing it found can be swept before it is referred to.
+  - **Dropped, then swept.** `attachment_prune` removes references,
+    `fragments_sweep` what has none left. `insert_attachment` leaves the sweep to the
+    indexing task while one is running, since re-attaching a file drops the old index
+    first and the new one wants its fragments.
+  - **A write needs its index.** `attachment_index_add` writes nothing when the index
+    is gone, which is how a task learns that its file was removed. An attachment a
+    running turn made is not in its chat yet, so a removal spares
+    `IndexBoard::unlanded`.
+  - **An index knows its size.** `attachment_index.total` is written before the first
+    fragment; `IndexState::is_whole` is the one reading of it. `EngineManager` keeps
+    "the embedder has become ready" where the status is written, and the loop takes it
+    at its head (`resume_attachment_indexes` → `AttachIndexer::resume`): both roads to
+    `Ready` pass there, and no caller of `apply_embed` has a step to forget.
 
 ### Schema versioning and migrations ([ADR 0006](decisions/0006-data-schema-versioning.md))
 

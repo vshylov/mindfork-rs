@@ -230,6 +230,7 @@ impl Orchestrator {
             // index too (same rule as `handle_delete`, see [`super::search`]).
             self.forget_chat_index(*cid);
         }
+        self.forget_attachment_indexes(&removed);
         self.emit_profile_list();
         // Same as in `handle_create_profile`: refresh the settings screen's copy,
         // otherwise it would keep showing (and editing) a deleted profile.

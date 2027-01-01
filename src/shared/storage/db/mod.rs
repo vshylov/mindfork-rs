@@ -13,7 +13,7 @@ use chrono::{DateTime, Utc};
 use rusqlite::{Connection, OptionalExtension, params};
 use uuid::Uuid;
 
-use crate::entities::attachment::{AttachmentChunk, AttachmentHit};
+use crate::entities::attachment::{AttachmentHit, IndexState};
 use crate::entities::note::Note;
 use crate::entities::rag::{RagDocument, RagHit, RagSourceInfo, RagStoredSource};
 use crate::entities::self_model::SelfModel;
@@ -84,6 +84,7 @@ impl Db {
     fn from_conn(conn: Connection) -> Result<Self> {
         let mut conn = conn;
         migrate(&mut conn)?;
+        attachment_move::carry_over(&mut conn);
         Ok(Self {
             conn: Mutex::new(conn),
         })
@@ -478,18 +479,30 @@ fn baseline_ddl(conn: &Connection) -> Result<()> {
          );
          CREATE INDEX IF NOT EXISTS idx_llm_history_profile ON llm_history(profile_id);
 
-         CREATE TABLE IF NOT EXISTS attachment_documents (
-             rowid          INTEGER PRIMARY KEY,
-             id             TEXT NOT NULL UNIQUE,
+         CREATE TABLE IF NOT EXISTS fragments (
+             id          INTEGER PRIMARY KEY,
+             hash        BLOB NOT NULL UNIQUE,
+             chunk_text  TEXT NOT NULL,
+             embed_gen   INTEGER,
+             embedding   BLOB
+         );
+
+         CREATE TABLE IF NOT EXISTS attachment_index (
+             id             INTEGER PRIMARY KEY,
              chat_id        TEXT NOT NULL,
              attachment_id  TEXT NOT NULL,
              name           TEXT NOT NULL,
-             chunk_text     TEXT NOT NULL,
-             created_at     TEXT NOT NULL
+             total          INTEGER,
+             UNIQUE (chat_id, attachment_id)
          );
-         CREATE INDEX IF NOT EXISTS idx_attachment_docs_chat ON attachment_documents(chat_id);
-         CREATE INDEX IF NOT EXISTS idx_attachment_docs_att
-             ON attachment_documents(chat_id, attachment_id);
+
+         CREATE TABLE IF NOT EXISTS attachment_fragments (
+             index_id     INTEGER NOT NULL,
+             fragment_id  INTEGER NOT NULL,
+             PRIMARY KEY (index_id, fragment_id)
+         ) WITHOUT ROWID;
+         CREATE INDEX IF NOT EXISTS idx_attachment_fragments_fragment
+             ON attachment_fragments(fragment_id);
 
          CREATE TABLE IF NOT EXISTS followups (
              id          TEXT PRIMARY KEY,
@@ -512,12 +525,14 @@ fn baseline_ddl(conn: &Connection) -> Result<()> {
     // says needs no `DB_SCHEMA` bump. `CREATE TABLE IF NOT EXISTS` cannot
     // express it, hence the guarded `ALTER` (research §8.1, S2).
     //
-    // Deliberately **not** applied to the two `vec0` virtual tables: a virtual
-    // table cannot take an `ALTER`, and each is joined by `rowid` to one of the
-    // plain tables below (S1).
-    for table in ["note_vectors", "rag_documents", "attachment_documents"] {
+    // Deliberately **not** applied to the `vec0` virtual table: a virtual table
+    // cannot take an `ALTER`, and it is joined by `rowid` to `rag_documents` (S1).
+    // `fragments` is younger than the marker and was created with it.
+    for table in ["note_vectors", "rag_documents"] {
         add_column_if_missing(conn, table, "embed_gen", "INTEGER")?;
     }
+    // Younger than the table by a day, and both are newer than any release.
+    add_column_if_missing(conn, "attachment_index", "total", "INTEGER")?;
     Ok(())
 }
 
@@ -693,21 +708,21 @@ fn ensure_vec_table(conn: &Connection, dim: usize) -> Result<()> {
     Ok(())
 }
 
-/// Creates the attachment-index virtual vector table (once). Partitioned by
-/// **`chat_id`**, so kNN is computed inside the chat rather than filtered after
-/// the fact (see the [`attachments`] module doc).
-fn ensure_attachment_vec_table(conn: &Connection, dim: usize) -> Result<()> {
-    ensure_dim(conn, dim)?;
-    conn.execute(
-        &format!(
-            "CREATE VIRTUAL TABLE IF NOT EXISTS attachment_vectors USING vec0(
-                 chat_id TEXT partition key,
-                 embedding float[{dim}]
-             )"
-        ),
-        [],
-    )?;
-    Ok(())
+/// Runs `f` inside a savepoint — released when it succeeds, rolled back when it
+/// fails, so a write of several steps is whole or not there. A savepoint and not a
+/// transaction: it also nests in one that is already open.
+fn in_savepoint<T>(conn: &Connection, f: impl FnOnce() -> Result<T>) -> Result<T> {
+    conn.execute_batch("SAVEPOINT step")?;
+    match f() {
+        Ok(value) => {
+            conn.execute_batch("RELEASE step")?;
+            Ok(value)
+        }
+        Err(err) => {
+            let _ = conn.execute_batch("ROLLBACK TO step; RELEASE step");
+            Err(err)
+        }
+    }
 }
 
 fn row_to_note(r: &rusqlite::Row) -> rusqlite::Result<Note> {
@@ -747,6 +762,7 @@ fn parse_dt(s: String) -> DateTime<Utc> {
 
 // ---------- domain submodules (god-object breakup: docs/history/refactoring-god-objects.md, stage 5) ----------
 
+mod attachment_move;
 mod attachments;
 mod embed_gen;
 mod followups;
