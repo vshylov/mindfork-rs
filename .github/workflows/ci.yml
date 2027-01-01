@@ -301,6 +301,23 @@ jobs:
         run: >-
           sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update
           && sudo apt-get install -y libasound2-dev
+      # The release, the packages and crates.io build with `--locked`, which
+      # refuses a lock file that does not match the manifest. The jobs here build
+      # without it, and cargo then corrects the file on the runner without a word:
+      # pull request 1079 had a green gate over a lock no release could be built
+      # from — a conflict resolved on GitHub had left one dependency line too
+      # many — and only packaging.yml, which the gate does not cover, was red.
+      # The question is asked through the file and not through `--locked`, because
+      # any cargo command before this step may have corrected it already; the diff
+      # also names the lines. A failure to reach the registry ends the first
+      # command with cargo's own error.
+      - name: Cargo.lock matches Cargo.toml
+        run: |
+          cargo metadata --format-version 1 > /dev/null
+          if ! git diff --exit-code -- Cargo.lock; then
+            echo "::error file=Cargo.lock::Cargo.lock does not match Cargo.toml. Run 'cargo metadata --format-version 1' and commit the file: the change it needs is above."
+            exit 1
+          fi
       - name: Formatting
         run: cargo fmt --check
       - name: Clippy (all targets, warnings = errors)

@@ -29,7 +29,7 @@ Two rules that follow from that:
   and from the code. Loading either whole spends context on twelve chapters to
   use one.
 - **The engineering journal is per area.** What was done, why, what was measured
-  and what was rejected lives in `docs/journal/<area>.md` — 853 entries, split by
+  and what was rejected lives in `docs/journal/<area>.md` — 854 entries, split by
   subsystem. Read the file for the area you are touching; grep across them when
   hunting a specific past decision.
 
@@ -146,6 +146,7 @@ cargo test                         # unit tests (no server needed)
 cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps  # doc links resolve
+cargo metadata --locked --format-version 1 >/dev/null  # Cargo.lock matches Cargo.toml
 cargo run                          # TUI (needs a REAL terminal — see Pitfalls)
 python tools/cyrillic_scan.py      # source-language gate
 python tools/cyrillic_scan.py --self-test  # ...its test-code arms, against fixtures

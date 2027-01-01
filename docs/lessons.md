@@ -3647,6 +3647,18 @@ executing it against stubs, one step further — the extraction becomes the ship
 — *public release readiness — stage 3, the release pipeline*, *the workflows before
 strangers can open a pull request*.
 
+**A conflict in `Cargo.lock` is resolved by cargo, not by choosing a side.** Two bumps
+that meet in one hunk usually need a line from each. `main` merged into two dependency
+branches, one side taken whole in each, left one with an old version in `credits.rs` and
+the other with a dependency its crate no longer has. The second passed every test: cargo
+repairs a stale lock file on the runner and says nothing, so only a build with `--locked`
+(the packages, a release, crates.io) refuses it. Take `main`'s lock file whole, let
+`cargo metadata` resolve the branch's `Cargo.toml` against it, and then bring `credits.rs`
+to the result. To check a file somebody else resolved, run `cargo metadata --locked`
+before anything else of cargo's: once another command has run, the file is already
+repaired and the question answers yes. `lint` asks it through `git diff` for that reason.
+— *the lock file is checked against the manifest*.
+
 **A required status check must have a name that exists even when the job does not run.**
 A branch ruleset waits for a *context*, not a job. A skipped ordinary job still reports
 under its own name, and GitHub counts that as satisfied — but a skipped **matrix** job

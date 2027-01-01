@@ -10,7 +10,7 @@ They record what was done, why, what was measured and what was rejected — the 
 behind the code, not its current shape. For the current shape read the reference documents
 named above; for the traps that recur across areas read [lessons.md](../lessons.md).
 
-## Entries (33)
+## Entries (34)
 
 - Post-M9: cutting GitHub Actions minutes (done)
 - Post-M9: skipping the test job for docs-only pull requests (done)
@@ -46,6 +46,7 @@ named above; for the traps that recur across areas read [lessons.md](../lessons.
 - Post-M9: why the Windows tests were slow (done)
 - Post-M9: cargo-deny 0.22, and an advisory against `url` (done)
 - Post-M9: `serde_json` past RUSTSEC-2026-0650, and a withdrawn `serde` (done)
+- Post-M9: the lock file is checked against the manifest (done)
 
 ### Post-M9: cutting GitHub Actions minutes (done)
 - **Trigger**: the `v0.9.4` release run was refused by GitHub with *"The job was
@@ -2117,3 +2118,53 @@ release.
 **Gates**: 5269 unit tests green on the new lock, 328 ignored; clippy `-D warnings`, fmt,
 rustdoc `-D warnings`, `doc_index_check.py`, `link_check.py` and `cyrillic_scan.py`
 clean.
+
+### Post-M9: the lock file is checked against the manifest (done)
+
+Two of Dependabot's pull requests, 1078 and 1079, went red after 1077 was merged and
+`main` was merged into each of them on GitHub. Both merges had conflicts, and in both a
+conflict that needed a line from each side was resolved by taking one side whole:
+
+- **1078**: in `credits.rs` the neighbouring lines of uuid and windows-sys. The branch's
+  side was right about windows-sys and named uuid 1.29.3, where the lock file had taken
+  `main`'s 1.30.0. The credits test caught it on every platform.
+- **1079**: in `Cargo.lock` the dependencies of rsqlite-vfs 0.2.0. `main`'s side was right
+  about thiserror and brought back hashbrown, which that version does not depend on.
+  **`CI gate` was green.** Cargo corrects such a file by itself, on
+  the runner's disk, and every job of `ci.yml` builds without `--locked`. Only
+  `packaging.yml`'s release build, which has the flag, refused (run 53176189788), and the
+  gate the branch ruleset requires does not cover that workflow. Merged like that, the
+  next to refuse would have been `release.yml` on the tag.
+
+**The step.** `lint` now lets cargo resolve (`cargo metadata --format-version 1`) and
+fails if `Cargo.lock` changed, with the changed lines in the log. `lint` is in the gate
+and runs on every pull request.
+
+- **Why not `cargo metadata --locked`.** It asks the same question only while nothing
+  before it has corrected the file. Measured on 1079's commit 7cc82948: refused at first,
+  and passed after one cargo command without the flag. The comparison with git answers the
+  same wherever the step stands, and names the lines.
+- **Why not `--locked` on the jobs' own cargo commands.** It would have to be on each of
+  them, and the first one without it would hide the fault from the rest.
+- **Why `packaging.yml` stays out of the gate.** It runs for some paths only, and a
+  check that does not run cannot be required (docs/lessons.md §10).
+
+**Verified** by running the step's own script, taken out of the YAML, on real states of
+the repository:
+
+| State | Result |
+|---|---|
+| `main`, c826c3b4 | green |
+| 1079 as merged on GitHub, 7cc82948 | red, naming the hashbrown line |
+| the same, the file already corrected by an earlier cargo command | red |
+| 1079 repaired, 9f8f8c18 | green |
+| a dependency bumped in `Cargo.toml` alone | red |
+| the version bumped in `Cargo.toml` alone, as a release could | red |
+| the registry out of reach | red with cargo's own error, not the lock file's |
+
+It takes 0.3 s with the crates already downloaded, and what it downloads otherwise is
+what clippy needs two steps later.
+
+**Gates**: no Rust changed; 5517 unit tests green, 335 ignored; clippy `-D warnings`, fmt,
+rustdoc `-D warnings`, `doc_index_check.py`, `link_check.py` and `cyrillic_scan.py`
+clean. No live run: nothing of the application changed.
