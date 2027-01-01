@@ -193,8 +193,8 @@ rented instead of hosted — `python tools/e2e_hf.py run`, see
 
 ## Status (2027-01-01, version 0.32.3)
 
-The **M0–M9** plan is done, plus extensive post-M9 work — **5479 unit tests
-green, 341 `#[ignore]`** (live smokes + real-clipboard round trips + the
+The **M0–M9** plan is done, plus extensive post-M9 work — **5501 unit tests
+green, 335 `#[ignore]`** (live smokes + real-clipboard round trips + the
 screenshot-dump and demo-reel regenerators).
 
 **This list is pointers, not summaries.** One line per track, newest first: what
@@ -206,6 +206,11 @@ loaded in full at the start of every session and is capped at 30 000 bytes by
 being recent is dropped, not shortened.
 
 <!-- cyrillic-ok:start -->
+- **One index for a file attached to several chats** (2027-01-01): a fragment's text and
+  vector are stored once, by hash, and a chat's index refers to them; `vec0` by chat cost
+  4 MB a chat (54 → 7 MB); a deleted chat's index goes, a copy has one. Live **GO**
+  ([docs/research/attachment-index-sharing.md](docs/research/attachment-index-sharing.md),
+  [docs/journal/rag.md](docs/journal/rag.md)).
 - **A model of its own for a story's writer** (2026-12-30): the chat's by default, or a
   cloud's, chosen in *Tools → Story writing* with its model; the key and address are the
   provider's, no sampling; without a model or a key nothing starts. Live **GO**
@@ -375,12 +380,6 @@ being recent is dropped, not shortened.
   silent cut of a conversation's middle told, each note in its server's words; an
   engineless chat offers a local Ollama or LM Studio, `/local` on demand
   ([docs/research/local-servers.md](docs/research/local-servers.md)).
-- **Ollama** (2026-10-05): the README's recipe, run live, found a slow-prefill note
-  meant for llama-server (fixed) and Ollama's silent cut of an overlong prompt; its
-  window is read from `/api/ps`, one too small is said once, and a prompt it cut is
-  told from its `usage` ([docs/research/ollama-window.md](docs/research/ollama-window.md),
-  [prompt-cut-detection.md](docs/research/prompt-cut-detection.md),
-  [docs/journal/engine.md](docs/journal/engine.md)).
 - **macOS** (a preview since 0.15.0): researched, probe GO on Apple Silicon runners,
   forks decided; stages 1–2 built — secrets, the lock, the keys, CI on macOS, the
   `aarch64-macos` archive, `install.sh`, a Homebrew tap; stage 3, a rented Mac day,

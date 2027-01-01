@@ -1544,22 +1544,32 @@ across its readers.
   with a clear message, and the attach note names an encoding that is not UTF-8.
 - **Finding a place by meaning — `attachment_search(query)`.** A by-reference
   file is additionally indexed into a **chat-scoped** semantic index in the
-  background (chunking, embedding and vec0 as in RAG). The two tools are
+  background (chunking and embedding as in RAG). The two tools are
   complementary, not redundant: search answers *where* to look in a file of
   hundreds of pages, `attachment_read` guarantees *everything* can be read. Only
   by-reference files are indexed — an inline one is already in the prompt in
   full, so search would return duplicates of what the model can see. Search
   results are filtered by the turn's attachment snapshot, so a file the user
   removed can never surface.
-- **The index is a separate store, not the RAG base**: its own
-  `attachment_documents` plus a vec0 table partitioned by `chat_id` (the `k`
-  constraint applies **inside** a vec0 partition, so filtering a profile-wide
-  search by chat afterwards would silently return fewer than `k` hits). The
-  user's curated knowledge base stays clean of per-chat data. The **vector
-  dimensionality is shared** with RAG (`meta.rag_dim`, one per DB): a `/rag
-  rebuild` that changes the embedding model drops the attachment index too (it is
-  derived data — re-attaching the file rebuilds it, and `attachment_read` is
-  unaffected).
+- **The index is a separate store, not the RAG base**, so the user's curated
+  knowledge base stays clean of per-chat data. The **vector dimensionality is
+  shared** with RAG (`meta.rag_dim`, one per DB): a `/rag rebuild` that changes
+  the embedding model drops the attachment index too (it is derived data —
+  re-attaching the file rebuilds it, and `attachment_read` is unaffected).
+- **A fragment is stored once, whoever holds it**
+  ([docs/research/attachment-index-sharing.md](docs/research/attachment-index-sharing.md)).
+  Its text and vector are one row, known by the hash of the text; a chat's index
+  refers to it. So a file already indexed in any chat is searchable in another
+  within a second and with nothing embedded, an edited file attached again embeds its edit,
+  and a fragment a file repeats takes one place among the nearest and not several.
+  The search reads the chat's own references: another chat's text cannot come back,
+  and the number asked for is counted within the chat. The sharing crosses
+  profiles, since a vector is a function of the text and nothing else.
+- **An index lives as long as its file is in a chat.** `/file remove` drops it, and
+  stops it if it is still being built; deleting a chat or a profile drops those of its chats;
+  what no chat refers to any more is removed from the database. A copied chat has
+  its files' indexes from the start, except one still being built, which `/reindex`
+  builds there.
 - **Indexing is best-effort** (the ADR 0002 pattern): with no embedder
   configured it is skipped with a clear note, and the block, `attachment_read`
   and everything else keep working in full. The feature never *depends* on RAG
@@ -1568,8 +1578,8 @@ across its readers.
   from "no hits", pointing at page reading in both cases. **A file whose index is
   being built** — by the round that attached it, or by a `/file attach` a moment ago —
   is **waited for**, up to 120 s and cancelled with the turn, while the banner shows the
-  progress; past the bound the search covers what is indexed (the file's beginning:
-  chunks are written in document order) and says how much, and that searching again
+  progress; past the bound the search covers what is indexed (the fragments that were stored
+  already, then the rest in document order) and says how much, and that searching again
   reaches more. It names **which** files it cannot see whole and why, with each one's
   page count: no index at all, or one still being built. When some file *is* indexed
   the search runs and ends with the same list, so "nothing found" never silently covers

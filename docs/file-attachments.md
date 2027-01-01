@@ -237,6 +237,12 @@ Each page is returned with a `page N/M` header.
 
 ### 4.5. The semantic index over attachments (**F11 — adopted: (a)**)
 
+> **Since 2027-01-01** the index is built differently: a fragment is stored once and
+> the chats refer to it, in ordinary tables and not `vec0`
+> ([research/attachment-index-sharing.md](research/attachment-index-sharing.md)). What is
+> decided here stands: a store of its own, apart from the knowledge base, searched
+> within one chat.
+
 Chat scoping is now mandatory, and where the vectors live is a real decision.
 `rag_vectors` is a vec0 virtual table partitioned by `profile_id`, with the
 dimension fixed once for the whole DB (`meta.rag_dim`), and the `k` constraint

@@ -15,6 +15,7 @@
 //! pages. Indexing is **best-effort** — with no embedder configured it is simply
 //! skipped and everything else keeps working (the ADR 0002 degradation pattern).
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use tokio_util::sync::CancellationToken;
@@ -22,9 +23,10 @@ use uuid::Uuid;
 
 use crate::app::events::AppEvent;
 use crate::entities::attachment::{
-    AttachMode, Attachment, AttachmentChunk, Resolved, decide_mode, handle_number, handle_range,
+    AttachMode, Attachment, Resolved, decide_mode, handle_number, handle_range,
     inline_tokens_excluding, name_is_shared, prompt_tokens,
 };
+use crate::entities::chat::Chat;
 use crate::entities::chat_file::{ChatFile, FileOrigin};
 use crate::features::attachment_index::{IndexBoard, Landing};
 use crate::features::file_command::{FileProgress, OpenedInstead, StoredInfo};
@@ -351,6 +353,7 @@ impl Orchestrator {
         // (idempotent, like re-adding a source to RAG).
         chat.attachments.retain(|a| a.source != attachment.source);
 
+        let attachment_id = attachment.id;
         let info = attachment.info(cfg.excerpt_tokens);
         // Only a by-reference file is indexed (fork F13): an inline one is
         // already in the prompt in full, so search would return duplicates of
@@ -394,6 +397,11 @@ impl Orchestrator {
                 }
             }
         }
+        // What the replaced snapshot held alone is swept here — unless an index is
+        // being built: that one may still refer to it, and sweeps when it ends.
+        if self.index_board.building(attachment_id).is_none() {
+            self.sweep_fragments();
+        }
     }
 
     /// Starts background indexing of a by-reference attachment. Fire-and-forget:
@@ -413,12 +421,52 @@ impl Orchestrator {
         });
     }
 
-    /// Drops index chunks of files that are no longer attached to the chat.
-    /// Errors are logged, not surfaced: the index is derived data and the user's
-    /// command already succeeded.
+    /// Drops the indexes of files that are no longer attached to the chat. One a
+    /// running turn made and has not landed is not in the chat yet either, and is
+    /// left alone: its index is being built, or waits for it. Their fragments go
+    /// with [`Self::sweep_fragments`]. Errors are logged, not surfaced: the index is
+    /// derived data and the user's command already succeeded.
     fn prune_attachment_index(&self, chat_id: Uuid, keep: &[Uuid]) {
-        if let Err(err) = self.storage.db().attachment_prune(chat_id, keep) {
+        let mut keep = keep.to_vec();
+        keep.extend(self.index_board.unlanded());
+        if let Err(err) = self.storage.db().attachment_prune(chat_id, &keep) {
             tracing::warn!(error = %err, "attachments: failed to prune the search index");
+        }
+    }
+
+    /// Removes the fragments no chat's index refers to any more.
+    fn sweep_fragments(&self) {
+        sweep_fragments(&self.storage);
+    }
+
+    /// A deleted chat's search indexes go with it (spec §12.3). The chat file keeps
+    /// the text, so nothing is lost that `/reindex` would not build again.
+    pub(super) fn forget_attachment_indexes(&self, chats: &[Uuid]) {
+        for chat in chats {
+            if let Err(err) = self.storage.db().attachment_prune(*chat, &[]) {
+                tracing::warn!(chat = %chat, error = %err,
+                    "attachments: failed to drop a deleted chat's search index");
+            }
+        }
+        self.sweep_fragments();
+    }
+
+    /// Gives a copied chat the indexes of the one it was copied from: the files are
+    /// the same and their fragments are stored already. An index still being built is
+    /// left out — in the copy nobody would finish it; `/reindex` builds it there.
+    pub(super) fn copy_attachment_indexes(&self, from: Uuid, to: &Chat) {
+        let building: Vec<Uuid> = to
+            .attachments
+            .iter()
+            .map(|a| a.id)
+            .filter(|id| self.index_board.building(*id).is_some())
+            .collect();
+        if let Err(err) = self
+            .storage
+            .db()
+            .attachment_index_copy(from, to.id, &building)
+        {
+            tracing::warn!(error = %err, "attachments: failed to copy the search index");
         }
     }
 
@@ -457,9 +505,10 @@ impl Orchestrator {
                 let removed = chat.attachments.remove(at);
                 let keep: Vec<Uuid> = chat.attachments.iter().map(|a| a.id).collect();
                 self.mark_dirty(chat_id);
-                // The removed file's index chunks go with it — otherwise the model could
+                // The removed file's index goes with it — otherwise the model could
                 // still find fragments of a file the user took out of the conversation.
                 self.prune_attachment_index(chat_id, &keep);
+                self.sweep_fragments();
                 self.emit_file_progress(FileProgress::Removed {
                     name: removed.name,
                     source: shared.then_some(removed.source),
@@ -520,6 +569,7 @@ impl Orchestrator {
         }
         self.mark_dirty(chat_id);
         self.prune_attachment_index(chat_id, &keep);
+        self.sweep_fragments();
         self.emit_file_progress(FileProgress::RemovedPair { name: name.into() });
         self.emit_attachments();
     }
@@ -914,10 +964,23 @@ pub(super) struct AttachIndexTask {
     pub(super) index: AttachIndex,
 }
 
+/// Logs and goes on: what is not swept now is swept with the next removal, and no
+/// search can reach it meanwhile.
+fn sweep_fragments(storage: &Storage) {
+    if let Err(err) = storage.db().fragments_sweep() {
+        tracing::warn!(error = %err, "attachments: failed to sweep the unused fragments");
+    }
+}
+
 /// Chunks, embeds and writes one attachment into the chat-scoped index — the
 /// single place that turns an [`AttachIndex`] into rows. Reuses RAG's chunking
 /// (`chunk_text`/`chunk_markdown`) and its sub-batched embedding, calling
 /// `progress(done, total)` after each batch so a large file does not look stuck.
+///
+/// **Only what is not stored yet is embedded.** A fragment some chat's index already
+/// holds is referred to, not computed again: the same file in a second chat costs
+/// no embedding, and an edited one costs its edit
+/// (docs/research/attachment-index-sharing.md).
 ///
 /// Shared with the `/reindex` backfill (`super::reembed`), which rebuilds
 /// attachments the index has no rows for at all — after a data move without
@@ -929,9 +992,9 @@ pub(super) struct AttachIndexTask {
 /// (there is usually no embedder at all), while `/reindex` has already pinged
 /// once for the whole job and must not ping per file.
 ///
-/// `Ok(n)` — rows written (`0` when the text yields no chunks). `Err` — a reason
-/// to show, already a sentence; nothing partial is left behind that a rerun
-/// would not replace.
+/// `Ok(n)` — fragments in the index (`0` when the text yields none, and when the
+/// attachment was removed while it was being indexed). `Err` — a reason to show,
+/// already a sentence; nothing partial is left behind that a rerun would not replace.
 pub(super) async fn index_attachment(
     embedder: &Arc<dyn Embedder>,
     storage: &Arc<Storage>,
@@ -941,7 +1004,7 @@ pub(super) async fn index_attachment(
     cancel: &CancellationToken,
     mut progress: impl FnMut(usize, usize),
 ) -> Result<usize, String> {
-    let chunks = if is_markdown_source(&index.source) {
+    let mut chunks = if is_markdown_source(&index.source) {
         crate::features::tools::rag::chunk_markdown(&index.text, params)
     } else {
         crate::features::tools::rag::chunk_text(&index.text, params)
@@ -949,42 +1012,51 @@ pub(super) async fn index_attachment(
     if chunks.is_empty() {
         return Ok(0);
     }
-    // Re-indexing replaces the previous run's chunks instead of duplicating them.
-    storage
+    // A fragment the file repeats is one fragment.
+    let mut seen = HashSet::new();
+    chunks.retain(|c| seen.insert(c.clone()));
+    // A dimensionality mismatch with the RAG base lands here — an honest note beats
+    // a half-built index.
+    let failed = |err: anyhow::Error| {
+        tracing::warn!(error = %err, name = %index.name, "attachments: indexing failed");
+        err.to_string()
+    };
+    // Replaces the previous run's index instead of adding to it, and takes what is
+    // stored already.
+    let missing = storage
         .db()
-        .attachment_delete(index.chat_id, index.attachment_id)
-        .map_err(|e| e.to_string())?;
+        .attachment_index_begin(index.chat_id, index.attachment_id, &index.name, &chunks)
+        .map_err(failed)?;
 
     let total = chunks.len();
-    progress(0, total);
-    let mut done = 0usize;
-    for batch in chunks.chunks(EMBED_BATCH_CHUNKS) {
+    let mut done = total - missing.len();
+    tracing::debug!(name = %index.name, total, stored = done, "attachments: indexing");
+    progress(done, total);
+    for batch in missing.chunks(EMBED_BATCH_CHUNKS) {
         if cancel.is_cancelled() {
-            // Stopping mid-file leaves fewer rows than the file has. That is
-            // safe by construction: the next run's `attachment_delete` above
-            // wipes them before writing, and until then the partial set is
-            // simply a smaller index over the same text.
+            // Stopping mid-file leaves fewer fragments than the file has. That is
+            // safe by construction: the next run begins the index anew, and until
+            // then the partial set is simply a smaller index over the same text.
             return Ok(done);
         }
-        let embeddings = match embedder.embed(batch.to_vec(), EmbedRole::Passage).await {
+        let texts: Vec<String> = batch.iter().map(|i| chunks[*i].clone()).collect();
+        let embeddings = match embedder.embed(texts, EmbedRole::Passage).await {
             Ok(v) if v.len() == batch.len() => v,
             Ok(_) => return Err(loc.t("ui.err.rag_wrong_vector_count").to_string()),
             Err(err) => return Err(err.to_string()),
         };
-        for (chunk, embedding) in batch.iter().zip(embeddings) {
-            let doc = AttachmentChunk::new(
-                index.chat_id,
-                index.attachment_id,
-                &index.name,
-                chunk,
-                embedding,
-            );
-            if let Err(err) = storage.db().attachment_insert(&doc) {
-                // A dimensionality mismatch with the RAG base lands here —
-                // an honest note beats a half-built index.
-                tracing::warn!(error = %err, name = %index.name, "attachments: indexing failed");
-                return Err(err.to_string());
-            }
+        let rows: Vec<(&str, Vec<f32>)> = batch
+            .iter()
+            .map(|i| chunks[*i].as_str())
+            .zip(embeddings)
+            .collect();
+        let written = storage
+            .db()
+            .attachment_index_add(index.chat_id, index.attachment_id, &rows)
+            .map_err(failed)?;
+        if !written {
+            tracing::debug!(name = %index.name, "attachments: removed while being indexed");
+            return Ok(0);
         }
         done += batch.len();
         progress(done, total);
@@ -1024,6 +1096,9 @@ pub(super) fn spawn_attachment_index(task: AttachIndexTask) {
             if let Some(note) = board.finish(id, note) {
                 let _ = evt_tx.send(AppEvent::FileProgress(note));
             }
+            // What the index this one replaced held alone. After the board's end:
+            // the landing sweeps only when it finds nothing being built.
+            sweep_fragments(&storage);
         };
         let skipped = |reason: String| {
             Some(FileProgress::IndexSkipped {
@@ -1044,7 +1119,8 @@ pub(super) fn spawn_attachment_index(task: AttachIndexTask) {
             return;
         }
 
-        // Nothing cancels a single attach: the task is bounded by one file.
+        // Nothing cancels a single attach: the task is bounded by one file, and
+        // stops by itself when that file is removed.
         let cancel = CancellationToken::new();
         let progress_tx = evt_tx.clone();
         let outcome = index_attachment(

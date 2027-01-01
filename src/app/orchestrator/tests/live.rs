@@ -261,6 +261,110 @@ async fn attachment_search_e2e_live() {
     );
 }
 
+/// One index for a file in two chats (docs/research/attachment-index-sharing.md), on
+/// the real embedder: the second chat's index is ready without an embedding, the model
+/// finds the place through it, and it stays whole when the chat that built it is
+/// deleted.
+#[tokio::test]
+#[ignore = "requires a live chat server (MINDFORK_ENGINE_URL) and embedder (MINDFORK_EMBED_URL)"]
+async fn a_file_in_a_second_chat_is_searchable_at_once_live() {
+    use crate::app::events::FileProgress;
+    const CODE: &str = "ZARYA-4417";
+    if std::env::var("MINDFORK_EMBED_URL").is_err() {
+        eprintln!("skip: MINDFORK_EMBED_URL not set (the index needs a real embedder)");
+        return;
+    }
+    let config = AppConfig {
+        attachments: crate::shared::config::AttachmentSettings {
+            max_file_tokens: 100, // force by reference
+            excerpt_tokens: 60,
+            page_tokens: 300,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let Some((dir, cmd_tx, mut evt_rx, handle)) = spawn_orch_live_cfg(config) else {
+        eprintln!("skip: MINDFORK_ENGINE_URL not set");
+        return;
+    };
+    let mut body = String::from("Протоколы совещаний отдела эксплуатации.\n\n");
+    for i in 1..=80 {
+        body.push_str(&match i {
+            50 => format!(
+                "Пункт 50: в холодильной установке заменён компрессор; инвентарный код \
+                 запасной части: {CODE}.\n"
+            ),
+            _ => format!("Пункт {i}: обсудили график дежурств, решений не приняли.\n"),
+        });
+    }
+    let path = dir.path().join("protocols.txt");
+    std::fs::write(&path, &body).unwrap();
+
+    // Attaches the file to the open chat: the first progress of its index, the
+    // number of fragments, and how long the whole took.
+    async fn attach(
+        cmd_tx: &UnboundedSender<AppCommand>,
+        rx: &mut UnboundedReceiver<AppEvent>,
+        path: &std::path::Path,
+    ) -> (usize, usize, std::time::Duration) {
+        let started = std::time::Instant::now();
+        let path = path.to_string_lossy().into_owned();
+        cmd_tx.send(AppCommand::FileAttach { path }).unwrap();
+        let mut first = None;
+        loop {
+            match rx.recv().await.expect("the index must end") {
+                AppEvent::FileProgress(FileProgress::Indexing { done, .. }) => {
+                    first.get_or_insert(done);
+                }
+                AppEvent::FileProgress(FileProgress::Indexed { chunks, .. }) => {
+                    return (first.unwrap(), chunks, started.elapsed());
+                }
+                AppEvent::FileProgress(FileProgress::IndexSkipped { reason, .. }) => {
+                    panic!("the smoke needs a real embedder: {reason}")
+                }
+                _ => {}
+            }
+        }
+    }
+    let activated = |e: &AppEvent| matches!(e, AppEvent::ChatActivated { .. });
+    let chat_of = |e: Option<AppEvent>| match e {
+        Some(AppEvent::ChatActivated { id, .. }) => id,
+        other => panic!("expected an open chat: {other:?}"),
+    };
+    let first_chat = chat_of(wait_for(&mut evt_rx, activated).await);
+    let (ready, chunks, built) = attach(&cmd_tx, &mut evt_rx, &path).await;
+    eprintln!("first chat: {ready} of {chunks} stored already, {built:?}");
+    assert_eq!(ready, 0);
+
+    cmd_tx
+        .send(AppCommand::NewChat { profile_id: None })
+        .unwrap();
+    wait_for(&mut evt_rx, activated).await.unwrap();
+    let (ready, again, taken) = attach(&cmd_tx, &mut evt_rx, &path).await;
+    eprintln!("second chat: {ready} of {again} stored already, {taken:?}");
+    assert_eq!((ready, again), (chunks, chunks), "nothing left to embed");
+
+    cmd_tx.send(AppCommand::DeleteChat(first_chat)).unwrap();
+    let (answer, calls) = run_turn_capture(
+        &cmd_tx,
+        &mut evt_rx,
+        "В прикреплённом файле protocols.txt где-то упомянута замена компрессора \
+         холодильной установки. Найди это место и назови инвентарный код запасной части.",
+    )
+    .await;
+    cmd_tx.send(AppCommand::Quit).unwrap();
+    handle.await.unwrap();
+    let names: Vec<&String> = calls.iter().map(|(n, _)| n).collect();
+    eprintln!("tool calls: {names:?}\nreply: {answer}");
+    assert!(
+        calls
+            .iter()
+            .any(|(n, _)| n == crate::features::tools::attachment::ATTACHMENT_SEARCH_ID),
+        "the model must find the place by meaning, called: {names:?}"
+    );
+    assert!(mentions_code(&answer, CODE), "{answer}");
+}
+
 /// A page a tool attached, searched in the turn it was born
 /// (docs/research/attachment-birth-turn.md). Stage 1's transcript: `fetch_url`
 /// offered `attachment_search`, the search answered "no index was built", and the

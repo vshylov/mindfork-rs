@@ -4,7 +4,7 @@
 //! **Re-embedding is not re-chunking** (research §3). A model change invalidates
 //! vectors, not text, and every store already keeps the text its vectors were
 //! made from — `notes.content`, `rag_documents.chunk_text`,
-//! `attachment_documents.chunk_text`. So this job needs no source files and no
+//! `fragments.chunk_text` (an attachment's). So this job needs no source files and no
 //! chunker, which is what lets it do three things `/rag rebuild` cannot:
 //!
 //! - repair legacy knowledge-base rows whose stored text is absent and whose
@@ -118,7 +118,7 @@ impl Store {
             // Notes are keyed by their domain id, not by rowid — the same upsert
             // the lazy backfill uses, so both paths stay identical.
             Store::Notes => db.note_vector_upsert(row.id, row.partition, embedding),
-            Store::Attachments => db.attachment_set_vector(row.rowid, row.partition, embedding),
+            Store::Attachments => db.attachment_set_vector(row.rowid, embedding),
             Store::Rag => db.rag_set_vector(row.rowid, row.partition, embedding),
         }
     }
@@ -643,7 +643,7 @@ fn write_batch(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::entities::attachment::{AttachMode, Attachment, AttachmentChunk};
+    use crate::entities::attachment::{AttachMode, Attachment};
     use crate::entities::chat::Chat;
     use crate::entities::note::Note;
     use crate::entities::profile::Profile;
@@ -935,13 +935,13 @@ mod tests {
         // One hand-written row, then retire it: rows exist, none is searchable.
         storage
             .db()
-            .attachment_insert(&AttachmentChunk::new(
+            .attachment_insert(
                 chat.id,
                 attachment.id,
                 &attachment.name,
                 "первый фрагмент",
                 vec![1.0; 16],
-            ))
+            )
             .unwrap();
         storage.db().bump_embed_generation().unwrap();
         assert!(

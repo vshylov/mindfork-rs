@@ -2707,6 +2707,14 @@ copy rather than trusting the documentation. It is also why a dropped vector tab
 take its document rows with it: sqlite reuses rowids.
 — *database compaction on backup and restore*, *embedding-model change — stage 2*.
 
+**A `vec0` partition costs 1024 vectors, however few it holds.** The table sets its chunks
+aside whole, per partition key: 4 MB at 1024 dimensions. A partition per profile is nothing;
+one per chat made 50 MB of a 54 MB database, and every test and every search was right. Nor is
+`vec0` an index: it reads the partition, as `vec_distance_L2` on an ordinary column does. Before
+partitioning by something there are many of, multiply. And weigh a store on real data once it
+is filled: `dbstat` names the table in one query.
+— *one index for a file attached to several chats* ([journal/rag.md](journal/rag.md)).
+
 **Opening a SQLite file can mutate the directory.** SQLite deletes a stale `-wal` next
 to a file it reads as zero-page — a VFS-level delete that `SQLITE_OPEN_READ_ONLY` does
 **not** prevent — and a read-write open removes it for a valid database too. So refuse a

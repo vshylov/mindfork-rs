@@ -1091,7 +1091,7 @@
   "tool.attachment_search.unindexed.none": "- «{name}» ({pages} стр.): поискового индекса у него нет",
   "tool.attachment_search.unindexed.route": "Такой файл читается через attachment_read(name, page), страницы с 1 по указанное для него число; другими инструментами он недоступен.",
   "tool.attachment_search.building_retry": "Файл, индекс которого ещё строится, можно поискать снова чуть позже — поиск тогда охватит больше.",
-  "tool.attachment_search.partial": "Просмотрены лишь частично — индекс этих файлов ещё строится, и готово пока только их начало:",
+  "tool.attachment_search.partial": "Просмотрены лишь частично — индекс этих файлов ещё строится и пока охватывает лишь часть каждого:",
   "tool.attachment_search.all_inline": "Все файлы этого чата целиком показаны в блоке прикреплённых файлов — искать нечего, их текст уже перед тобой.",
   "tool.attachment_search.embedder_down": "Поиск сейчас недоступен: сервер эмбеддингов не ответил. Читай файлы через attachment_read(name, page).",
   "tool.attachment_search.result.header": "Найдено фрагментов: {n}.",

@@ -151,6 +151,17 @@ impl IndexBoard {
         self.entries().get(&id).and_then(|e| e.running)
     }
 
+    /// The attachments whose index is being built, or ended and waits, before they
+    /// are in their chat. Not a removal: a chat that does not list one yet must not
+    /// have its index dropped.
+    pub fn unlanded(&self) -> Vec<Uuid> {
+        self.entries()
+            .iter()
+            .filter(|(_, e)| !e.landed)
+            .map(|(id, _)| *id)
+            .collect()
+    }
+
     /// Waits until none of `ids` is being built, for at most `within`, or until
     /// `cancel` fires. `true` when they all ended; `false` on the bound or the
     /// cancellation — the caller then says how far each one got.
@@ -187,6 +198,19 @@ mod tests {
             name: name.into(),
             chunks: 3,
         }
+    }
+
+    #[test]
+    fn unlanded_names_what_is_not_in_its_chat_yet() {
+        let board = IndexBoard::new();
+        let (made_by_a_turn, attached) = (Uuid::new_v4(), Uuid::new_v4());
+        board.begin(made_by_a_turn, false);
+        board.begin(attached, true);
+        assert_eq!(board.unlanded(), vec![made_by_a_turn]);
+        board.finish(made_by_a_turn, Some(indexed("a.txt")));
+        assert_eq!(board.unlanded(), vec![made_by_a_turn], "ended, still held");
+        board.land(made_by_a_turn);
+        assert!(board.unlanded().is_empty());
     }
 
     #[test]
