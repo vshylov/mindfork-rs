@@ -256,6 +256,9 @@ queries together with up to 800 characters of each result page**, which the tool
 embeds to rank results. If your embedder is a cloud provider, that is search
 content reaching a second vendor.
 
+If the app is closed while an attached file is being indexed, the rest of its chunks
+are sent the next time the embedder is ready, without a command from you.
+
 A request carries at most 64 texts, so a longer list — a long document added to
 the knowledge base at once — is sent as several requests, one after another, to
 the same endpoint. And a request that a cloud provider or the gateway failed for

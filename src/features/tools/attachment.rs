@@ -220,9 +220,29 @@ impl Tool for AttachmentSearch {
         // still being built past the wait (it has what was stored already and what
         // was embedded so far).
         let indexed = ctx.storage.db().attachment_indexed_ids(ctx.chat_id)?;
-        let partial: Vec<(&Attachment, (usize, usize))> = by_ref
+        // …or one left part-way, which nobody is at: the application was closed on it,
+        // and it waits for its turn or could not be finished.
+        let states = ctx.storage.db().attachment_index_states(ctx.chat_id)?;
+        let partial: Vec<Partial> = by_ref
             .iter()
-            .filter_map(|a| ctx.index_board.building(a.id).map(|p| (*a, p)))
+            .filter_map(|a| {
+                if let Some((done, total)) = ctx.index_board.building(a.id) {
+                    return Some(Partial {
+                        file: a,
+                        done,
+                        total,
+                        building: true,
+                    });
+                }
+                let state = states.iter().find(|s| s.attachment_id == a.id)?;
+                let total = state.total.filter(|_| !state.is_whole())?;
+                indexed.contains(&a.id).then_some(Partial {
+                    file: a,
+                    done: state.done,
+                    total,
+                    building: false,
+                })
+            })
             .collect();
         let unindexed: Vec<&Attachment> = by_ref
             .iter()
@@ -302,6 +322,15 @@ impl Tool for AttachmentSearch {
     }
 }
 
+/// A file the search sees a part of.
+struct Partial<'a> {
+    file: &'a Attachment,
+    done: usize,
+    total: usize,
+    /// Its index is being built now — and not one left unfinished.
+    building: bool,
+}
+
 /// Appends, after a search that did run, the files it could not see whole — so a
 /// fragment list (or "nothing found") is not read as covering them. Nothing when
 /// every by-reference file is fully indexed.
@@ -309,7 +338,7 @@ fn push_not_searched(
     out: &mut String,
     ctx: &ToolContext,
     unindexed: &[&Attachment],
-    partial: &[(&Attachment, (usize, usize))],
+    partial: &[Partial],
 ) {
     if !partial.is_empty() {
         out.push_str("\n\n");
@@ -326,22 +355,22 @@ fn push_not_searched(
 /// One line per file the search cannot see whole, with why and how many pages it
 /// has, then the route that does reach it — and, for a file whose index is still
 /// being built, that searching again later reaches more of it.
-fn push_lines(
-    out: &mut String,
-    ctx: &ToolContext,
-    unindexed: &[&Attachment],
-    partial: &[(&Attachment, (usize, usize))],
-) {
+fn push_lines(out: &mut String, ctx: &ToolContext, unindexed: &[&Attachment], partial: &[Partial]) {
     let pages = |a: &Attachment| a.page_count(ctx.attachment_cfg.page_tokens).to_string();
-    for (a, (done, total)) in partial {
+    for p in partial {
         out.push('\n');
+        let key = if p.building {
+            "tool.attachment_search.unindexed.building"
+        } else {
+            "tool.attachment_search.unindexed.unfinished"
+        };
         out.push_str(&ctx.loc.tf(
-            "tool.attachment_search.unindexed.building",
+            key,
             &[
-                ("name", &a.name),
-                ("pages", &pages(a)),
-                ("done", &done.to_string()),
-                ("total", &total.to_string()),
+                ("name", &p.file.name),
+                ("pages", &pages(p.file)),
+                ("done", &p.done.to_string()),
+                ("total", &p.total.to_string()),
             ],
         ));
     }
@@ -354,7 +383,7 @@ fn push_lines(
     }
     out.push('\n');
     out.push_str(ctx.loc.t("tool.attachment_search.unindexed.route"));
-    if !partial.is_empty() {
+    if partial.iter().any(|p| p.building) {
         out.push(' ');
         out.push_str(ctx.loc.t("tool.attachment_search.building_retry"));
     }
@@ -761,6 +790,64 @@ mod tests {
             tail.contains(ctx.loc.t("tool.attachment_search.building_retry")),
             "{out}"
         );
+    }
+
+    /// An index the application was closed on, which nobody is at now: the search runs
+    /// over what there is, at once, and says how much that was. It used to say nothing,
+    /// and a model told its person the file had no such place.
+    #[tokio::test]
+    async fn search_says_an_index_was_left_unfinished() {
+        let doc = att("big.md", "неважно");
+        let (_d, ctx) = ctx_with(vec![doc.clone()]);
+        let fragments: Vec<String> = ["начало файла", "середина", "конец"]
+            .map(String::from)
+            .to_vec();
+        let db = ctx.storage.db();
+        db.attachment_index_begin(ctx.chat_id, doc.id, "big.md", &fragments)
+            .unwrap();
+        let none = AttachmentSearch
+            .invoke(&ctx, serde_json::json!({"query": "начало"}))
+            .await
+            .unwrap()
+            .result;
+        assert!(
+            none.starts_with(ctx.loc.t("tool.attachment_search.not_indexed")),
+            "begun, and nothing in it: {none}"
+        );
+
+        index(&ctx, &doc, &["начало файла"]).await;
+        let out = AttachmentSearch
+            .invoke(&ctx, serde_json::json!({"query": "начало файла"}))
+            .await
+            .unwrap()
+            .result;
+        let unfinished = ctx.loc.tf(
+            "tool.attachment_search.unindexed.unfinished",
+            &[
+                ("name", "big.md"),
+                ("pages", &doc.page_count(PAGE).to_string()),
+                ("done", "1"),
+                ("total", "3"),
+            ],
+        );
+        let (found, tail) = out
+            .split_once(ctx.loc.t("tool.attachment_search.partial"))
+            .expect("no partial section");
+        assert!(found.contains("начало файла"), "{out}");
+        assert!(tail.contains(&unfinished), "{out}");
+        assert!(
+            !out.contains(ctx.loc.t("tool.attachment_search.building_retry")),
+            "nobody is building it: {out}"
+        );
+
+        index(&ctx, &doc, &["середина", "конец"]).await;
+        let out = AttachmentSearch
+            .invoke(&ctx, serde_json::json!({"query": "начало файла"}))
+            .await
+            .unwrap()
+            .result;
+        assert!(!out.contains("big.md\" ("), "whole, and not listed: {out}");
+        assert!(!out.contains(ctx.loc.t("tool.attachment_search.partial")));
     }
 
     /// Cancelling the turn ends the wait at once; with nothing indexed yet the

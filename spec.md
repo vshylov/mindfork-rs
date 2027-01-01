@@ -987,17 +987,19 @@ banner as `/rag add`, and can be cancelled.
   attachment indexes back without the user re-attaching each file; and it keeps
   chunk ids stable, so nothing downstream is invalidated. `/rag rebuild` keeps
   its own meaning — re-chunk one profile after a chunking-parameter change.
-- **And it rebuilds what has no vectors at all** (the backfill stage, which runs
-  first). Re-embedding assumes rows to re-embed, and a chat attachment can be
+- **And it builds what has no vectors at all** (the backfill stage, which runs after
+  the attachments' own, whose fragments it shares). Re-embedding assumes rows to
+  re-embed, and a chat attachment can be
   missing them entirely — most plainly after a data directory is carried to
   another machine without `data.db` ([§5.2](#52-data-storage)): the chats arrive,
   and with them every attachment's snapshot text, but no index over it. The text
   is in the chat file, so this needs no re-attaching either: the stage walks the
-  chat files and rebuilds every by-reference attachment the index holds **no**
-  rows for, through the same code path `/file attach` uses. Inline attachments
+  chat files and builds every by-reference attachment whose index is missing or
+  unfinished, through the same code path `/file attach` uses, but for one being
+  indexed at that moment. Inline attachments
   are skipped (they are never indexed — their whole text is in the request), and
   so are hidden chats. The two halves are disjoint by construction: rows from an
-  older model are the re-embed queue's work, no rows at all are the backfill's,
+  older model are the re-embed queue's work, rows that are not there the backfill's,
   so nothing is done twice. One file is one step of the progress banner and many
   vectors in the database, so the banner counts files and the closing note counts
   vectors.
@@ -1568,8 +1570,15 @@ across its readers.
 - **An index lives as long as its file is in a chat.** `/file remove` drops it, and
   stops it if it is still being built; deleting a chat or a profile drops those of its chats;
   what no chat refers to any more is removed from the database. A copied chat has
-  its files' indexes from the start, except one still being built, which `/reindex`
-  builds there.
+  its files' indexes from the start.
+- **An index left part-way is finished** (§8 of the same document). It knows how many
+  fragments it should have, so one the application was closed on is not taken for
+  whole. When the embedder becomes ready — at a start, after a change of its settings,
+  when its server comes back — the unfinished indexes of every chat are gone on with
+  from where they stopped, one file at a time, the open chat's first, under the same
+  banner and with no note in the feed. A file attached with no embedder has no index
+  to finish and waits for `/reindex`: setting up an embedder must not by itself
+  send it everything ever attached.
 - **Indexing is best-effort** (the ADR 0002 pattern): with no embedder
   configured it is skipped with a clear note, and the block, `attachment_read`
   and everything else keep working in full. The feature never *depends* on RAG
@@ -1581,7 +1590,8 @@ across its readers.
   progress; past the bound the search covers what is indexed (the fragments that were stored
   already, then the rest in document order) and says how much, and that searching again
   reaches more. It names **which** files it cannot see whole and why, with each one's
-  page count: no index at all, or one still being built. When some file *is* indexed
+  page count: no index at all, one still being built, or one left unfinished, with how
+  many of its fragments there are; the last is not waited for. When some file *is* indexed
   the search runs and ends with the same list, so "nothing found" never silently covers
   a file it never looked at. A chat whose files are all inline is told they are shown
   in full; an embedder that stopped answering is said as such, not as a missing index.

@@ -450,7 +450,7 @@ impl Orchestrator {
             ));
             return;
         }
-        self.copy_attachment_indexes(id, &clone);
+        self.copy_attachment_indexes(id, new_id);
         self.chats.insert(0, clone);
         self.emit_chat_list();
         self.activate(new_id);

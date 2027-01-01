@@ -55,6 +55,11 @@ split by subsystem.
   `data.db`. The indexes of chats deleted earlier go at the first start.
 - **A copied chat can search its files.** It said they had no index until `/reindex`.
 - **Removing a file stops its indexing** instead of letting it run to the end.
+- **A file whose indexing was interrupted is finished.** Close the app while a file is being
+  indexed, and only its beginning could be searched from then on: nothing said so, and
+  `/reindex` passed the file by. The next start now goes on from where it stopped, in every
+  chat, and until it is done the assistant is told how much of the file it has searched.
+  Files interrupted in earlier versions are found too.
 - **An API key variable that is set but empty counts as no key.** The settings name the
   variable, and the app took nothing for a key: it said the engine was ready, and the first
   request came back with the provider's `401`.

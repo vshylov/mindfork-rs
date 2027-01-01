@@ -111,8 +111,8 @@ attachments had repeated ones, 171 in all, and each copy took a place among the 
 - **A4. The file is compacted once, after the move**, when that gives back 4 MB and a quarter
   of it. SQLite keeps freed pages in the file, so 54 MB would have stayed 54 MB.
 - **A5. A copied chat takes its index along.** The copy has the same attachments and had no
-  index until `/reindex`. An index still being built is not copied: half of one would look
-  whole.
+  index until `/reindex`. An index still being built was not copied, since half of one would
+  have looked whole; since §8 it is, and is finished in the copy as well.
 - **A6. Removing a file stops its indexing.** The rows used to go on being written for a file no
   longer there, for minutes on a processor.
 
@@ -124,8 +124,8 @@ attachments had repeated ones, 171 in all, and each copy took a place among the 
 
 - **Sharing with the knowledge base.** `fragments` has nothing of attachments in it, so
   `/rag add` could link to it too.
-- **Finishing an index the application was closed on.** Its rows are taken for the whole file,
-  as before.
+- **Finishing an index the application was closed on.** Its rows were taken for the whole file,
+  as before. Done since: §8.
 
 ## 7. What came of it
 
@@ -152,3 +152,51 @@ found the place in the second with one `attachment_search`. `attachment_search_e
 **The application itself**, in a terminal on a copy of the real data: a file of 55 fragments that
 two chats held was attached to a new one and searchable in half a second, with not one fragment
 added. 0.32.3 then opened the same database and left it whole.
+
+## 8. An index left part-way
+
+The same day (`fix/interrupted-attachment-index`). **Reproduced** on an empty data root: the
+application was killed at 16 fragments of 344. The next start said nothing, the index stayed at
+16, `attachment_search` covered the beginning of the file and did not say so, and `/reindex`
+answered "vectors rebuilt: 0". Nothing recorded how many fragments there should have been, and
+every question was "has it any?".
+
+**What the owner decided** (2027-01-01):
+
+| Fork | Decided |
+| --- | --- |
+| Who finishes it | **The application, by itself**, when the embedder is ready. The person has asked for this file to be indexed already |
+| Which chats | **All of them**, one file at a time, the open chat's first. A follow-up and a message from the phone search chats nobody has open |
+| Files attached with no embedder, which have no index at all | **Not touched**: `/reindex`, as before. The first embedder a person sets up, a paid one perhaps, must not start on everything they ever attached |
+
+**How it works.**
+
+- `attachment_index.total` is the number of fragments the file was cut into, written before the
+  first of them. The index is whole when it has that many. The table had been in no release, so
+  the column is simply part of it.
+- **The embedder becoming ready** is what starts the work: the start of the application, a
+  change of the settings, a server that came back. What is stored is linked and only the rest is
+  embedded (§4), so a restart costs what was not done.
+- **The search says what it did not see**: "its search index is not finished — it holds 16 of 344
+  fragments", beside the line for an index being built, and it waits for the second only.
+- **`/reindex`** builds what is missing and finishes what is not whole, and passes by what is
+  being built at that moment.
+
+**The agent's forks.**
+
+- **B1. An index of 0.32 is measured once.** It came without a number. Its file is cut again, with
+  no embedder, and compared: a part of the fragments and nothing else means it was interrupted.
+  All 23 on the development machine were whole, to the fragment; cutting their texts took 45 ms.
+  If the chunking settings have changed since, the fragments differ, nothing can be told, and it
+  is taken for whole.
+- **B2. Nothing is written in the feed.** The file may be any chat's, and a note goes to the open
+  one. The banner shows the progress; what could not be finished, the search says.
+- **B3. A file that fails does not stop the others.** The next start tries it again.
+- **B4. `/reindex` builds the missing ones after the attachments' re-embedding**, not first. They
+  share fragments since §4: built first, they took some out of the queue already counted, and the
+  banner ended short of its total.
+
+**What came of it: GO**, the application in a terminal with the real `bge-m3`, on an empty data
+root. Killed at 16 fragments of 72 and started again, it showed "fragments 16/72" in the banner
+with nothing asked of it, and reached 72 of 72 in 52 seconds; `/reindex` then had nothing to do.
+Killed before the first fragment, it did the same from nought.

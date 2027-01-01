@@ -171,6 +171,11 @@ mod tests {
         }
         let hits = db.rag_search(id(9), &[0.0, 0.0, 0.0, 1.0], 5).unwrap();
         assert_eq!(hits[0].chunk_text, "knowledge", "the base is untouched");
+        let states = db.attachment_index_states(id(1)).unwrap();
+        assert!(
+            states.iter().all(|s| s.total.is_none() && s.is_whole()),
+            "0.32 recorded no size: {states:?}"
+        );
     }
 
     /// The text two files hold, one under each generation, keeps the current vector;
@@ -179,7 +184,7 @@ mod tests {
     fn the_current_generation_wins_and_the_retired_one_waits() {
         let (_dir, path) = old_db();
         let db = Db::open(&path).unwrap();
-        assert_eq!(db.attachment_known_ids(id(3)).unwrap(), [id(31)]);
+        assert_eq!(db.attachment_whole_ids(id(3)).unwrap(), [id(31)]);
         let hits = db
             .attachment_search(id(3), &[0.0, 0.0, 1.0, 0.0], 5)
             .unwrap();
@@ -221,7 +226,7 @@ mod tests {
         .unwrap();
         drop(conn);
         let db = Db::open(&path).unwrap();
-        assert_eq!(db.attachment_known_ids(id(4)).unwrap(), [id(41)]);
+        assert_eq!(db.attachment_whole_ids(id(4)).unwrap(), [id(41)]);
         assert!(db.attachment_indexed_ids(id(4)).unwrap().is_empty());
         assert_eq!(db.attachment_rows_to_reembed(10).unwrap().len(), 2);
     }
@@ -245,7 +250,7 @@ mod tests {
             one::<i64>(&db, "SELECT COUNT(*) FROM attachment_documents"),
             9
         );
-        assert!(db.attachment_known_ids(id(1)).unwrap().is_empty());
+        assert!(db.attachment_whole_ids(id(1)).unwrap().is_empty());
     }
 
     /// Freed pages are given back when they are a good part of the file, and a file

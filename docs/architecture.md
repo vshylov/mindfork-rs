@@ -3122,9 +3122,9 @@ Storage invariants:
   stays available to re-embed from. A row is stamped by its writer under the
   lock it already holds, which makes an unstamped vector impossible to write;
   readers ignore foreign generations, and the re-embed job (`/reindex`) drains
-  them. **Rows a chat attachment does not have at all are a different failure
-  with a different fix**, and `/reindex` runs that one first: `attachment_known_ids`
-  (any row, any generation) against `attachment_indexed_ids` (searchable now) is
+  them. **Rows a chat attachment does not have are a different failure
+  with a different fix**: `attachment_index_states` (how many there are of how many,
+  any generation) against `attachment_indexed_ids` (searchable now) is
   what keeps the two queues disjoint, so nothing is rebuilt twice — see spec
   §9.3.4 and `orchestrator::reembed::scan_missing_attachments`. `reset_vectors` deliberately leaves the counter alone — it is monotonic,
   and reusing a number would make a surviving old row read as current.
@@ -3158,6 +3158,11 @@ Storage invariants:
     is gone, which is how a task learns that its file was removed. An attachment a
     running turn made is not in its chat yet, so a removal spares
     `IndexBoard::unlanded`.
+  - **An index knows its size.** `attachment_index.total` is written before the first
+    fragment; `IndexState::is_whole` is the one reading of it. `EngineManager` keeps
+    "the embedder has become ready" where the status is written, and the loop takes it
+    at its head (`resume_attachment_indexes` → `AttachIndexer::resume`): both roads to
+    `Ready` pass there, and no caller of `apply_embed` has a step to forget.
 
 ### Schema versioning and migrations ([ADR 0006](decisions/0006-data-schema-versioning.md))
 

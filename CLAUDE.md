@@ -193,7 +193,7 @@ rented instead of hosted — `python tools/e2e_hf.py run`, see
 
 ## Status (2027-01-01, version 0.32.3)
 
-The **M0–M9** plan is done, plus extensive post-M9 work — **5501 unit tests
+The **M0–M9** plan is done, plus extensive post-M9 work — **5512 unit tests
 green, 335 `#[ignore]`** (live smokes + real-clipboard round trips + the
 screenshot-dump and demo-reel regenerators).
 
@@ -208,7 +208,8 @@ being recent is dropped, not shortened.
 <!-- cyrillic-ok:start -->
 - **One index for a file attached to several chats** (2027-01-01): a fragment's text and
   vector are stored once, by hash, and a chat's index refers to them; `vec0` by chat cost
-  4 MB a chat (54 → 7 MB); a deleted chat's index goes, a copy has one. Live **GO**
+  4 MB a chat (54 → 7 MB); a deleted chat's index goes, a copy has one; one left
+  part-way is finished when the embedder is ready. Live **GO**
   ([docs/research/attachment-index-sharing.md](docs/research/attachment-index-sharing.md),
   [docs/journal/rag.md](docs/journal/rag.md)).
 - **A model of its own for a story's writer** (2026-12-30): the chat's by default, or a

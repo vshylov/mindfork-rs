@@ -401,6 +401,9 @@ pub async fn run(deps: OrchestratorDeps) {
     orch.tick_followups();
 
     loop {
+        if orch.engines.take_embed_became_ready() {
+            orch.resume_attachment_indexes();
+        }
         let deadline = orch.saves.deadline();
         let restart_deadline = orch.restarts.deadline();
         let followup_deadline = orch.followup_deadline();
