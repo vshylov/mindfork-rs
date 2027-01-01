@@ -65,14 +65,14 @@ use crate::shared::embed_calibration::{Calibration, SimilarityScale};
 #[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq)]
 pub struct ReembedRow {
-    /// Rowid of the row holding the text, and the key its vector is joined by.
+    /// Rowid of the row holding the text, and the key its vector is replaced by.
     pub rowid: i64,
-    /// Domain id: `rag_documents.id` / `attachment_documents.id` / `notes.id`.
-    /// Notes are re-embedded through [`Db::note_vector_upsert`], which is keyed
-    /// by this rather than by rowid.
+    /// Domain id: `rag_documents.id` / `notes.id`. Notes are re-embedded through
+    /// [`Db::note_vector_upsert`], which is keyed by this rather than by rowid.
+    /// Nil for an attachment's fragment, which has its rowid alone.
     pub id: Uuid,
-    /// The row's partition key: the profile for RAG and notes, the chat for
-    /// attachments.
+    /// The profile the row belongs to, for RAG and notes. Nil for an attachment's
+    /// fragment: every chat that holds the text shares the one row.
     pub partition: Uuid,
     /// The text to embed. Already stored, so re-embedding needs neither the
     /// source file nor the chunker (research §3).
@@ -88,27 +88,17 @@ pub struct ReembedPending {
     pub notes: usize,
 }
 
-/// Rows whose generation is not the current one, oldest rowid first. `ORDER BY
-/// rowid` is what makes a batched job resumable: each pass takes the oldest
-/// outstanding rows, and stamping them removes them from the next pass, so
-/// progress is monotonic even if the job is interrupted between batches.
+/// The rows `sql` lists — rowid, id, partition, text — whose generation is not the
+/// current one, oldest rowid first. `ORDER BY rowid` is what makes a batched job
+/// resumable: each pass takes the oldest outstanding rows, and stamping them removes
+/// them from the next pass, so progress is monotonic even if the job is interrupted
+/// between batches.
 #[allow(dead_code)]
-fn rows_to_reembed(
-    conn: &Connection,
-    table: &str,
-    partition_col: &str,
-    text_col: &str,
-    limit: usize,
-) -> Result<Vec<ReembedRow>> {
+fn rows_to_reembed(conn: &Connection, sql: &str, limit: usize) -> Result<Vec<ReembedRow>> {
     let generation = current_embed_gen(conn)?;
     // `IFNULL(..., NULL_EMBED_GEN)`: rows predating the marker carry NULL and
-    // must read as foreign — see [`NULL_EMBED_GEN`]. Column and table names are
-    // hardcoded by the callers below, so formatting them in is injection-safe.
-    let sql = format!(
-        "SELECT rowid, id, {partition_col}, {text_col} FROM {table}
-         WHERE IFNULL(embed_gen, ?1) <> ?2
-         ORDER BY rowid LIMIT ?3"
-    );
+    // must read as foreign — see [`NULL_EMBED_GEN`].
+    let sql = format!("{sql} WHERE IFNULL(embed_gen, ?1) <> ?2 ORDER BY rowid LIMIT ?3");
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt
         .query_map(params![NULL_EMBED_GEN, generation, limit as i64], |r| {
@@ -261,18 +251,21 @@ impl Db {
     /// embeds in batches and must be resumable.
     pub fn rag_rows_to_reembed(&self, limit: usize) -> Result<Vec<ReembedRow>> {
         let conn = self.conn.lock().unwrap();
-        rows_to_reembed(&conn, "rag_documents", "profile_id", "chunk_text", limit)
+        rows_to_reembed(
+            &conn,
+            "SELECT rowid, id, profile_id, chunk_text FROM rag_documents",
+            limit,
+        )
     }
 
     /// Attachment fragments whose vectors predate the current generation, across
-    /// **all chats**. The partition is the chat id.
+    /// **all chats** — each once, however many chats hold it.
     pub fn attachment_rows_to_reembed(&self, limit: usize) -> Result<Vec<ReembedRow>> {
         let conn = self.conn.lock().unwrap();
+        // An empty id parses as nil: a fragment has neither an id nor an owner.
         rows_to_reembed(
             &conn,
-            "attachment_documents",
-            "chat_id",
-            "chunk_text",
+            "SELECT id AS rowid, '', '', chunk_text FROM fragments",
             limit,
         )
     }
@@ -319,7 +312,7 @@ impl Db {
         )?;
         Ok(ReembedPending {
             rag: count_to_reembed(&conn, "rag_documents")?,
-            attachments: count_to_reembed(&conn, "attachment_documents")?,
+            attachments: count_to_reembed(&conn, "fragments")?,
             notes: notes as usize,
         })
     }
@@ -332,53 +325,40 @@ impl Db {
     /// §3).
     pub fn rag_set_vector(&self, rowid: i64, profile_id: Uuid, embedding: &[f32]) -> Result<()> {
         let conn = self.conn.lock().unwrap();
-        set_vector(
-            &conn,
-            VectorTarget {
-                docs: "rag_documents",
-                vectors: "rag_vectors",
-                partition_col: "profile_id",
-            },
-            rowid,
-            profile_id,
-            embedding,
-            ensure_vec_table,
-        )
+        set_rag_vector(&conn, rowid, profile_id, embedding)
     }
 
     /// Replaces one attachment fragment's vector and stamps it with the current
-    /// generation. The partition is the chat id.
-    pub fn attachment_set_vector(
-        &self,
-        rowid: i64,
-        chat_id: Uuid,
-        embedding: &[f32],
-    ) -> Result<()> {
+    /// generation, for every chat that holds it. A fragment that is gone — swept
+    /// since the job read it — is no error.
+    pub fn attachment_set_vector(&self, rowid: i64, embedding: &[f32]) -> Result<()> {
         let conn = self.conn.lock().unwrap();
-        set_vector(
-            &conn,
-            VectorTarget {
-                docs: "attachment_documents",
-                vectors: "attachment_vectors",
-                partition_col: "chat_id",
-            },
-            rowid,
-            chat_id,
-            embedding,
-            ensure_attachment_vec_table,
-        )
+        // Before the write: a mismatch must not leave the row stamped as current.
+        ensure_dim(&conn, embedding.len())?;
+        conn.execute(
+            "UPDATE fragments SET embedding = ?1, embed_gen = ?2 WHERE id = ?3",
+            params![
+                bytemuck::cast_slice::<f32, u8>(embedding),
+                current_embed_gen(&conn)?,
+                rowid,
+            ],
+        )?;
+        Ok(())
     }
 
-    /// Drops both `vec0` tables and forgets the recorded dimensionality, keeping
-    /// every document row, the fingerprint and the stale marks.
+    /// Drops every RAG and attachment vector and forgets the recorded
+    /// dimensionality, keeping every document row, the fingerprint and the stale
+    /// marks.
     ///
     /// The re-embed job calls this up front when the new model's dimensionality
     /// differs (research §8.1, S5): a `vec0` table is fixed-width, so it cannot
     /// hold both sizes, and [`Db::rag_set_vector`] would rightly refuse. Dropping
-    /// them leaves every row without a vector — which is precisely the state a
+    /// it leaves every row without a vector — which is precisely the state a
     /// foreign generation already describes, so the job's single loop covers a
-    /// dimensionality change with no special case. The tables are recreated at
-    /// the new width on the first write.
+    /// dimensionality change with no special case. The table is recreated at
+    /// the new width on the first write. An attachment's fragments hold their
+    /// vectors themselves and lose the stamp with them: one still marked current
+    /// at the old width would fail every search of its chat.
     ///
     /// Distinct from [`Db::reset_vectors`], which additionally deletes the
     /// attachment rows and forgets which model produced everything: that is the
@@ -386,18 +366,13 @@ impl Db {
     pub fn drop_vector_tables(&self) -> Result<()> {
         let conn = self.conn.lock().unwrap();
         conn.execute("DROP TABLE IF EXISTS rag_vectors", [])?;
-        conn.execute("DROP TABLE IF EXISTS attachment_vectors", [])?;
+        conn.execute(
+            "UPDATE fragments SET embedding = NULL, embed_gen = NULL",
+            [],
+        )?;
         meta_del(&conn, KEY_RAG_DIM)?;
         Ok(())
     }
-}
-
-/// Which pair of tables a vector replacement addresses.
-#[allow(dead_code)]
-struct VectorTarget {
-    docs: &'static str,
-    vectors: &'static str,
-    partition_col: &'static str,
 }
 
 /// Replaces one row's vector and stamps its generation.
@@ -416,25 +391,17 @@ struct VectorTarget {
 ///    the two leaves the row looking foreign, so the next pass simply redoes it;
 ///    the reverse order would mark work done that was never performed.
 #[allow(dead_code)]
-fn set_vector(
+fn set_rag_vector(
     conn: &Connection,
-    target: VectorTarget,
     rowid: i64,
-    partition: Uuid,
+    profile_id: Uuid,
     embedding: &[f32],
-    ensure_table: fn(&Connection, usize) -> Result<()>,
 ) -> Result<()> {
-    ensure_table(conn, embedding.len())?;
-
-    let VectorTarget {
-        docs,
-        vectors,
-        partition_col,
-    } = target;
+    ensure_vec_table(conn, embedding.len())?;
     let exists: Option<i64> = conn
         .query_row(
-            &format!("SELECT 1 FROM {docs} WHERE rowid = ?1 AND {partition_col} = ?2"),
-            params![rowid, partition.to_string()],
+            "SELECT 1 FROM rag_documents WHERE rowid = ?1 AND profile_id = ?2",
+            params![rowid, profile_id.to_string()],
             |r| r.get(0),
         )
         .optional()?;
@@ -442,20 +409,17 @@ fn set_vector(
         return Ok(());
     }
 
+    conn.execute("DELETE FROM rag_vectors WHERE rowid = ?1", params![rowid])?;
     conn.execute(
-        &format!("DELETE FROM {vectors} WHERE rowid = ?1"),
-        params![rowid],
-    )?;
-    conn.execute(
-        &format!("INSERT INTO {vectors}(rowid, {partition_col}, embedding) VALUES (?1, ?2, ?3)"),
+        "INSERT INTO rag_vectors(rowid, profile_id, embedding) VALUES (?1, ?2, ?3)",
         params![
             rowid,
-            partition.to_string(),
+            profile_id.to_string(),
             bytemuck::cast_slice::<f32, u8>(embedding),
         ],
     )?;
     conn.execute(
-        &format!("UPDATE {docs} SET embed_gen = ?1 WHERE rowid = ?2"),
+        "UPDATE rag_documents SET embed_gen = ?1 WHERE rowid = ?2",
         params![current_embed_gen(conn)?, rowid],
     )?;
     Ok(())
@@ -467,10 +431,6 @@ mod tests {
 
     fn db() -> Db {
         Db::open_in_memory().unwrap()
-    }
-
-    fn chunk(chat: Uuid, att: Uuid, text: &str, v: Vec<f32>) -> AttachmentChunk {
-        AttachmentChunk::new(chat, att, "a.txt", text, v)
     }
 
     /// Forces a row's generation to `NULL`, standing in for every row in a real
@@ -522,7 +482,7 @@ mod tests {
         db.note_vector_upsert(note.id, p, &[1.0, 0.0]).unwrap();
         db.rag_insert(&RagDocument::new(p, "s", "chunk", vec![1.0, 0.0]))
             .unwrap();
-        db.attachment_insert(&chunk(chat, Uuid::new_v4(), "frag", vec![1.0, 0.0]))
+        db.attachment_insert(chat, Uuid::new_v4(), "a.txt", "frag", vec![1.0, 0.0])
             .unwrap();
 
         // Written under the current generation: nothing is outstanding.
@@ -647,12 +607,12 @@ mod tests {
         db.note_vector_upsert(note.id, p, &[1.0, 0.0]).unwrap();
         db.rag_insert(&RagDocument::new(p, "s", "chunk", vec![1.0, 0.0]))
             .unwrap();
-        db.attachment_insert(&chunk(chat, att, "frag", vec![1.0, 0.0]))
+        db.attachment_insert(chat, att, "a.txt", "frag", vec![1.0, 0.0])
             .unwrap();
 
         null_out(&db, "note_vectors");
         null_out(&db, "rag_documents");
-        null_out(&db, "attachment_documents");
+        null_out(&db, "fragments");
 
         // The queue readers list them...
         assert_eq!(db.notes_to_reembed(10).unwrap().len(), 1);
@@ -692,7 +652,7 @@ mod tests {
         let doc = RagDocument::new(p, "s", "the chunk text", vec![1.0, 0.0]);
         let doc_id = doc.id;
         db.rag_insert(&doc).unwrap();
-        db.attachment_insert(&chunk(chat, att, "the fragment", vec![1.0, 0.0]))
+        db.attachment_insert(chat, att, "a.txt", "the fragment", vec![1.0, 0.0])
             .unwrap();
         let note = Note::new(p, "the note body", vec![]);
         db.note_insert(&note).unwrap();
@@ -705,7 +665,10 @@ mod tests {
         assert_eq!(rag[0].text, "the chunk text");
 
         let atts = db.attachment_rows_to_reembed(10).unwrap();
-        assert_eq!(atts[0].partition, chat, "attachments by chat");
+        assert!(
+            atts[0].partition.is_nil(),
+            "a fragment belongs to no one chat"
+        );
         assert_eq!(atts[0].text, "the fragment");
 
         let notes = db.notes_to_reembed(10).unwrap();
@@ -724,9 +687,9 @@ mod tests {
             .unwrap();
         db.rag_insert(&RagDocument::new(b, "s", "y", vec![0.0, 1.0]))
             .unwrap();
-        db.attachment_insert(&chunk(a, Uuid::new_v4(), "x", vec![1.0, 0.0]))
+        db.attachment_insert(a, Uuid::new_v4(), "a.txt", "x", vec![1.0, 0.0])
             .unwrap();
-        db.attachment_insert(&chunk(b, Uuid::new_v4(), "y", vec![0.0, 1.0]))
+        db.attachment_insert(b, Uuid::new_v4(), "a.txt", "y", vec![0.0, 1.0])
             .unwrap();
         for p in [a, b] {
             let n = Note::new(p, "n", vec![]);
@@ -818,7 +781,7 @@ mod tests {
         let (p, chat, att) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
         db.rag_insert(&RagDocument::new(p, "s", "chunk", vec![1.0, 0.0]))
             .unwrap();
-        db.attachment_insert(&chunk(chat, att, "frag", vec![1.0, 0.0]))
+        db.attachment_insert(chat, att, "a.txt", "frag", vec![1.0, 0.0])
             .unwrap();
         db.bump_embed_generation().unwrap();
 
@@ -826,8 +789,7 @@ mod tests {
         db.rag_set_vector(rag.rowid, rag.partition, &[0.0, 1.0])
             .unwrap();
         let atts = db.attachment_rows_to_reembed(10).unwrap().remove(0);
-        db.attachment_set_vector(atts.rowid, atts.partition, &[0.0, 1.0])
-            .unwrap();
+        db.attachment_set_vector(atts.rowid, &[0.0, 1.0]).unwrap();
 
         // Stamped current — out of the queue.
         assert_eq!(
@@ -903,7 +865,7 @@ mod tests {
         let (p, chat, att) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
         db.rag_insert(&RagDocument::new(p, "s", "chunk", vec![1.0, 0.0]))
             .unwrap();
-        db.attachment_insert(&chunk(chat, att, "frag", vec![1.0, 0.0]))
+        db.attachment_insert(chat, att, "a.txt", "frag", vec![1.0, 0.0])
             .unwrap();
         db.bump_embed_generation().unwrap();
 
@@ -919,7 +881,7 @@ mod tests {
 
         db.rag_set_vector(rag.rowid, rag.partition, &[0.0, 1.0, 0.0])
             .unwrap();
-        db.attachment_set_vector(atts.rowid, atts.partition, &[0.0, 1.0, 0.0])
+        db.attachment_set_vector(atts.rowid, &[0.0, 1.0, 0.0])
             .unwrap();
 
         assert_eq!(
@@ -950,7 +912,7 @@ mod tests {
         let (p, chat, att) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
         db.rag_insert(&RagDocument::new(p, "s", "chunk", vec![1.0, 0.0]))
             .unwrap();
-        db.attachment_insert(&chunk(chat, att, "frag", vec![1.0, 0.0]))
+        db.attachment_insert(chat, att, "a.txt", "frag", vec![1.0, 0.0])
             .unwrap();
         let fp = crate::shared::embed_identity::EmbedFingerprint::new(
             vec![1.0, 0.0],
@@ -1034,7 +996,7 @@ mod tests {
         // really search, so a foreign-generation index must read as absent.
         let db = db();
         let (chat, att) = (Uuid::new_v4(), Uuid::new_v4());
-        db.attachment_insert(&chunk(chat, att, "frag", vec![1.0, 0.0]))
+        db.attachment_insert(chat, att, "a.txt", "frag", vec![1.0, 0.0])
             .unwrap();
         assert_eq!(db.attachment_indexed_ids(chat).unwrap(), vec![att]);
 
@@ -1050,8 +1012,7 @@ mod tests {
         // Nothing was thrown away: the text is intact, so re-embedding restores it.
         let row = db.attachment_rows_to_reembed(10).unwrap().remove(0);
         assert_eq!(row.text, "frag");
-        db.attachment_set_vector(row.rowid, row.partition, &[0.0, 1.0])
-            .unwrap();
+        db.attachment_set_vector(row.rowid, &[0.0, 1.0]).unwrap();
         assert_eq!(db.attachment_indexed_ids(chat).unwrap(), vec![att]);
         assert_eq!(db.attachment_search(chat, &[0.0, 1.0], 5).unwrap().len(), 1);
     }
@@ -1101,7 +1062,7 @@ mod tests {
             db.note_vector_upsert(note.id, p, &[1.0, 0.0]).unwrap();
             db.rag_insert(&RagDocument::new(p, "s", "chunk", vec![1.0, 0.0]))
                 .unwrap();
-            db.attachment_insert(&chunk(chat, Uuid::new_v4(), "frag", vec![1.0, 0.0]))
+            db.attachment_insert(chat, Uuid::new_v4(), "a.txt", "frag", vec![1.0, 0.0])
                 .unwrap();
         }
         // Reopening applies the DDL a second time.

@@ -994,13 +994,16 @@ impl Orchestrator {
             self.profiles.push(profile);
         }
 
-        self.chats = self
+        let (hidden, visible): (Vec<_>, Vec<_>) = self
             .storage
             .json()
             .load_chats()?
             .into_iter()
-            .filter(|c| !c.is_hidden)
-            .collect();
+            .partition(|c| c.is_hidden);
+        self.chats = visible;
+        // Until 0.33 a deleted chat kept its attachments' search indexes; and what the
+        // application was closed on is swept here.
+        self.forget_attachment_indexes(&hidden.iter().map(|c| c.id).collect::<Vec<_>>());
         // Files a call stored whose chat was not saved before the app stopped: listed,
         // never deleted — and here, before any run can be writing one
         // (docs/history/sandbox-file-exchange.md §11 S6).

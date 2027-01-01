@@ -450,6 +450,7 @@ impl Orchestrator {
             ));
             return;
         }
+        self.copy_attachment_indexes(id, &clone);
         self.chats.insert(0, clone);
         self.emit_chat_list();
         self.activate(new_id);
@@ -647,6 +648,7 @@ impl Orchestrator {
         // A hidden chat never appears in the list, so it must not appear in
         // content-search results either (see [`super::search`]).
         self.forget_chat_index(id);
+        self.forget_attachment_indexes(&[id]);
 
         // If the active one was deleted — pick another (or create a new one).
         if self.active_id == Some(id) {

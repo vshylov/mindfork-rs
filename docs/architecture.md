@@ -1096,9 +1096,12 @@ src/
    │  │  │                 pending ones, close once (delivered/cancelled), the day's count
    │  │  ├─ graph.rs       link graph + supersession + source citation
    │  │  ├─ self_model.rs  self-model: get/upsert/atomic update
-   │  │  ├─ attachments.rs chat-scoped semantic index over `/file attach` files
-   │  │  │                 (vec0 partitioned by chat_id; dimensionality shared with
-   │  │  │                 RAG, reset together — spec §9.7)
+   │  │  ├─ attachments.rs the semantic index over `/file attach` files: `fragments`
+   │  │  │                 (text and vector, once per text) and each chat's references
+   │  │  │                 to them (dimensionality shared with RAG, reset together —
+   │  │  │                 spec §9.7)
+   │  │  ├─ attachment_move.rs  the index of 0.32 and earlier carried over to the
+   │  │  │                 shared fragments at start, and the file compacted once
    │  │  ├─ embed_gen.rs   embedding generations: the counter, the re-embed work
    │  │  │                 queue (global — one embedder invalidates every profile
    │  │  │                 at once) and in-place vector replacement; plus the active
@@ -3125,9 +3128,9 @@ Storage invariants:
   what keeps the two queues disjoint, so nothing is rebuilt twice — see spec
   §9.3.4 and `orchestrator::reembed::scan_missing_attachments`. `reset_vectors` deliberately leaves the counter alone — it is monotonic,
   and reusing a number would make a surviving old row read as current.
-  The column is on the three **plain** tables only (`note_vectors`,
-  `rag_documents`, `attachment_documents`): a `vec0` virtual table cannot take
-  an `ALTER`, and each joins by `rowid` to a plain table that can. Added by a
+  The column is on the **plain** tables only (`note_vectors`, `rag_documents`,
+  `fragments`): a `vec0` virtual table cannot take an `ALTER`, and `rag_vectors`
+  joins by `rowid` to a plain table that can. On the first two it was added by a
   guarded `ALTER TABLE ... ADD COLUMN` in `baseline_ddl` (idempotent via
   `PRAGMA table_info`), **not** a `DB_SCHEMA` bump: a nullable column is
   additive and backward-compatible — every query names its columns explicitly,
@@ -3136,6 +3139,25 @@ Storage invariants:
   every upgrade. Pre-existing rows carry `NULL` and are folded to a sentinel so
   they read as **foreign**, which matters because in a real user's database
   every row is one.
+
+- **The attachment index shares its fragments**
+  ([docs/research/attachment-index-sharing.md](research/attachment-index-sharing.md)).
+  `fragments` holds a text's SHA-256, the text, its vector and generation;
+  `attachment_index` is a row per attachment of a chat; `attachment_fragments` refers
+  the second to the first. An ordinary table and `vec_distance_L2`, not `vec0`: that
+  sets aside 1024 vectors per partition, which for a partition per chat was 4 MB a
+  chat, and has no index either. Three invariants:
+  - **Linked before embedded, under one lock.** `attachment_index_begin` refers the
+    index to every stored fragment of the current generation and returns the rest, so
+    nothing it found can be swept before it is referred to.
+  - **Dropped, then swept.** `attachment_prune` removes references,
+    `fragments_sweep` what has none left. `insert_attachment` leaves the sweep to the
+    indexing task while one is running, since re-attaching a file drops the old index
+    first and the new one wants its fragments.
+  - **A write needs its index.** `attachment_index_add` writes nothing when the index
+    is gone, which is how a task learns that its file was removed. An attachment a
+    running turn made is not in its chat yet, so a removal spares
+    `IndexBoard::unlanded`.
 
 ### Schema versioning and migrations ([ADR 0006](decisions/0006-data-schema-versioning.md))
 

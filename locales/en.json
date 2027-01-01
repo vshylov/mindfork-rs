@@ -1090,7 +1090,7 @@
   "tool.attachment_search.unindexed.none": "- \"{name}\" ({pages} page(s)): it has no search index",
   "tool.attachment_search.unindexed.route": "Such a file is read with attachment_read(name, page), pages 1 through the count given for it; no other tool reaches it.",
   "tool.attachment_search.building_retry": "A file whose index is still being built can be searched again shortly, and the search then reaches more of it.",
-  "tool.attachment_search.partial": "Searched only in part — the index of these files is still being built, and what it covers so far is the beginning of each:",
+  "tool.attachment_search.partial": "Searched only in part — the index of these files is still being built, and it covers only a part of each so far:",
   "tool.attachment_search.all_inline": "Every file attached to this chat is shown in full in the attached-files block — there is nothing to search that is not already in front of you there.",
   "tool.attachment_search.embedder_down": "Search is unavailable right now: the embedding server did not answer. Read the files with attachment_read(name, page) instead.",
   "tool.attachment_search.result.header": "Fragments found: {n}.",

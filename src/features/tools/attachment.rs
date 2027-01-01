@@ -217,8 +217,8 @@ impl Tool for AttachmentSearch {
         // Which of the *currently attached* files the search cannot see whole —
         // named, with the reason, instead of a bare "nothing found", which would
         // read as "the file has nothing about it" (F2): no index at all, or one
-        // still being built past the wait (its rows are the file's beginning —
-        // chunks are written in document order).
+        // still being built past the wait (it has what was stored already and what
+        // was embedded so far).
         let indexed = ctx.storage.db().attachment_indexed_ids(ctx.chat_id)?;
         let partial: Vec<(&Attachment, (usize, usize))> = by_ref
             .iter()
@@ -549,14 +549,10 @@ mod tests {
             .await
             .unwrap();
         for (text, embedding) in texts.iter().zip(vectors) {
-            let chunk = crate::entities::attachment::AttachmentChunk::new(
-                ctx.chat_id,
-                att.id,
-                &att.name,
-                text,
-                embedding,
-            );
-            ctx.storage.db().attachment_insert(&chunk).unwrap();
+            ctx.storage
+                .db()
+                .attachment_insert(ctx.chat_id, att.id, &att.name, text, embedding)
+                .unwrap();
         }
     }
 

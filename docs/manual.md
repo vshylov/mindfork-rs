@@ -546,7 +546,8 @@ embedding model makes the old vectors meaningless, and the app knows it.
 larger ones indexed so the assistant can search inside them. `/file list` numbers
 them, and every command that takes a file accepts a bare number (`#3`, or just
 `3`). `/file remove` detaches, `/file open` hands a document to the desktop's
-handler, and `/file folder` opens the chat's own folder.
+handler, and `/file folder` opens the chat's own folder. A file that another chat
+already holds is searchable here at once, without being indexed a second time.
 
 `/file view 3` shows a file's text in the feed, from its first line: markdown as
 a reply looks, code in colour, the rest as it is. The block is only for reading —
