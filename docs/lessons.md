@@ -2707,6 +2707,14 @@ copy rather than trusting the documentation. It is also why a dropped vector tab
 take its document rows with it: sqlite reuses rowids.
 — *database compaction on backup and restore*, *embedding-model change — stage 2*.
 
+**A `vec0` partition costs 1024 vectors, however few it holds.** The table sets its chunks
+aside whole, per partition key: 4 MB at 1024 dimensions. A partition per profile is nothing;
+one per chat made 50 MB of a 54 MB database, and every test and every search was right. Nor is
+`vec0` an index: it reads the partition, as `vec_distance_L2` on an ordinary column does. Before
+partitioning by something there are many of, multiply. And weigh a store on real data once it
+is filled: `dbstat` names the table in one query.
+— *one index for a file attached to several chats* ([journal/rag.md](journal/rag.md)).
+
 **Opening a SQLite file can mutate the directory.** SQLite deletes a stale `-wal` next
 to a file it reads as zero-page — a VFS-level delete that `SQLITE_OPEN_READ_ONLY` does
 **not** prevent — and a read-write open removes it for a valid database too. So refuse a
@@ -2730,6 +2738,14 @@ one, counted into the queue of the other, which then comes up short of the total
 its progress banner was promised. Before pointing a second consumer at an existing
 predicate, ask what it is *for*, not what it returns.
 — *`/reindex` rebuilds an attachment index that is missing entirely*.
+
+**What is written in parts must say first how many there will be.** An attachment's index was
+embedded for minutes, a batch at a time, each batch sound on its own. Closed half-way, it had
+rows, and "has rows" was what every reader took for "is there": the search looked through the
+beginning of the file and did not say so, and the repair looked for files with none. Write the
+size, or a mark of the end, with the first part; then a part is told from the whole by anyone who
+asks, and what is left can be gone on with. The test kills it in the middle and starts again.
+— *an attachment index left part-way is finished* ([journal/rag.md](journal/rag.md)).
 
 **Prefer best-effort to refusal on paths that protect data.** A `data.db` that cannot be
 read as a database is packed raw rather than failing the backup — a backup that

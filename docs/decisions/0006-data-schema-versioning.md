@@ -139,7 +139,14 @@ preserves the exact migrated shape) via `json::write_json` (temp + rename +
   default) — **no bump**, as before;
 - **breaking** (rename/move/semantic change/field removal) — bump the constant
   + a migration step + a golden fixture of the old format + a CHANGELOG entry
-  (the "Data" section).
+  (the "Data" section);
+- **derived data may be moved without a bump** (2027-01-01,
+  [attachment-index-sharing.md](../research/attachment-index-sharing.md) §5, A2–A3). The
+  attachments' search index went to new tables, and the old ones were dropped. A
+  bump would have made an older build refuse the whole database for the sake of an
+  index `/reindex` rebuilds from the chat files. The condition is that an older
+  build loses nothing it cannot build again, and that what it writes meanwhile is
+  picked up: the move asks at every start whether the old tables are there.
 
 ### 9. Localization
 

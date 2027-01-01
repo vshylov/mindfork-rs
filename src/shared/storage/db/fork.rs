@@ -129,22 +129,6 @@ fn read_only_uri(path: &Path) -> String {
     format!("{lead}{escaped}?mode=ro")
 }
 
-/// Runs `f` inside a savepoint — released when it succeeds, rolled back when
-/// it fails, so a copy that fails halfway leaves nothing behind.
-fn in_savepoint<T>(conn: &Connection, f: impl FnOnce() -> Result<T>) -> Result<T> {
-    conn.execute_batch("SAVEPOINT profile_copy")?;
-    match f() {
-        Ok(value) => {
-            conn.execute_batch("RELEASE profile_copy")?;
-            Ok(value)
-        }
-        Err(err) => {
-            let _ = conn.execute_batch("ROLLBACK TO profile_copy; RELEASE profile_copy");
-            Err(err)
-        }
-    }
-}
-
 /// Where a copy reads and writes: two schemas of one connection — `main`
 /// twice for a fork, an attached file into `main` for a carry — and whether
 /// the vectors come along.

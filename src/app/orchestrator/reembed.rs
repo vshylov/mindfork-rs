@@ -4,7 +4,7 @@
 //! **Re-embedding is not re-chunking** (research §3). A model change invalidates
 //! vectors, not text, and every store already keeps the text its vectors were
 //! made from — `notes.content`, `rag_documents.chunk_text`,
-//! `attachment_documents.chunk_text`. So this job needs no source files and no
+//! `fragments.chunk_text` (an attachment's). So this job needs no source files and no
 //! chunker, which is what lets it do three things `/rag rebuild` cannot:
 //!
 //! - repair legacy knowledge-base rows whose stored text is absent and whose
@@ -13,14 +13,16 @@
 //! - bring attachment indexes back without the user re-attaching each file.
 //!
 //! **And what has no vectors at all** (the backfill stage). Re-embedding assumes
-//! rows to re-embed; a chat attachment can be missing them entirely — a data
+//! rows to re-embed; a chat attachment can be missing them — all of them, when a data
 //! directory carried to another machine without `data.db` brings the chats, and
-//! with them every attachment's text, but no index over it (spec §5.2). The text
+//! with them every attachment's text, but no index over it (spec §5.2), or some, when
+//! the application was closed while it was being indexed. The text
 //! is right there in the chat file, so the repair needs no re-attaching either:
-//! the stage walks the chat files, finds by-reference attachments the index holds
-//! **no** rows for, and rebuilds them through the very function `/file attach`
-//! uses. It runs first, and it is disjoint from the queues below by construction
-//! — see [`Db::attachment_known_ids`](crate::shared::storage::db::Db::attachment_known_ids).
+//! the stage walks the chat files, finds by-reference attachments whose index is not
+//! **whole**, and builds them through the very function `/file attach`
+//! uses. It is disjoint from the queues below by construction — see
+//! [`Db::attachment_index_states`](crate::shared::storage::db::Db::attachment_index_states)
+//! — and runs after the attachments' own, whose fragments it refers to.
 //!
 //! It is driven by the generation marker: a row whose `embed_gen` is not current
 //! is work, and stamping it removes it from the queue. That makes the job
@@ -36,7 +38,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::app::events::{AppEvent, RagProgress};
-use crate::entities::attachment::AttachMode;
+use crate::features::attachment_index::IndexBoard;
 use crate::features::tools::rag::ChunkParams;
 use crate::shared::api::{EmbedRole, Embedder};
 use crate::shared::i18n::Locale;
@@ -44,7 +46,7 @@ use crate::shared::storage::Storage;
 use crate::shared::storage::db::{Db, ReembedPending, ReembedRow};
 
 use super::Orchestrator;
-use super::attachments::{AttachIndex, index_attachment};
+use super::attachments::{AttachIndex, index_attachment, is_by_reference};
 use super::rag::EMBED_BATCH_CHUNKS;
 
 impl Orchestrator {
@@ -63,6 +65,7 @@ impl Orchestrator {
             cancel,
             loc: self.ui_locale(),
             evt_tx: self.evt_tx.clone(),
+            board: self.index_board.clone(),
         });
     }
 }
@@ -78,6 +81,9 @@ struct Reembed {
     /// The interface language (axis B) — progress and errors are for the user.
     loc: &'static Locale,
     evt_tx: UnboundedSender<AppEvent>,
+    /// Which attachments are being indexed already — the backfill leaves those alone,
+    /// and claims the ones it builds.
+    board: Arc<IndexBoard>,
 }
 
 /// The three vector stores. They differ only in how a batch is fetched and
@@ -118,7 +124,7 @@ impl Store {
             // Notes are keyed by their domain id, not by rowid — the same upsert
             // the lazy backfill uses, so both paths stay identical.
             Store::Notes => db.note_vector_upsert(row.id, row.partition, embedding),
-            Store::Attachments => db.attachment_set_vector(row.rowid, row.partition, embedding),
+            Store::Attachments => db.attachment_set_vector(row.rowid, embedding),
             Store::Rag => db.rag_set_vector(row.rowid, row.partition, embedding),
         }
     }
@@ -222,9 +228,10 @@ async fn run_reembed(task: Reembed) -> Result<RagProgress, String> {
         cancel,
         loc,
         evt_tx,
+        board,
     } = task;
 
-    let plan = plan_reembed(&embedder, &storage, loc).await?;
+    let plan = plan_reembed(&embedder, &storage, &board, loc).await?;
     let total = plan.total();
     if total == 0 {
         // Everything already matches the current model — say so plainly
@@ -240,26 +247,27 @@ async fn run_reembed(task: Reembed) -> Result<RagProgress, String> {
     let mut counters = Counters::default();
     let mut errors = 0usize;
 
-    // First: the files that have no index at all. Cheapest to reason about
-    // (nothing downstream depends on it) and, after a data move, the only
-    // work there is.
-    if !plan.missing.is_empty() {
-        backfill_attachments(
-            &plan.missing,
-            &embedder,
-            &storage,
-            params,
-            &cancel,
-            loc,
-            total,
-            &mut counters,
-            &evt_tx,
-        )
-        .await
-        .absorb(&mut errors)?;
-    }
-
     for store in Store::ALL {
+        // The files whose index is missing or unfinished, once the attachments'
+        // stored fragments have their new vectors: what an index is made of is taken
+        // from there, and embedded the other way round it would leave the queue short
+        // of what was counted into it.
+        if store == Store::Rag {
+            backfill_attachments(
+                &plan.missing,
+                &embedder,
+                &storage,
+                &board,
+                params,
+                &cancel,
+                loc,
+                total,
+                &mut counters,
+                &evt_tx,
+            )
+            .await
+            .absorb(&mut errors)?;
+        }
         if cancel.is_cancelled() || store.pending(&plan.pending) == 0 {
             continue;
         }
@@ -300,6 +308,7 @@ async fn run_reembed(task: Reembed) -> Result<RagProgress, String> {
 async fn plan_reembed(
     embedder: &Arc<dyn Embedder>,
     storage: &Arc<Storage>,
+    board: &Arc<IndexBoard>,
     loc: &'static Locale,
 ) -> Result<Plan, String> {
     let dim = embedder
@@ -332,8 +341,8 @@ async fn plan_reembed(
     // A blocking walk of the chat files: it parses JSON off the async runtime,
     // exactly as the search index's reconciliation pass does.
     let missing = {
-        let storage = storage.clone();
-        tokio::task::spawn_blocking(move || scan_missing_attachments(&storage))
+        let (storage, board) = (storage.clone(), board.clone());
+        tokio::task::spawn_blocking(move || scan_missing_attachments(&storage, &board))
             .await
             .unwrap_or_else(|err| {
                 tracing::warn!(error = %err, "reindex: the attachment scan panicked");
@@ -440,21 +449,21 @@ async fn drain_store(
     }
 }
 
-/// Walks the chat files and lists by-reference attachments the index holds no
-/// rows for. Blocking (JSON parsing + SQLite), so it runs on the blocking pool.
+/// Walks the chat files and lists by-reference attachments whose index is missing or
+/// unfinished, but for those being indexed right now. Blocking (JSON parsing + SQLite), so it runs on the blocking pool.
 ///
 /// **Scope.** By-reference only, because inline attachments are deliberately not
 /// indexed at all (their whole text is in every request already, so search would
 /// return duplicates of what the model can see). Hidden chats are skipped: a
 /// soft-deleted conversation must not have work done for it, let alone become
-/// searchable again. And `attachment_known_ids` — not `attachment_indexed_ids` —
+/// searchable again. And `attachment_whole_ids` — not `attachment_indexed_ids` —
 /// keeps this disjoint from the re-embed queues: a file whose rows are merely
 /// from an older model already has a home there.
 ///
 /// One chat's failure is logged and skipped, never aborting the walk: a single
 /// unreadable file must not cost the repair of all the others (the rule the
 /// search index's reconciliation already follows).
-fn scan_missing_attachments(storage: &Storage) -> Vec<MissingIndex> {
+fn scan_missing_attachments(storage: &Storage, board: &IndexBoard) -> Vec<MissingIndex> {
     let files = match storage.json().chat_files() {
         Ok(files) => files,
         Err(err) => {
@@ -476,7 +485,7 @@ fn scan_missing_attachments(storage: &Storage) -> Vec<MissingIndex> {
         if chat.is_hidden || !chat.attachments.iter().any(is_by_reference) {
             continue;
         }
-        let known = match storage.db().attachment_known_ids(chat.id) {
+        let whole = match storage.db().attachment_whole_ids(chat.id) {
             Ok(ids) => ids,
             Err(err) => {
                 tracing::warn!(chat = %chat.id, error = %err,
@@ -487,7 +496,8 @@ fn scan_missing_attachments(storage: &Storage) -> Vec<MissingIndex> {
         missing.extend(
             chat.attachments
                 .iter()
-                .filter(|a| is_by_reference(a) && !known.contains(&a.id))
+                .filter(|a| is_by_reference(a) && !whole.contains(&a.id))
+                .filter(|a| board.building(a.id).is_none())
                 .map(|a| MissingIndex {
                     chat_id: chat.id,
                     attachment_id: a.id,
@@ -495,12 +505,6 @@ fn scan_missing_attachments(storage: &Storage) -> Vec<MissingIndex> {
         );
     }
     missing
-}
-
-/// Whether this attachment is one the index is supposed to hold (fork F13 —
-/// see [`scan_missing_attachments`]).
-fn is_by_reference(attachment: &crate::entities::attachment::Attachment) -> bool {
-    attachment.mode == AttachMode::ByReference
 }
 
 /// Rebuilds the listed attachments from the text in their chat files, through
@@ -522,6 +526,7 @@ async fn backfill_attachments(
     missing: &[MissingIndex],
     embedder: &Arc<dyn Embedder>,
     storage: &Arc<Storage>,
+    board: &IndexBoard,
     params: ChunkParams,
     cancel: &CancellationToken,
     loc: &'static Locale,
@@ -558,13 +563,13 @@ async fn backfill_attachments(
             continue;
         };
 
-        let index = AttachIndex {
-            chat_id: item.chat_id,
-            attachment_id: attachment.id,
-            name: attachment.name.clone(),
-            source: attachment.source.clone(),
-            text: attachment.text.clone(),
-        };
+        // Somebody took it since the scan: the embedder's return sends them for the
+        // unfinished ones too.
+        if !board.begin(attachment.id, true) {
+            counters.done += 1;
+            continue;
+        }
+        let index = AttachIndex::of(item.chat_id, attachment);
         // The banner names the file and the conversation it belongs to: after a
         // move there may be many, and "which chat" is what tells them apart.
         let title = chat.title.clone();
@@ -578,6 +583,7 @@ async fn backfill_attachments(
             loc,
             cancel,
             |chunks_done, chunks_total| {
+                board.progress(index.attachment_id, chunks_done, chunks_total);
                 let _ = evt_tx.send(AppEvent::RagProgress(RagProgress::Indexing {
                     index: at,
                     total,
@@ -589,6 +595,7 @@ async fn backfill_attachments(
             },
         )
         .await;
+        board.finish(index.attachment_id, None);
 
         counters.done += 1;
         match outcome {
@@ -643,7 +650,7 @@ fn write_batch(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::entities::attachment::{AttachMode, Attachment, AttachmentChunk};
+    use crate::entities::attachment::{AttachMode, Attachment};
     use crate::entities::chat::Chat;
     use crate::entities::note::Note;
     use crate::entities::profile::Profile;
@@ -672,6 +679,7 @@ mod tests {
             cancel,
             loc: locale(Lang::Ru),
             evt_tx: tx,
+            board: Arc::new(IndexBoard::new()),
         });
         rx
     }
@@ -865,7 +873,7 @@ mod tests {
             assert!(
                 storage
                     .db()
-                    .attachment_known_ids(chat.id)
+                    .attachment_whole_ids(chat.id)
                     .unwrap()
                     .is_empty()
             );
@@ -911,7 +919,7 @@ mod tests {
         ));
 
         assert_eq!(
-            storage.db().attachment_known_ids(chat.id).unwrap(),
+            storage.db().attachment_whole_ids(chat.id).unwrap(),
             vec![by_ref.id],
             "the inline file must not have been indexed alongside it"
         );
@@ -935,13 +943,13 @@ mod tests {
         // One hand-written row, then retire it: rows exist, none is searchable.
         storage
             .db()
-            .attachment_insert(&AttachmentChunk::new(
+            .attachment_insert(
                 chat.id,
                 attachment.id,
                 &attachment.name,
                 "первый фрагмент",
                 vec![1.0; 16],
-            ))
+            )
             .unwrap();
         storage.db().bump_embed_generation().unwrap();
         assert!(
@@ -953,7 +961,7 @@ mod tests {
             "not searchable"
         );
         assert!(
-            scan_missing_attachments(&storage).is_empty(),
+            scan_missing_attachments(&storage, &IndexBoard::new()).is_empty(),
             "but not missing either — the re-embed queue owns it"
         );
 
@@ -982,6 +990,78 @@ mod tests {
         assert_eq!(hits[0].text, "первый фрагмент");
     }
 
+    /// `/reindex` used to answer "0" over a file of which a part was indexed: some rows
+    /// were taken for all of them.
+    #[tokio::test]
+    async fn an_index_left_part_way_is_finished() {
+        let (_d, storage) = deps();
+        let text: String = (0..200)
+            .map(|i| format!("Строка {i} длинного файла, не похожая на другие.\n\n"))
+            .collect();
+        let (chat, attachment) =
+            seed_chat_with_attachment(&storage, &text, AttachMode::ByReference, false);
+        let all = AttachIndex::of(chat.id, &attachment).fragments(ChunkParams::default());
+        let db = storage.db();
+        db.attachment_index_begin(chat.id, attachment.id, "report.md", &all)
+            .unwrap();
+        db.attachment_index_add(chat.id, attachment.id, &[(&all[0], vec![1.0; 16])])
+            .unwrap();
+
+        // Somebody is at it: not this job's to do.
+        let board = IndexBoard::new();
+        board.begin(attachment.id, true);
+        assert!(scan_missing_attachments(&storage, &board).is_empty());
+
+        let rx = run(
+            &storage,
+            Arc::new(MockEmbedder::new(16)),
+            CancellationToken::new(),
+        );
+        assert_eq!(
+            finish(rx).await,
+            RagProgress::Reembedded {
+                rows: all.len(),
+                errors: 0,
+                cancelled: false
+            }
+        );
+        assert_eq!(db.attachment_whole_ids(chat.id).unwrap(), [attachment.id]);
+    }
+
+    /// A chat whose index is missing holds the same file as one whose fragments are
+    /// from an older model. Built before those are embedded anew, it would take them
+    /// out of the queue, and the banner would end short of its total.
+    #[tokio::test]
+    async fn the_banner_reaches_its_total_when_the_two_halves_share_a_file() {
+        let (_d, storage) = deps();
+        let text = "Один и тот же файл в двух чатах.";
+        let (stale, there) =
+            seed_chat_with_attachment(&storage, text, AttachMode::ByReference, false);
+        seed_chat_with_attachment(&storage, text, AttachMode::ByReference, false);
+        storage
+            .db()
+            .attachment_insert(stale.id, there.id, "report.md", text, vec![1.0; 16])
+            .unwrap();
+        storage.db().bump_embed_generation().unwrap();
+
+        let rx = run(
+            &storage,
+            Arc::new(MockEmbedder::new(16)),
+            CancellationToken::new(),
+        );
+        let seen = collect(rx).await;
+        assert!(matches!(seen[0], RagProgress::Started { total: 2 }));
+        let last = seen.iter().rev().find_map(|p| match p {
+            RagProgress::Indexing { index, .. } => Some(*index),
+            _ => None,
+        });
+        assert_eq!(last, Some(1), "the second of two: {seen:?}");
+        assert!(matches!(
+            seen.last(),
+            Some(RagProgress::Reembedded { errors: 0, .. })
+        ));
+    }
+
     /// An attachment removed between the scan and the work is not an error and
     /// not a rebuild — the second read of the chat file is what notices.
     #[tokio::test]
@@ -993,7 +1073,7 @@ mod tests {
             AttachMode::ByReference,
             false,
         );
-        let missing = scan_missing_attachments(&storage);
+        let missing = scan_missing_attachments(&storage, &IndexBoard::new());
         assert_eq!(missing.len(), 1);
 
         chat.attachments.clear();
@@ -1005,6 +1085,7 @@ mod tests {
             &missing,
             &(Arc::new(MockEmbedder::new(16)) as Arc<dyn Embedder>),
             &storage,
+            &IndexBoard::new(),
             ChunkParams::default(),
             &CancellationToken::new(),
             locale(Lang::Ru),

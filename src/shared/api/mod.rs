@@ -19,6 +19,7 @@ pub mod local_servers;
 pub mod managed;
 pub mod openai;
 pub mod retry;
+pub mod sse;
 pub mod thoughts;
 
 // Production since the demo mode (`mindfork demo`) boots on it; tests were

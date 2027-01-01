@@ -44,6 +44,14 @@ ignore = [
     # own, since the stored timestamps have to be shown to read the same after the change
     # (docs/roadmap.md, "Testing, CI and quality"). Remove once that is done.
     "RUSTSEC-2026-0543", # chrono unmaintained (ours, and mermaid-text)
+    # eventsource-stream panics on a stream that opens with a byte order mark
+    # (RUSTSEC-2026-0733), and no release carries the fix. Unlike the three above this is
+    # a vulnerability, and it reached us: every engine client reads its reply through that
+    # parser. What makes ignoring it safe is ours: `shared/api/sse.rs` takes the mark off
+    # before the parser sees the stream, as the advisory advises, and its tests pin that
+    # for every wire. No other crate in the graph uses the parser. Remove once a fixed
+    # version is out.
+    "RUSTSEC-2026-0733", # eventsource-stream, a leading BOM (ours; worked around in sse.rs)
 ]
 
 [licenses]
