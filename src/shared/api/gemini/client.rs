@@ -9,7 +9,6 @@
 
 use anyhow::Result;
 use async_stream::stream;
-use eventsource_stream::Eventsource;
 use futures_util::StreamExt;
 use tokio_util::sync::CancellationToken;
 
@@ -19,7 +18,7 @@ use crate::shared::api::contract::{
 };
 use crate::shared::api::effort::{self, EffortMemo, EffortWire};
 use crate::shared::api::error::{self, EngineError, SUBJECT_GEMINI};
-use crate::shared::api::http;
+use crate::shared::api::{http, sse};
 
 /// A client to the native Gemini API.
 pub struct GeminiClient {
@@ -182,7 +181,7 @@ impl EngineBackend for GeminiClient {
             return Ok(http::cancelled_stream());
         };
 
-        let mut events = response.bytes_stream().eventsource();
+        let mut events = sse::events(response);
 
         let s = stream! {
             // The ordinal index of the tool call (Gemini has no call_id — synthesize a

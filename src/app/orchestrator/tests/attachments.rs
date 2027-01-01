@@ -985,3 +985,512 @@ async fn the_loop_lets_the_next_round_read_what_the_previous_one_attached() {
         "the next round must read what the previous one attached: {read_back}"
     );
 }
+
+// ---------- one index for a file in several chats (docs/research/attachment-index-sharing.md) ----------
+
+/// The mock embedder, counting the texts it was given beside the check every
+/// index begins with; `on_batch` runs before each batch is answered.
+struct Counting {
+    inner: crate::shared::api::mock::MockEmbedder,
+    texts: std::sync::Mutex<Vec<String>>,
+    on_batch: Box<dyn Fn() + Send + Sync>,
+}
+
+impl Counting {
+    fn new(on_batch: impl Fn() + Send + Sync + 'static) -> Arc<Self> {
+        Arc::new(Self {
+            inner: crate::shared::api::mock::MockEmbedder::new(16),
+            texts: Default::default(),
+            on_batch: Box::new(on_batch),
+        })
+    }
+
+    /// How many texts it has embedded since the last call.
+    fn take(&self) -> usize {
+        std::mem::take(&mut *self.texts.lock().unwrap()).len()
+    }
+}
+
+#[async_trait::async_trait]
+impl crate::shared::api::Embedder for Counting {
+    async fn embed(&self, texts: Vec<String>, role: EmbedRole) -> anyhow::Result<Vec<Vec<f32>>> {
+        if texts != ["ping"] {
+            (self.on_batch)();
+            self.texts.lock().unwrap().extend(texts.iter().cloned());
+        }
+        self.inner.embed(texts, role).await
+    }
+}
+
+/// A bare orchestrator with `chats` empty chats, the first of them open, that counts
+/// what it embeds and cuts files into small fragments.
+fn orch_with_chats(
+    chats: usize,
+) -> (
+    tempfile::TempDir,
+    Orchestrator,
+    UnboundedReceiver<AppEvent>,
+    Arc<Counting>,
+    Vec<Uuid>,
+) {
+    let (dir, mut orch, rx) = bare_orch_rx();
+    let embedder = Counting::new(|| {});
+    orch.engines.embedder = embedder.clone();
+    orch.config.rag = indexing_config().rag;
+    let profile = Profile::new("P", "sys");
+    orch.storage.json().upsert_profile(&profile).unwrap();
+    let mut ids = Vec::new();
+    for i in 0..chats {
+        let chat = Chat::from_profile(&profile, format!("chat {i}"));
+        orch.storage.json().save_chat(&chat).unwrap();
+        ids.push(chat.id);
+        orch.chats.push(chat);
+    }
+    orch.profiles.push(profile);
+    orch.active_id = ids.first().copied();
+    (dir, orch, rx, embedder, ids)
+}
+
+/// Thirty fragments or so, no two alike.
+fn long_text() -> String {
+    (0..30)
+        .map(|i| format!("Пункт {i}: строка спецификации номер {i}, своя у каждого пункта.\n\n"))
+        .collect()
+}
+
+#[tokio::test]
+async fn a_file_attached_to_a_second_chat_embeds_nothing() {
+    let (_d, mut orch, mut rx, embedder, chats) = orch_with_chats(2);
+    let text = long_text();
+    let first = made_up_attachment("spec.txt", "/a/spec.txt", &text);
+    orch.insert_attachment(chats[0], first, None);
+    let built = wait_indexed(&mut rx).await.unwrap();
+    assert_eq!(embedder.take(), built, "every fragment was new");
+
+    // The same text under another name and from another place.
+    let second = made_up_attachment("copy.txt", "/b/copy.txt", &text);
+    let second_id = second.id;
+    orch.insert_attachment(chats[1], second, None);
+    assert_eq!(wait_indexed(&mut rx).await.unwrap(), built);
+    assert_eq!(embedder.take(), 0, "all of them were stored already");
+
+    let query = vec![0.5; 16];
+    let hits = orch.storage.db().attachment_search(chats[1], &query, 50);
+    let hits = hits.unwrap();
+    assert_eq!(hits.len(), built);
+    assert!(
+        hits.iter()
+            .all(|h| h.attachment_id == second_id && h.name == "copy.txt"),
+        "found as this chat's own file"
+    );
+}
+
+/// Attaching a file again drops the old snapshot's index before the new one is built;
+/// what the two have in common must survive in between, and what only the old one had
+/// must not stay behind.
+#[tokio::test]
+async fn attaching_an_edited_file_again_embeds_the_edit_alone() {
+    let (_d, mut orch, mut rx, embedder, chats) = orch_with_chats(1);
+    let text = long_text();
+    let old = made_up_attachment("spec.txt", "/a/spec.txt", &text);
+    orch.insert_attachment(chats[0], old, None);
+    let built = wait_indexed(&mut rx).await.unwrap();
+    embedder.take();
+
+    let edited = text.replace("строка спецификации номер 12,", "переписанная строка 12,");
+    let new = made_up_attachment("spec.txt", "/a/spec.txt", &edited);
+    let new_id = new.id;
+    orch.insert_attachment(chats[0], new, None);
+    wait_indexed(&mut rx).await.unwrap();
+    let embedded = embedder.take();
+    assert!(
+        (1..built / 2).contains(&embedded),
+        "the edit alone: {embedded} of {built}"
+    );
+    let db = orch.storage.db();
+    assert_eq!(db.attachment_whole_ids(chats[0]).unwrap(), vec![new_id]);
+    let all = db.attachment_search(chats[0], &[0.5; 16], 500).unwrap();
+    assert!(all.iter().all(|h| !h.text.contains("номер 12,")), "{all:?}");
+    assert_eq!(
+        db.fragments_sweep().unwrap(),
+        0,
+        "swept when the index ended"
+    );
+}
+
+#[tokio::test]
+async fn a_file_removed_while_it_is_indexed_is_indexed_no_further() {
+    let (_d, orch, _rx, _, chats) = orch_with_chats(1);
+    let storage = orch.storage.clone();
+    let embedder = Counting::new({
+        let (storage, chat) = (storage.clone(), chats[0]);
+        move || {
+            storage.db().attachment_prune(chat, &[]).unwrap();
+        }
+    });
+    let index = super::super::attachments::AttachIndex {
+        chat_id: chats[0],
+        attachment_id: Uuid::new_v4(),
+        name: "spec.txt".into(),
+        source: "/a/spec.txt".into(),
+        text: long_text(),
+    };
+    let outcome = super::super::attachments::index_attachment(
+        &(embedder.clone() as Arc<dyn crate::shared::api::Embedder>),
+        &storage,
+        crate::features::tools::rag::ChunkParams::from_settings(&orch.config.rag),
+        &index,
+        orch.ui_locale(),
+        &CancellationToken::new(),
+        |_, _| {},
+    )
+    .await;
+    assert_eq!(
+        outcome,
+        Ok(0),
+        "nothing to report about a file that is gone"
+    );
+    assert_eq!(embedder.take(), 16, "one batch, and no second");
+    assert!(
+        storage
+            .db()
+            .attachment_whole_ids(chats[0])
+            .unwrap()
+            .is_empty()
+    );
+}
+
+/// A turn's own attachment is not in its chat until the turn lands. Removing another
+/// file meanwhile must not take its index away.
+#[tokio::test]
+async fn removing_a_file_spares_the_index_of_one_that_has_not_landed() {
+    let (_d, mut orch, mut rx, _, chats) = orch_with_chats(1);
+    let other = made_up_attachment("other.txt", "/a/other.txt", &long_text());
+    orch.insert_attachment(chats[0], other, None);
+    wait_indexed(&mut rx).await.unwrap();
+
+    let page = made_up_attachment("page.md", "https://example.com/", "страница, одна");
+    let mut ctx = turn_ctx(&orch, orch.profiles[0].id, chats[0], vec![]);
+    let effects = vec![crate::features::tools::ChatEffect::AddAttachment(Box::new(
+        page.clone(),
+    ))];
+    let fresh = super::super::generation::sync_attachments(&mut ctx, &effects);
+    super::super::generation::start_attachment_indexes(
+        &ctx,
+        &fresh,
+        orch.ui_locale(),
+        &orch.evt_tx,
+    );
+    wait_for(&mut rx, |e| {
+        matches!(e, AppEvent::FileProgress(FileProgress::IndexEnded { .. }))
+    })
+    .await
+    .unwrap();
+
+    orch.handle_file_remove("other.txt".into());
+    assert_eq!(
+        orch.storage.db().attachment_whole_ids(chats[0]).unwrap(),
+        vec![page.id]
+    );
+}
+
+#[tokio::test]
+async fn a_deleted_chat_takes_its_index_along_and_leaves_what_others_hold() {
+    let (_d, mut orch, mut rx, _, chats) = orch_with_chats(3);
+    for (i, chat) in chats.iter().take(2).enumerate() {
+        let text = format!("{}\n\nТолько в чате {i}.", long_text());
+        orch.insert_attachment(*chat, made_up_attachment("s.txt", "/s.txt", &text), None);
+        wait_indexed(&mut rx).await.unwrap();
+    }
+    let all = |orch: &Orchestrator, chat| {
+        orch.storage
+            .db()
+            .attachment_search(chat, &[0.5; 16], 500)
+            .unwrap()
+    };
+    let kept = all(&orch, chats[1]);
+
+    orch.handle_delete(chats[0]);
+    assert!(all(&orch, chats[0]).is_empty());
+    assert_eq!(all(&orch, chats[1]), kept, "the other chat's file is whole");
+    assert_eq!(
+        orch.storage.db().fragments_sweep().unwrap(),
+        0,
+        "what the deleted chat held alone went with it"
+    );
+}
+
+#[tokio::test]
+async fn a_deleted_profile_takes_its_chats_indexes_along() {
+    let (_d, mut orch, _rx, _, chats) = orch_with_chats(1);
+    let db = orch.storage.clone();
+    db.db()
+        .attachment_insert(chats[0], Uuid::new_v4(), "a.txt", "text", vec![1.0, 0.0])
+        .unwrap();
+    let other = Profile::new("Q", "sys");
+    orch.storage.json().upsert_profile(&other).unwrap();
+    orch.profiles.push(other);
+    orch.handle_delete_profile(orch.profiles[0].id);
+    assert!(db.db().attachment_whole_ids(chats[0]).unwrap().is_empty());
+}
+
+/// Chats deleted by an older version kept their indexes: the first start drops them,
+/// and touches no index of a chat that is there.
+#[tokio::test]
+async fn the_start_drops_the_indexes_of_chats_deleted_before() {
+    let (_d, mut orch, _rx, _, chats) = orch_with_chats(2);
+    for chat in &chats {
+        orch.storage
+            .db()
+            .attachment_insert(*chat, Uuid::new_v4(), "a.txt", "text", vec![1.0, 0.0])
+            .unwrap();
+    }
+    orch.storage.json().hide_chat(chats[0]).unwrap();
+    orch.bootstrap().unwrap();
+    let known = |id| orch.storage.db().attachment_whole_ids(id).unwrap().len();
+    assert_eq!((known(chats[0]), known(chats[1])), (0, 1));
+}
+
+/// A copied chat has the same files, and used to have no search over them until
+/// `/reindex`. One whose index was being built when the chat was copied is finished in
+/// the copy as well.
+#[tokio::test]
+async fn a_copied_chat_can_search_its_files_at_once() {
+    let (_d, mut orch, mut rx, embedder, chats) = orch_with_chats(1);
+    let file = made_up_attachment("spec.txt", "/a/spec.txt", &long_text());
+    let file_id = file.id;
+    orch.insert_attachment(chats[0], file, None);
+    let built = wait_indexed(&mut rx).await.unwrap();
+    embedder.take();
+    let second = left_part_way(&mut orch, chats[0], "late.txt", &numbered("поздний", 20), 2);
+
+    orch.handle_clone(chats[0]);
+    let copy = orch.active_id.unwrap();
+    assert_ne!(copy, chats[0]);
+    let db = orch.storage.clone();
+    assert_eq!(db.db().attachment_whole_ids(copy).unwrap(), vec![file_id]);
+    let found = db.db().attachment_search(copy, &[0.5; 16], 500).unwrap();
+    assert_eq!(found.len(), built + 2);
+    assert_eq!(embedder.take(), 0);
+
+    orch.resume_attachment_indexes();
+    for _ in 0..2 {
+        wait_index_ended(&mut rx).await;
+    }
+    for chat in [chats[0], copy] {
+        assert_eq!(
+            db.db().attachment_whole_ids(chat).unwrap(),
+            vec![file_id, second]
+        );
+    }
+}
+
+// ---------- an index left part-way (docs/research/attachment-index-sharing.md §8) ----------
+
+/// A text of `n` paragraphs, no two alike and none shared with another `word`.
+fn numbered(word: &str, n: usize) -> String {
+    (0..n)
+        .map(|i| format!("{word}: пункт {i}, своя строка у каждого, и больше ни у кого.\n\n"))
+        .collect()
+}
+
+/// A file in `chat` whose index the application was closed on after `done` fragments.
+fn left_part_way(orch: &mut Orchestrator, chat: Uuid, name: &str, text: &str, done: usize) -> Uuid {
+    let file = made_up_attachment(name, &format!("/a/{name}"), text);
+    let id = file.id;
+    let fragments = fragments_of(orch, text);
+    assert!(done < fragments.len());
+    let db = orch.storage.db();
+    db.attachment_index_begin(chat, id, name, &fragments)
+        .unwrap();
+    let batch: Vec<(&str, Vec<f32>)> = fragments[..done]
+        .iter()
+        .map(|f| (f.as_str(), vec![0.5; 16]))
+        .collect();
+    db.attachment_index_add(chat, id, &batch).unwrap();
+    orch.chat_mut(chat).unwrap().attachments.push(file);
+    id
+}
+
+fn fragments_of(orch: &Orchestrator, text: &str) -> Vec<String> {
+    crate::features::tools::rag::chunk_text(
+        text,
+        crate::features::tools::rag::ChunkParams::from_settings(&orch.config.rag),
+    )
+}
+
+/// The end of one background index: the file's name.
+async fn wait_index_ended(rx: &mut UnboundedReceiver<AppEvent>) -> String {
+    let ended = wait_for(rx, |e| {
+        assert!(
+            !matches!(
+                e,
+                AppEvent::FileProgress(
+                    FileProgress::Indexed { .. } | FileProgress::IndexSkipped { .. }
+                )
+            ),
+            "finishing an index says nothing in the feed: {e:?}"
+        );
+        matches!(e, AppEvent::FileProgress(FileProgress::IndexEnded { .. }))
+    })
+    .await;
+    match ended {
+        Some(AppEvent::FileProgress(FileProgress::IndexEnded { name })) => name,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// What the owner was told and never saw: an index of a few fragments stayed so for
+/// good. It is gone on with from where it stopped, in every chat, the open one first —
+/// and a file nobody began to index is not touched.
+#[tokio::test]
+async fn unfinished_indexes_are_finished_the_open_chats_first() {
+    let (_d, mut orch, mut rx, embedder, chats) = orch_with_chats(3);
+    let (other, open) = (numbered("другой", 30), numbered("открытый", 25));
+    let in_other = left_part_way(&mut orch, chats[0], "other.txt", &other, 3);
+    let in_open = left_part_way(&mut orch, chats[2], "open.txt", &open, 5);
+    let never = made_up_attachment("never.txt", "/a/never.txt", &numbered("нет", 20));
+    orch.chat_mut(chats[1]).unwrap().attachments.push(never);
+    orch.active_id = Some(chats[2]);
+    let left = fragments_of(&orch, &other).len() - 3 + fragments_of(&orch, &open).len() - 5;
+
+    orch.resume_attachment_indexes();
+    assert_eq!(wait_index_ended(&mut rx).await, "open.txt");
+    assert_eq!(wait_index_ended(&mut rx).await, "other.txt");
+    assert_eq!(embedder.take(), left, "only what was not stored");
+
+    let whole = |chat| orch.storage.db().attachment_whole_ids(chat).unwrap();
+    assert_eq!(whole(chats[2]), vec![in_open]);
+    assert_eq!(whole(chats[0]), vec![in_other]);
+    assert!(whole(chats[1]).is_empty(), "no index was ever begun for it");
+
+    // Nothing is left to do, and nothing is done.
+    orch.resume_attachment_indexes();
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    assert!(rx.try_recv().is_err());
+    assert_eq!(embedder.take(), 0);
+}
+
+/// An index of 0.32 says nothing of its size; the file's own text does.
+#[tokio::test]
+async fn an_old_index_that_was_interrupted_is_found_and_finished() {
+    let (_d, mut orch, mut rx, embedder, chats) = orch_with_chats(1);
+    let db = orch.storage.clone();
+    let mut old = |name: &str, text: &str, held: usize| {
+        let file = made_up_attachment(name, &format!("/a/{name}"), text);
+        let id = file.id;
+        for f in fragments_of(&orch, text).iter().take(held) {
+            db.db()
+                .attachment_insert(chats[0], id, name, f, vec![0.5; 16])
+                .unwrap();
+        }
+        orch.chat_mut(chats[0]).unwrap().attachments.push(file);
+        id
+    };
+    let whole = old("whole.txt", &numbered("целый", 20), usize::MAX);
+    let cut = old("cut.txt", &numbered("прерванный", 20), 4);
+    let all = fragments_of(&orch, &numbered("прерванный", 20)).len();
+
+    orch.resume_attachment_indexes();
+    assert_eq!(wait_index_ended(&mut rx).await, "cut.txt");
+    assert_eq!(embedder.take(), all - 4);
+    let states = orch.storage.db().attachment_index_states(chats[0]).unwrap();
+    assert!(states.iter().all(|s| s.total == Some(s.done)), "{states:?}");
+    let ids: Vec<Uuid> = states.iter().map(|s| s.attachment_id).collect();
+    assert_eq!(ids, vec![whole, cut]);
+}
+
+/// A file that cannot be embedded is not in the way of the next one, and is tried
+/// again when the embedder is next ready.
+#[tokio::test]
+async fn one_file_that_fails_does_not_stop_the_others() {
+    struct Picky(Arc<Counting>);
+    #[async_trait::async_trait]
+    impl crate::shared::api::Embedder for Picky {
+        async fn embed(&self, t: Vec<String>, role: EmbedRole) -> anyhow::Result<Vec<Vec<f32>>> {
+            anyhow::ensure!(!t.iter().any(|t| t.contains("трудный")), "too long");
+            self.0.embed(t, role).await
+        }
+    }
+    let (_d, mut orch, mut rx, embedder, chats) = orch_with_chats(1);
+    orch.engines.embedder = Arc::new(Picky(embedder.clone()));
+    let hard = left_part_way(&mut orch, chats[0], "hard.txt", &numbered("трудный", 20), 1);
+    let easy = left_part_way(&mut orch, chats[0], "easy.txt", &numbered("лёгкий", 20), 1);
+    orch.resume_attachment_indexes();
+    for _ in 0..2 {
+        wait_index_ended(&mut rx).await;
+    }
+    let db = orch.storage.clone();
+    assert_eq!(db.db().attachment_whole_ids(chats[0]).unwrap(), vec![easy]);
+
+    orch.engines.embedder = embedder;
+    orch.resume_attachment_indexes();
+    assert_eq!(wait_index_ended(&mut rx).await, "hard.txt");
+    assert_eq!(
+        db.db().attachment_whole_ids(chats[0]).unwrap(),
+        vec![hard, easy]
+    );
+}
+
+/// A file's turn may come minutes after the list was made. One removed since is not
+/// given an index anew, and one somebody is at is left to them.
+#[tokio::test]
+async fn a_file_removed_or_taken_before_its_turn_is_passed_by() {
+    let (_d, mut orch, mut rx, _, chats) = orch_with_chats(1);
+    let first = left_part_way(&mut orch, chats[0], "first.txt", &numbered("первый", 20), 1);
+    let removed = left_part_way(&mut orch, chats[0], "gone.txt", &numbered("убран", 20), 1);
+    let taken = left_part_way(&mut orch, chats[0], "taken.txt", &numbered("занят", 20), 1);
+    orch.index_board.begin(taken, true);
+    let storage = orch.storage.clone();
+    let chat = chats[0];
+    orch.engines.embedder = Counting::new(move || {
+        storage
+            .db()
+            .attachment_prune(chat, &[first, taken])
+            .unwrap();
+    });
+    orch.resume_attachment_indexes();
+    assert_eq!(wait_index_ended(&mut rx).await, "first.txt");
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    assert!(rx.try_recv().is_err(), "neither of the others was begun");
+    let states = orch.storage.db().attachment_index_states(chat).unwrap();
+    let left: Vec<(Uuid, bool)> = states
+        .iter()
+        .map(|s| (s.attachment_id, s.is_whole()))
+        .collect();
+    assert_eq!(left, vec![(first, true), (taken, false)], "not {removed}");
+}
+
+/// The whole road: a data root the application was closed on, and a start. Nobody asks
+/// for anything.
+#[tokio::test]
+async fn a_start_finishes_what_the_last_one_was_closed_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let text = numbered("файл", 30);
+    let (chat, file) = {
+        let (_d, orch) = bare_orch();
+        let storage = crate::shared::storage::Storage::open(Paths::with_root(dir.path())).unwrap();
+        let profile = Profile::new("P", "sys");
+        storage.json().upsert_profile(&profile).unwrap();
+        let mut chat = Chat::from_profile(&profile, "t");
+        let file = made_up_attachment("f.txt", "/a/f.txt", &text);
+        let id = file.id;
+        chat.attachments.push(file);
+        storage.json().save_chat(&chat).unwrap();
+        let mut orch = orch;
+        orch.config.rag = indexing_config().rag;
+        let fragments = fragments_of(&orch, &text);
+        let db = storage.db();
+        db.attachment_index_begin(chat.id, id, "f.txt", &fragments)
+            .unwrap();
+        db.attachment_index_add(chat.id, id, &[(&fragments[0], vec![0.5; 16])])
+            .unwrap();
+        (chat.id, id)
+    };
+    let (cmd_tx, mut evt_rx, handle) = spawn_orch_at(dir.path(), None, indexing_config());
+    assert_eq!(wait_index_ended(&mut evt_rx).await, "f.txt");
+    cmd_tx.send(AppCommand::Quit).unwrap();
+    handle.await.unwrap();
+    let storage = crate::shared::storage::Storage::open(Paths::with_root(dir.path())).unwrap();
+    assert_eq!(storage.db().attachment_whole_ids(chat).unwrap(), vec![file]);
+}

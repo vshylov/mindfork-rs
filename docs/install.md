@@ -1685,7 +1685,8 @@ indexed manually — with commands right in the chat input box:
   attachment index that is missing entirely** — the case you get by copying
   `chats/` to another machine without `data.db` (§2): the file's text is in the
   chat file, so search over it comes back without the original file being
-  anywhere near. It runs in the
+  anywhere near. An index the app was closed on goes on by itself at the next
+  start, and `/reindex` finishes one as well. It runs in the
   background with a progress banner and is safe to interrupt: whatever it has
   already rebuilt stays rebuilt, and running it again continues from there. If
   the new model has a different vector size, that is handled by the same pass.

@@ -40,9 +40,26 @@ split by subsystem.
   the tokens.
 - **A chapter's title no longer gives away its ending**: the writer and its critique are
   both told to keep what the chapter keeps back out of it.
+- **A file is indexed once, however many chats it is attached to.** Attach a file that
+  another chat already has, and it is searchable within a second instead of being indexed
+  from nothing. An edited file attached again indexes only what changed.
+- **The search index of attached files takes several times less space.** Every chat with
+  an indexed file took at least 4 MB of `data.db`, however small the file: one database of
+  54 MB became 7 MB.
+- **A search over attached files no longer returns the same passage twice** when a file
+  repeats it, so its place goes to another.
 
 ### Fixed
 
+- **Deleting a chat deletes the search index of its files**, which used to stay in
+  `data.db`. The indexes of chats deleted earlier go at the first start.
+- **A copied chat can search its files.** It said they had no index until `/reindex`.
+- **Removing a file stops its indexing** instead of letting it run to the end.
+- **A file whose indexing was interrupted is finished.** Close the app while a file is being
+  indexed, and only its beginning could be searched from then on: nothing said so, and
+  `/reindex` passed the file by. The next start now goes on from where it stopped, in every
+  chat, and until it is done the assistant is told how much of the file it has searched.
+  Files interrupted in earlier versions are found too.
 - **An API key variable that is set but empty counts as no key.** The settings name the
   variable, and the app took nothing for a key: it said the engine was ready, and the first
   request came back with the provider's `401`.
@@ -54,6 +71,20 @@ split by subsystem.
   search stopped using Tavily after that, enter the key again.
 - **`Del` on the spellcheck dictionaries goes back to all of them.** It saved the word
   "(all)" as the name of a dictionary, and the spellcheck went silent.
+
+### Data
+
+- **The search index of attached files is moved at the first start**, and `data.db` is
+  compacted once. It took a second on a database of 54 MB and nine on one of 475 MB.
+  Nothing is indexed again. An older version still opens the database, but finds no index
+  of attached files: its `/reindex` builds one from the chats.
+
+### Security
+
+- **A server could break a reply by opening it with a byte order mark.** The parser of
+  streamed replies crashes on one (RUSTSEC-2026-0733, with no fixed version yet), though the
+  format allows it. mindfork now takes the mark off first, for every provider, and the reply
+  is read whole.
 
 ## [0.32.3] — 2026-12-25
 

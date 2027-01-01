@@ -9,7 +9,6 @@
 
 use anyhow::Result;
 use async_stream::stream;
-use eventsource_stream::Eventsource;
 use futures_util::StreamExt;
 use tokio_util::sync::CancellationToken;
 
@@ -20,7 +19,7 @@ use crate::shared::api::contract::{
 };
 use crate::shared::api::effort::{self, EffortMemo, EffortWire};
 use crate::shared::api::error::{self, EngineError, SUBJECT_RESPONSES};
-use crate::shared::api::http;
+use crate::shared::api::{http, sse};
 
 /// A client to the OpenAI Responses API.
 pub struct ResponsesClient {
@@ -140,7 +139,7 @@ impl EngineBackend for ResponsesClient {
             return Ok(http::cancelled_stream());
         };
 
-        let mut events = response.bytes_stream().eventsource();
+        let mut events = sse::events(response);
 
         let s = stream! {
             // Whether there was at least one tool call — Responses doesn't send finish_reason,

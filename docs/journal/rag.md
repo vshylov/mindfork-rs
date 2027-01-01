@@ -10,7 +10,7 @@ They record what was done, why, what was measured and what was rejected — the 
 behind the code, not its current shape. For the current shape read the reference documents
 named above; for the traps that recur across areas read [lessons.md](../lessons.md).
 
-## Entries (21)
+## Entries (23)
 
 - Post-M9: loading/removing files in RAG via `/rag add|remove` commands (done)
 - Post-M9: smart RAG chunking (overlap + markdown) + stitching on retrieval (done)
@@ -33,6 +33,8 @@ named above; for the traps that recur across areas read [lessons.md](../lessons.
 - Post-M9: a fetched page and its birth turn — no search it cannot have, and a cut that says where (done)
 - Post-M9: a fetched page searchable in its birth turn — the index starts at the round's end (done)
 - Post-M9: the embedder keeps its guard through a settings edit (done)
+- Post-M9: one index for a file attached to several chats (done)
+- Post-M9: an attachment index left part-way is finished (done)
 
 ### Post-M9: loading/removing files in RAG via `/rag add|remove` commands (done)
 - **Commands in the input box**: `/rag add <path>` indexes a file or directory into the
@@ -1546,3 +1548,86 @@ in [engine.md](engine.md), "embeddings through the gateway".
   `CANARY_MATCH` 0.999, which is a margin of 0.0005 and is the number to look at first
   if a coarser quantization ever reads as "the model changed".
 - Unit: 3693 green, 218 ignored (3674 / 214 before).
+
+### Post-M9: one index for a file attached to several chats (done)
+
+2027-01-01. The owner asked whether a file attached to a second chat has to be indexed again
+when the database has it already. Design, measurements and forks:
+[docs/research/attachment-index-sharing.md](../research/attachment-index-sharing.md).
+
+**The question led to a larger one.** On the development machine's database one file in 23 stood
+in two chats, about a megabyte. The index took fifty: `vec0` sets aside room for 1024 vectors in
+every partition, and the partition was the chat, so each chat with an indexed file cost 4 MB.
+Stage 3 of the attachments chose that partition for the `k` limit, and nobody had looked at the
+size since.
+
+**What was done.**
+
+- `fragments` holds a text and its vector once, by SHA-256; `attachment_index` and
+  `attachment_fragments` are a chat's references to them. Ordinary tables, searched by
+  `vec_distance_L2`: `vec0` walks the whole partition as well.
+- Indexing links what is stored and embeds the rest. An edited file attached again embeds its
+  edit: the chunker falls back into step within a few fragments, which is why the fragment is
+  shared and not the file.
+- The old index is carried over at the first start, its vectors included, and the file compacted
+  once: 54.0 to 7.1 MB in a second. No schema step, since the index is derived
+  ([ADR 0006](../decisions/0006-data-schema-versioning.md) §8).
+
+**Found on the way, and fixed.**
+
+- A deleted chat kept its index for good; spec §12.3 said it went.
+- A copied chat had no index, since the rows were the first chat's, and said so until `/reindex`.
+- Repeats inside one file took a tenth of the places among the five nearest. Seen when the old and
+  the new answers were compared and 78 of 300 differed: all but four by this.
+- A removed file went on being indexed to its end.
+
+**The order that matters.** Attaching a file again drops its old index before the new one is
+built. Sweeping at that moment would have embedded the whole file again, with every test of a
+*second chat* green, so dropping and sweeping are two calls and the task sweeps when it ends.
+
+**Rejected**: `vec0` with `chunk_size=64`, 9.8 MB and a smaller change, but a shared fragment has
+no one partition; a hash of the file, which an edit of one word defeats; indexing again in a
+copied chat, which would fill its feed with notes and need the embedder.
+
+**How it was checked.** The fixture is a database 0.32.3 wrote. Five fixes switched off at once
+turned exactly their five tests red. Live and in a terminal on a copy of the real data: **GO**,
+the figures in the research, §7.
+
+5501 tests green, 335 ignored.
+
+### Post-M9: an attachment index left part-way is finished (done)
+
+2027-01-01. Left by the entry above and asked for by the owner the same day. Design and forks:
+[docs/research/attachment-index-sharing.md](../research/attachment-index-sharing.md) §8.
+
+**Why it had gone unseen since stage 3.** A start after a kill at 16 fragments of 344 looked like
+any other, and each part was right by its own question: the search asked which files have rows, the
+repair asked which have none. Nobody asked how many there should be, because nothing knew.
+
+**What was done.**
+
+- `attachment_index.total`, written with the index and before its first fragment;
+  `IndexState::is_whole` in place of "has any row".
+- `AttachIndexer::resume`, started when the embedder becomes ready: every chat's unfinished
+  indexes, the open one's first, one at a time, with the banner and no note.
+- The news is kept where the status is written. An embedder gets ready on two roads, at
+  installation (a cloud) and by its monitor's report (a server), and the first has three callers:
+  the lesson of *the embedder keeps its guard through a settings edit*, taken beforehand.
+- The search names an unfinished file and how much of it there is, and does not wait for it.
+- `/reindex` finishes them, leaves alone what is being built, and claims what it builds on the same
+  board.
+
+**Found on the way.** `/reindex` built the missing indexes first. Since fragments are shared, that
+healed some of the retired ones it had already counted, and the banner ended short of its total. It
+runs after them now.
+
+**A queue's turn comes late.** The list is made at once and the last file's turn may come in minutes,
+so each is asked about again at its turn: a file removed meanwhile would have been given an index
+anew, which nothing would have taken away.
+
+**How it was checked.** Six parts of the fix switched off at once turned their seven tests red.
+One test starts the whole orchestrator on a root the last one was closed on. In a terminal, with the
+real embedder, the run that had shown the defect: killed at 16 of 72, started, 72 of 72 with nothing
+asked. **GO**. The search's own smokes are green on Gemma 4 31B.
+
+5512 tests green, 335 ignored.

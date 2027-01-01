@@ -363,9 +363,8 @@ impl Db {
     /// dimensionality, the fingerprint, and the stale-profile list. Needed when
     /// switching to an embedding model with a different dimensionality. Does
     /// **not** touch `rag_documents` (the caller deletes/reindexes them itself),
-    /// but **does** delete `attachment_documents`: their vectors are gone, and
-    /// leaving the rows would dangle on rowids sqlite reuses. Returns how many
-    /// attachment chunks were dropped, so the caller can report the loss instead
+    /// but **does** delete the attachments' indexes with their fragments. Returns
+    /// how many fragments were dropped, so the caller can report the loss instead
     /// of hiding it. Safe to call even if nothing has been indexed yet.
     ///
     /// This is the "start completely fresh" primitive, hence clearing the
@@ -385,13 +384,11 @@ impl Db {
     /// make any surviving row of an old generation read as current again.
     pub fn reset_vectors(&self) -> Result<usize> {
         let conn = self.conn.lock().unwrap();
-        let dropped: i64 =
-            conn.query_row("SELECT COUNT(*) FROM attachment_documents", [], |r| {
-                r.get(0)
-            })?;
+        let dropped: i64 = conn.query_row("SELECT COUNT(*) FROM fragments", [], |r| r.get(0))?;
         conn.execute("DROP TABLE IF EXISTS rag_vectors", [])?;
-        conn.execute("DROP TABLE IF EXISTS attachment_vectors", [])?;
-        conn.execute("DELETE FROM attachment_documents", [])?;
+        conn.execute("DELETE FROM attachment_fragments", [])?;
+        conn.execute("DELETE FROM attachment_index", [])?;
+        conn.execute("DELETE FROM fragments", [])?;
         meta_del(&conn, KEY_RAG_DIM)?;
         meta_del(&conn, KEY_EMBED_CANARY)?;
         meta_del(&conn, KEY_EMBED_MODEL_ID)?;
