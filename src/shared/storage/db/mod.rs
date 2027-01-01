@@ -13,7 +13,7 @@ use chrono::{DateTime, Utc};
 use rusqlite::{Connection, OptionalExtension, params};
 use uuid::Uuid;
 
-use crate::entities::attachment::AttachmentHit;
+use crate::entities::attachment::{AttachmentHit, IndexState};
 use crate::entities::note::Note;
 use crate::entities::rag::{RagDocument, RagHit, RagSourceInfo, RagStoredSource};
 use crate::entities::self_model::SelfModel;
@@ -492,6 +492,7 @@ fn baseline_ddl(conn: &Connection) -> Result<()> {
              chat_id        TEXT NOT NULL,
              attachment_id  TEXT NOT NULL,
              name           TEXT NOT NULL,
+             total          INTEGER,
              UNIQUE (chat_id, attachment_id)
          );
 
@@ -530,6 +531,8 @@ fn baseline_ddl(conn: &Connection) -> Result<()> {
     for table in ["note_vectors", "rag_documents"] {
         add_column_if_missing(conn, table, "embed_gen", "INTEGER")?;
     }
+    // Younger than the table by a day, and both are newer than any release.
+    add_column_if_missing(conn, "attachment_index", "total", "INTEGER")?;
     Ok(())
 }
 

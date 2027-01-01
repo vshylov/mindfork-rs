@@ -350,11 +350,6 @@ effort tiers and Fabula — have all closed
   2027-01-01, [attachment-index-sharing.md](research/attachment-index-sharing.md) §3, §6).
   A file both attached to a chat and added by `/rag add` is embedded twice. `fragments`
   knows nothing of attachments, so a base could refer to it as a chat does.
-- **An attachment's index the application was closed on** — **idea**. The fragments
-  written before the exit are taken for the whole file: the search covers a part and
-  does not say so, and `/reindex` passes the file by. Recording how many fragments the
-  index should have would tell the two apart, and what is stored already would not be
-  embedded again.
 - **A platform for a companion** — an open track: the owner picked the forks on
   2026-10-21 ([companion-platform.md](research/companion-platform.md) §8) — every
   feature a profile switch, off by default; time and memory first. **Stage 1 built**:

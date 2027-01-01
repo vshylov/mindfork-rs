@@ -24,8 +24,14 @@
 //! are apart because a file attached again drops its old index before the new one is
 //! built, and the new one is what the old fragments are wanted for.
 //!
+//! **An index knows how many fragments it should have** (`attachment_index.total`), so
+//! one the application was closed on is told from a whole one and finished later
+//! ([`IndexState`]).
+//!
 //! **Dimensionality is shared with RAG** (`meta.rag_dim`, one per DB): switching
 //! the embedding model resets both indexes at once (see [`Db::reset_vectors`]).
+
+use std::collections::HashSet;
 
 use sha2::{Digest, Sha256};
 
@@ -43,7 +49,8 @@ impl Db {
     /// and hands to [`Self::attachment_index_add`]. The texts must be distinct.
     ///
     /// One step, under one lock: a fragment found here is referred to before
-    /// anything else can sweep it away.
+    /// anything else can sweep it away. The number of fragments is recorded with it,
+    /// so an index left at any point from here on is known to be unfinished.
     pub fn attachment_index_begin(
         &self,
         chat_id: Uuid,
@@ -58,6 +65,7 @@ impl Db {
                 "DELETE FROM attachment_fragments WHERE index_id = ?1",
                 params![index_id],
             )?;
+            set_total(&conn, index_id, fragments.len())?;
             let generation = current_embed_gen(&conn)?;
             let mut link = conn.prepare(
                 "INSERT OR IGNORE INTO attachment_fragments(index_id, fragment_id)
@@ -191,28 +199,82 @@ impl Db {
         )
     }
 
-    /// Every attachment of this chat that has **any** fragment in the index,
-    /// whatever generation it was written under — the complement of
-    /// [`Self::attachment_indexed_ids`], and deliberately a different question.
+    /// How much of each index of this chat there is, whatever generation it was
+    /// written under — a different question from [`Self::attachment_indexed_ids`], and
+    /// deliberately.
     ///
-    /// "Searchable now" is what a turn needs; "indexed at all" is what the
-    /// repair job needs, because the two failures have different fixes. Fragments
-    /// of a foreign generation are the re-embed queue's work (the text is
-    /// already stored, so they only need new vectors); an attachment with none
-    /// at all can only be rebuilt from the chat file, and that is the
-    /// backfill's work. Asking the searchable question here would make the two
-    /// overlap: the backfill would re-chunk files the re-embed pass is about to
-    /// handle, and the queue it was counted into would come up short.
-    pub fn attachment_known_ids(&self, chat_id: Uuid) -> Result<Vec<Uuid>> {
+    /// "Searchable now" is what a turn needs; "all there" is what the repairs need,
+    /// because the two failures have different fixes. Fragments of a foreign
+    /// generation are the re-embed queue's work (the text is already stored, so they
+    /// only need new vectors); an index that is not whole can only be built from the
+    /// chat file. Asking the searchable question there would make the two overlap:
+    /// files the re-embed pass is about to handle would be cut and embedded again.
+    pub fn attachment_index_states(&self, chat_id: Uuid) -> Result<Vec<IndexState>> {
         let conn = self.conn.lock().unwrap();
-        attachment_ids(
-            &conn,
-            "SELECT i.attachment_id FROM attachment_index i
-             WHERE i.chat_id = ?1 AND EXISTS (
-                 SELECT 1 FROM attachment_fragments l WHERE l.index_id = i.id)
-             ORDER BY i.id",
-            params![chat_id.to_string()],
-        )
+        let mut stmt = conn.prepare(
+            "SELECT i.attachment_id, COUNT(l.fragment_id), i.total
+             FROM attachment_index i
+             LEFT JOIN attachment_fragments l ON l.index_id = i.id
+             WHERE i.chat_id = ?1 GROUP BY i.id ORDER BY i.id",
+        )?;
+        let states = stmt
+            .query_map(params![chat_id.to_string()], |r| {
+                Ok(IndexState {
+                    attachment_id: parse_uuid(r.get::<_, String>(0)?),
+                    done: r.get::<_, i64>(1)? as usize,
+                    total: r.get::<_, Option<i64>>(2)?.map(|n| n as usize),
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(states)
+    }
+
+    /// The attachments of this chat whose index is whole ([`IndexState::is_whole`]).
+    pub fn attachment_whole_ids(&self, chat_id: Uuid) -> Result<Vec<Uuid>> {
+        Ok(self
+            .attachment_index_states(chat_id)?
+            .into_iter()
+            .filter(IndexState::is_whole)
+            .map(|s| s.attachment_id)
+            .collect())
+    }
+
+    /// Records the size of an index that has none — one carried over from 0.32 — by
+    /// what its file is cut into now. An index that holds a part of these fragments
+    /// and nothing else was being built when the application was closed: it gets
+    /// their number, and reads as unfinished. One that holds any other fragment was
+    /// cut under other settings; nothing says how many it should have had, so it
+    /// stays whole.
+    pub fn attachment_index_settle(
+        &self,
+        chat_id: Uuid,
+        attachment_id: Uuid,
+        fragments: &[String],
+    ) -> Result<()> {
+        let conn = self.conn.lock().unwrap();
+        in_savepoint(&conn, || {
+            let unsettled: Option<i64> = conn
+                .query_row(
+                    "SELECT id FROM attachment_index
+                     WHERE chat_id = ?1 AND attachment_id = ?2 AND total IS NULL",
+                    params![chat_id.to_string(), attachment_id.to_string()],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let Some(index_id) = unsettled else {
+                return Ok(());
+            };
+            let held = conn
+                .prepare(
+                    "SELECT f.hash FROM attachment_fragments l
+                     JOIN fragments f ON f.id = l.fragment_id WHERE l.index_id = ?1",
+                )?
+                .query_map(params![index_id], |r| r.get(0))?
+                .collect::<rusqlite::Result<HashSet<[u8; 32]>>>()?;
+            let cut: HashSet<[u8; 32]> = fragments.iter().map(|f| fragment_hash(f)).collect();
+            let total = if held.is_subset(&cut) { &cut } else { &held }.len();
+            set_total(&conn, index_id, total)
+        })
     }
 
     /// Drops the indexes of a chat's attachments that are no longer attached
@@ -240,26 +302,27 @@ impl Db {
     }
 
     /// Gives the chat `to` — a copy of `from`, with the same attachments — the same
-    /// indexes. `skip` names the ones still being built: half an index would look
-    /// like a whole one in the copy, which nobody is building. Returns how many were
-    /// copied.
-    pub fn attachment_index_copy(&self, from: Uuid, to: Uuid, skip: &[Uuid]) -> Result<usize> {
+    /// indexes. One still being built is copied as far as it has got, and reads as
+    /// unfinished in the copy too. Returns how many were copied.
+    pub fn attachment_index_copy(&self, from: Uuid, to: Uuid) -> Result<usize> {
         let conn = self.conn.lock().unwrap();
         in_savepoint(&conn, || {
-            let mut copied = 0;
-            for (id, attachment, name) in indexes_of(&conn, from)? {
-                if skip.contains(&attachment) {
-                    continue;
-                }
-                let twin = upsert_index(&conn, to, attachment, &name)?;
+            let indexes = indexes_of(&conn, from)?;
+            for (id, attachment, name) in &indexes {
+                let twin = upsert_index(&conn, to, *attachment, name)?;
+                conn.execute(
+                    "UPDATE attachment_index
+                     SET total = (SELECT total FROM attachment_index WHERE id = ?2)
+                     WHERE id = ?1",
+                    params![twin, id],
+                )?;
                 conn.execute(
                     "INSERT OR IGNORE INTO attachment_fragments(index_id, fragment_id)
                      SELECT ?1, fragment_id FROM attachment_fragments WHERE index_id = ?2",
                     params![twin, id],
                 )?;
-                copied += 1;
             }
-            Ok(copied)
+            Ok(indexes.len())
         })
     }
 
@@ -306,8 +369,9 @@ fn index_of(conn: &Connection, chat_id: Uuid, attachment_id: Uuid) -> Result<Opt
 
 /// A chat's indexes: the row, the attachment, its name.
 fn indexes_of(conn: &Connection, chat_id: Uuid) -> Result<Vec<(i64, Uuid, String)>> {
-    let mut stmt =
-        conn.prepare("SELECT id, attachment_id, name FROM attachment_index WHERE chat_id = ?1")?;
+    let mut stmt = conn.prepare(
+        "SELECT id, attachment_id, name FROM attachment_index WHERE chat_id = ?1 ORDER BY id",
+    )?;
     let rows = stmt
         .query_map(params![chat_id.to_string()], |r| {
             Ok((r.get(0)?, parse_uuid(r.get::<_, String>(1)?), r.get(2)?))
@@ -330,6 +394,15 @@ pub(super) fn upsert_index(
         params![chat_id.to_string(), attachment_id.to_string(), name],
         |r| r.get(0),
     )?)
+}
+
+/// Records how many fragments the index should have.
+fn set_total(conn: &Connection, index_id: i64, total: usize) -> Result<()> {
+    conn.execute(
+        "UPDATE attachment_index SET total = ?2 WHERE id = ?1",
+        params![index_id, total as i64],
+    )?;
+    Ok(())
 }
 
 /// Refers an index to a fragment; a second time is the same as once.
@@ -373,12 +446,12 @@ mod tests {
         let (chat, att) = (Uuid::new_v4(), Uuid::new_v4());
         db.attachment_insert(chat, att, "a.txt", "A", vec![1.0, 0.0, 0.0, 0.0])
             .unwrap();
-        assert_eq!(db.attachment_known_ids(chat).unwrap(), vec![att]);
+        assert_eq!(db.attachment_whole_ids(chat).unwrap(), vec![att]);
         assert_eq!(db.attachment_indexed_ids(chat).unwrap(), vec![att]);
 
         db.bump_embed_generation().unwrap();
         assert_eq!(
-            db.attachment_known_ids(chat).unwrap(),
+            db.attachment_whole_ids(chat).unwrap(),
             vec![att],
             "the rows and their text are still there"
         );
@@ -389,7 +462,7 @@ mod tests {
 
         // A chat that never had an attachment answers empty to both.
         let other = Uuid::new_v4();
-        assert!(db.attachment_known_ids(other).unwrap().is_empty());
+        assert!(db.attachment_whole_ids(other).unwrap().is_empty());
     }
 
     #[test]
@@ -601,22 +674,100 @@ mod tests {
     }
 
     #[test]
-    fn a_copied_chat_has_the_indexes_but_for_the_ones_being_built() {
+    fn a_copied_chat_has_the_indexes_as_far_as_they_have_got() {
         let db = db();
         let (chat, copy) = (Uuid::new_v4(), Uuid::new_v4());
         let (whole, half) = (Uuid::new_v4(), Uuid::new_v4());
         index(&db, chat, whole, &["one", "two"]);
-        index(&db, chat, half, &["three"]);
+        db.attachment_index_begin(chat, half, "b.txt", &texts(&["one", "three"]))
+            .unwrap();
 
-        assert_eq!(db.attachment_index_copy(chat, copy, &[half]).unwrap(), 1);
-        assert_eq!(db.attachment_known_ids(copy).unwrap(), vec![whole]);
-        assert_eq!(db.attachment_search(copy, &[1.0, 0.0], 5).unwrap().len(), 2);
-        assert_eq!(count(&db, "fragments"), 3, "the texts are not copied");
+        assert_eq!(db.attachment_index_copy(chat, copy).unwrap(), 2);
+        assert_eq!(
+            db.attachment_index_states(copy).unwrap(),
+            db.attachment_index_states(chat).unwrap()
+        );
+        assert_eq!(db.attachment_whole_ids(copy).unwrap(), vec![whole]);
+        assert_eq!(count(&db, "fragments"), 2, "the texts are not copied");
 
         // The copy is a chat of its own: what the first loses, it keeps.
         db.attachment_prune(chat, &[]).unwrap();
         db.fragments_sweep().unwrap();
-        assert_eq!(db.attachment_search(copy, &[1.0, 0.0], 5).unwrap().len(), 2);
+        assert_eq!(db.attachment_search(copy, &[1.0, 0.0], 5).unwrap().len(), 3);
+    }
+
+    /// The hole this closes: an index left part-way had "some rows", and every
+    /// question asked of it was answered as for a whole one.
+    #[test]
+    fn an_index_left_part_way_is_known_to_be_unfinished() {
+        let db = db();
+        let (chat, att) = (Uuid::new_v4(), Uuid::new_v4());
+        let all = texts(&["one", "two", "three"]);
+        let state = |done| IndexState {
+            attachment_id: att,
+            done,
+            total: Some(3),
+        };
+        // From the very first moment, before anything is embedded.
+        db.attachment_index_begin(chat, att, "a.txt", &all).unwrap();
+        assert_eq!(db.attachment_index_states(chat).unwrap(), vec![state(0)]);
+        db.attachment_index_add(chat, att, &[("one", vec![1.0, 0.0])])
+            .unwrap();
+        assert_eq!(db.attachment_index_states(chat).unwrap(), vec![state(1)]);
+        assert!(db.attachment_whole_ids(chat).unwrap().is_empty());
+        assert_eq!(
+            db.attachment_indexed_ids(chat).unwrap(),
+            vec![att],
+            "what it has can be searched"
+        );
+        assert_eq!(
+            db.attachment_index_begin(chat, att, "a.txt", &all).unwrap(),
+            vec![1, 2],
+            "and is not embedded again"
+        );
+        db.attachment_index_add(
+            chat,
+            att,
+            &[("two", vec![1.0, 0.0]), ("three", vec![1.0, 0.0])],
+        )
+        .unwrap();
+        assert_eq!(db.attachment_whole_ids(chat).unwrap(), vec![att]);
+    }
+
+    /// An index of 0.32 has no size. What its file is cut into tells a part from a
+    /// whole — and when the settings have changed since, nothing does, and it is left
+    /// as it was.
+    #[test]
+    fn an_old_index_is_settled_by_what_its_file_is_cut_into() {
+        let db = db();
+        let chat = Uuid::new_v4();
+        let old = |held: &[&str]| {
+            let att = Uuid::new_v4();
+            for text in held {
+                db.attachment_insert(chat, att, "a.txt", text, vec![1.0, 0.0])
+                    .unwrap();
+            }
+            att
+        };
+        let cut = texts(&["one", "two", "three"]);
+        let settled = |att| {
+            db.attachment_index_settle(chat, att, &cut).unwrap();
+            let states = db.attachment_index_states(chat).unwrap();
+            let state = states.into_iter().find(|s| s.attachment_id == att).unwrap();
+            (state.done, state.total)
+        };
+        assert_eq!(settled(old(&["one", "two", "three"])), (3, Some(3)));
+        assert_eq!(settled(old(&["one", "two"])), (2, Some(3)), "interrupted");
+        assert_eq!(
+            settled(old(&["one", "tw", "othr"])),
+            (3, Some(3)),
+            "cut otherwise: taken for whole"
+        );
+
+        // A size that is recorded is not argued with.
+        let known = Uuid::new_v4();
+        index(&db, chat, known, &["one"]);
+        assert_eq!(settled(known), (1, Some(1)));
     }
 
     #[test]

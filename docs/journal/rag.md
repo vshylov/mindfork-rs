@@ -10,7 +10,7 @@ They record what was done, why, what was measured and what was rejected — the 
 behind the code, not its current shape. For the current shape read the reference documents
 named above; for the traps that recur across areas read [lessons.md](../lessons.md).
 
-## Entries (22)
+## Entries (23)
 
 - Post-M9: loading/removing files in RAG via `/rag add|remove` commands (done)
 - Post-M9: smart RAG chunking (overlap + markdown) + stitching on retrieval (done)
@@ -34,6 +34,7 @@ named above; for the traps that recur across areas read [lessons.md](../lessons.
 - Post-M9: a fetched page searchable in its birth turn — the index starts at the round's end (done)
 - Post-M9: the embedder keeps its guard through a settings edit (done)
 - Post-M9: one index for a file attached to several chats (done)
+- Post-M9: an attachment index left part-way is finished (done)
 
 ### Post-M9: loading/removing files in RAG via `/rag add|remove` commands (done)
 - **Commands in the input box**: `/rag add <path>` indexes a file or directory into the
@@ -1593,3 +1594,40 @@ turned exactly their five tests red. Live and in a terminal on a copy of the rea
 the figures in the research, §7.
 
 5501 tests green, 335 ignored.
+
+### Post-M9: an attachment index left part-way is finished (done)
+
+2027-01-01. Left by the entry above and asked for by the owner the same day. Design and forks:
+[docs/research/attachment-index-sharing.md](../research/attachment-index-sharing.md) §8.
+
+**Why it had gone unseen since stage 3.** A start after a kill at 16 fragments of 344 looked like
+any other, and each part was right by its own question: the search asked which files have rows, the
+repair asked which have none. Nobody asked how many there should be, because nothing knew.
+
+**What was done.**
+
+- `attachment_index.total`, written with the index and before its first fragment;
+  `IndexState::is_whole` in place of "has any row".
+- `AttachIndexer::resume`, started when the embedder becomes ready: every chat's unfinished
+  indexes, the open one's first, one at a time, with the banner and no note.
+- The news is kept where the status is written. An embedder gets ready on two roads, at
+  installation (a cloud) and by its monitor's report (a server), and the first has three callers:
+  the lesson of *the embedder keeps its guard through a settings edit*, taken beforehand.
+- The search names an unfinished file and how much of it there is, and does not wait for it.
+- `/reindex` finishes them, leaves alone what is being built, and claims what it builds on the same
+  board.
+
+**Found on the way.** `/reindex` built the missing indexes first. Since fragments are shared, that
+healed some of the retired ones it had already counted, and the banner ended short of its total. It
+runs after them now.
+
+**A queue's turn comes late.** The list is made at once and the last file's turn may come in minutes,
+so each is asked about again at its turn: a file removed meanwhile would have been given an index
+anew, which nothing would have taken away.
+
+**How it was checked.** Six parts of the fix switched off at once turned their seven tests red.
+One test starts the whole orchestrator on a root the last one was closed on. In a terminal, with the
+real embedder, the run that had shown the defect: killed at 16 of 72, started, 72 of 72 with nothing
+asked. **GO**. The search's own smokes are green on Gemma 4 31B.
+
+5512 tests green, 335 ignored.

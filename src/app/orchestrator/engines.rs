@@ -138,6 +138,11 @@ pub(super) struct EngineManager {
     /// background probe (the cloud is `Ready` at once). Doesn't gate anything — RAG is
     /// lazy (ADR 0002), the status is informational.
     embed_status: ServerStatus,
+    /// The embedder has become ready since [`Self::take_embed_became_ready`] was last
+    /// asked. Kept here, where the status is written, because it is written on two
+    /// roads — when an embedder is installed and when its monitor reports — and the
+    /// callers of the first are three.
+    embed_became_ready: bool,
     /// What each server was last **actually launched with**: its settings plus the key
     /// blob they were resolved from (`stored_key` reads the key inside `apply_*`, so
     /// both together decide what a relaunch would produce).
@@ -206,6 +211,7 @@ impl EngineManager {
             cut_noted: false,
             imp_status: ServerStatus::NotConfigured,
             embed_status: ServerStatus::NotConfigured,
+            embed_became_ready: false,
             status_tx,
             imp_status_tx,
             embed_status_tx,
@@ -299,6 +305,9 @@ impl EngineManager {
         self.refused[Server::Embed as usize] =
             matches!(setup.status, ServerStatus::Disconnected(_));
         self.embed_status = setup.status;
+        // A cloud embedder is ready as soon as it is built; the others say so later,
+        // and a word of the previous one's no longer counts.
+        self.embed_became_ready = self.embed_status == ServerStatus::Ready;
         self.applied_embed = Some((
             settings.clone(),
             api_keys.to_vec(),
@@ -421,9 +430,18 @@ impl EngineManager {
         self.imp_status = status;
     }
 
+    /// Whether the embedder has become ready since this was last asked — the moment
+    /// for what was waiting for one.
+    pub(super) fn take_embed_became_ready(&mut self) -> bool {
+        std::mem::take(&mut self.embed_became_ready)
+    }
+
     /// Updates the embedding-server status (from the background monitor).
     pub(super) fn set_embed_status(&mut self, status: ServerStatus) {
         self.note_recovery(Server::Embed, &status);
+        // A healthy server is reported again and again; becoming one is the news.
+        self.embed_became_ready |=
+            status == ServerStatus::Ready && self.embed_status != ServerStatus::Ready;
         self.embed_status = status;
     }
 
@@ -548,6 +566,36 @@ impl EngineManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Ready once is one piece of news, on either road, and a monitor that goes on
+    /// saying so has none.
+    #[test]
+    fn the_embedder_becoming_ready_is_said_once() {
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let supervisor = Arc::new(crate::app::supervisor::MockSupervisor::with_backend(None));
+        let mut engines = EngineManager::new(supervisor, tx.clone(), tx.clone(), tx);
+        assert!(!engines.take_embed_became_ready());
+
+        // Installed ready, as a cloud one is.
+        engines.apply_embed(
+            &EmbedSettings::default(),
+            &[],
+            &OpenRouterSettings::default(),
+            crate::shared::i18n::locale(crate::shared::i18n::Lang::En),
+            Box::new(|embedder| embedder),
+        );
+        assert!(engines.take_embed_became_ready());
+        assert!(!engines.take_embed_became_ready(), "asked, and answered");
+
+        // Reported by its monitor: the change, and not the state.
+        engines.set_embed_status(ServerStatus::Ready);
+        assert!(!engines.take_embed_became_ready());
+        engines.set_embed_status(ServerStatus::Disconnected("gone".into()));
+        assert!(!engines.take_embed_became_ready());
+        engines.set_embed_status(ServerStatus::Ready);
+        engines.set_embed_status(ServerStatus::Ready);
+        assert!(engines.take_embed_became_ready());
+    }
 
     /// The guard's whole job: allow a few relaunches, then stop. Without the cap, a
     /// server that dies *because* of its configuration would be respawned forever.

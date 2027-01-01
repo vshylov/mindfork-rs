@@ -157,6 +157,28 @@ impl Attachment {
     }
 }
 
+/// How much of an attachment's search index is there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IndexState {
+    pub attachment_id: Uuid,
+    /// Fragments in the index, of whatever embedding generation.
+    pub done: usize,
+    /// Fragments the file was cut into. `None` — not recorded: an index carried over
+    /// from 0.32, until it is compared with its file.
+    pub total: Option<usize>,
+}
+
+impl IndexState {
+    /// The whole file is in the index. One whose size is not recorded is taken for
+    /// whole as soon as it has anything, as every index was before the size was kept.
+    pub fn is_whole(&self) -> bool {
+        match self.total {
+            Some(total) => self.done >= total,
+            None => self.done > 0,
+        }
+    }
+}
+
 /// A hit from the chat's attachment index (`attachment_search`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct AttachmentHit {
