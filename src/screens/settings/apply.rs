@@ -451,7 +451,7 @@ impl SettingsScreen {
         // Secret field: masking (`•`) + an **empty** seed — a stored key can't
         // be shown (not even the screen has it); editing = entering it again.
         // See docs/research/api-key-storage.md.
-        if is_secret_field(id) {
+        if self.is_secret_field(id) {
             input.set_mask(true);
         }
         // Don't show the "(all)"/"—" placeholders as a value.
@@ -560,13 +560,10 @@ impl SettingsScreen {
         match id {
             // Secret field: the row's value is a status ("configured"), not the key;
             // the editor always opens empty (a stored key can't be shown).
-            _ if is_secret_field(id) => String::new(),
-            FieldId::IDicts => self.config.interface.selected_dictionaries.join(", "),
+            _ if self.is_secret_field(id) => String::new(),
             // The import row shows the last outcome; what it edits is a path.
             FieldId::McpImport => String::new(),
-            // "—" for empty numbers — the seed is empty.
-            _ if shown == "—" => String::new(),
-            _ => shown.to_string(),
+            _ => shown_value(id, shown, self.loc()).to_string(),
         }
     }
 

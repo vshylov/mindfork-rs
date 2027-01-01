@@ -439,26 +439,15 @@ pub(super) fn hearing_url_row(id: FieldId, url: &Option<String>, loc: &'static L
     }
 }
 
-/// An input field holding a **secret** itself — a cloud API key or the backup
-/// password (not an env-variable name)? Such fields have special behavior: an
-/// empty seed, a masked editor, a commit as a separate intent, and `Del` as
-/// deleting the secret. See [`super::SettingsScreen::secret_field_key`].
-pub(super) fn is_secret_field(id: FieldId) -> bool {
-    matches!(
-        id,
-        FieldId::McpEnvSecret(_)
-            | FieldId::XApiKey
-            | FieldId::IxApiKey
-            | FieldId::EApiKey
-            | FieldId::TtsApiKey
-            | FieldId::SttApiKey
-            | FieldId::VideoApiKey
-            | FieldId::IgApiKey
-            | FieldId::TStoryWriterKey
-            | FieldId::BackupPassword
-            | FieldId::INtfyToken
-            | FieldId::PBridgeToken
-    )
+/// The value behind what a text row shows: the words that stand for nothing
+/// being set — `—`, and `(all)` on the dictionaries row — are an empty one. Both
+/// ways a shown text can become a value go through here: the editor's seed
+/// ([`super::SettingsScreen::field_seed`]) and `Del`, which puts the default's
+/// row back ([`super::SettingsScreen::reset_field`]).
+pub(super) fn shown_value<'a>(id: FieldId, shown: &'a str, loc: &'static Locale) -> &'a str {
+    let nothing_set =
+        shown == "—" || (id == FieldId::IDicts && shown == loc.t("ui.settings.value.all"));
+    if nothing_set { "" } else { shown }
 }
 
 /// The label of a row holding an API key, naming **whose** key it is when that

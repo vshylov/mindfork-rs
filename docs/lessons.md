@@ -1771,6 +1771,17 @@ shedding column choice, which exists solely because the status pill competes for
 the same row.
 — *one hint grid, and footers that name only the keys that work*.
 
+**A property kept in two lists is missing from one of them.** Which settings fields
+hold a secret was said twice: by the match that maps a field to its stored key, asked by
+the commit, `Del` and the row's status, and by a `matches!` of field ids, asked by the
+editor. The Tavily key was added to the first alone, and nothing failed to compile: its
+row worked, and its editor opened unmasked on the row's own words, *set (this computer)*,
+which the next `Enter` stored as the key. The tests could not tell either — each new
+secret row had been given a test of its own, and this one's asked only the first list.
+Derive the second answer from the first, and test the property by a **walk over every
+row**, through the key a person presses, so that the next row is covered by existing.
+— *no editor opens on what a row shows in place of a value*.
+
 **A path check validates the string, not the thing the string names.**
 `is_file()` on the managed server's GGUF passes for part 1 of a three-part model
 whose other parts never finished downloading, and for part 2 of a model
